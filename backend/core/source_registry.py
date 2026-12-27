@@ -466,10 +466,10 @@ SOURCES = [
         "region": "europe",
     },
     {
-        # news.un.org returns HTTP 404 from cloud CI runner IPs; press.un.org is
-        # the official UN Meetings Coverage & Press Releases primary feed (200 OK).
-        "name": "UN Press",
-        "url": "https://press.un.org/en/rss.xml",
+        # *.un.org returns HTTP 404 to GitHub Actions runner IP ranges; BIS is
+        # the global central banks' institution (Tier-0 primary, verified 200 OK).
+        "name": "Bank for International Settlements",
+        "url": "https://www.bis.org/doclist/all_pressrels.rss",
         "scraper_type": "rss",
         "source_type": "primary",
         "tier": 0,
