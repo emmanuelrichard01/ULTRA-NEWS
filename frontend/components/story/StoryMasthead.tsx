@@ -135,11 +135,11 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
               <>
                 {brokenBy && ' · '}
                 <span className="text-[var(--foreground-muted)]">
-                  {originalCount} original{' '}
-                  {originalCount === 1 ? 'newsroom' : 'newsrooms'}
-                  {syndicatedCount > 0
-                    ? `, ${syndicatedCount} wire ${syndicatedCount === 1 ? 'reprint' : 'reprints'}`
-                    : `, ${reprintOnlyOutlets} wire ${reprintOnlyOutlets === 1 ? 'reprint' : 'reprints'}`}
+                  {`${originalCount} original ${originalCount === 1 ? 'newsroom' : 'newsrooms'}, ${
+                    syndicatedCount > 0
+                      ? `${syndicatedCount} wire ${syndicatedCount === 1 ? 'reprint' : 'reprints'}`
+                      : `${reprintOnlyOutlets} wire ${reprintOnlyOutlets === 1 ? 'reprint' : 'reprints'}`
+                  }`}
                 </span>
               </>
             )}
