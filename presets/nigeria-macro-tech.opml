@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>ULTRA-NEWS — Nigeria &amp; Africa Macro, Policy &amp; Tech</title>
+    <dateCreated>Sun, 27 Dec 2026 20:00:00 GMT</dateCreated>
+    <docs>http://opml.org/spec2.opml</docs>
+  </head>
+  <body>
+    <outline text="Nigerian National &amp; Policy" title="Nigerian National &amp; Policy">
+      <outline type="rss" text="Premium Times" title="Premium Times" xmlUrl="https://www.premiumtimesng.com/feed" htmlUrl="https://www.premiumtimesng.com/" />
+      <outline type="rss" text="Punch" title="Punch" xmlUrl="https://rss.punchng.com/v1/category/latest_news" htmlUrl="https://punchng.com/" />
+      <outline type="rss" text="Daily Trust" title="Daily Trust" xmlUrl="https://dailytrust.com/feed/" htmlUrl="https://dailytrust.com/" />
+      <outline type="rss" text="Vanguard Nigeria" title="Vanguard Nigeria" xmlUrl="https://www.vanguardngr.com/feed/" htmlUrl="https://www.vanguardngr.com/" />
+    </outline>
+    <outline text="Nigerian Business &amp; Macro" title="Nigerian Business &amp; Macro">
+      <outline type="rss" text="Nairametrics" title="Nairametrics" xmlUrl="https://nairametrics.com/feed/" htmlUrl="https://nairametrics.com/" />
+      <outline type="rss" text="BusinessDay NG" title="BusinessDay NG" xmlUrl="https://businessday.ng/feed/" htmlUrl="https://businessday.ng/" />
+    </outline>
+    <outline text="African Tech &amp; Startups" title="African Tech &amp; Startups">
+      <outline type="rss" text="TechCabal" title="TechCabal" xmlUrl="https://techcabal.com/feed/" htmlUrl="https://techcabal.com/" />
+      <outline type="rss" text="Technext" title="Technext" xmlUrl="https://technext24.com/feed/" htmlUrl="https://technext24.com/" />
+      <outline type="rss" text="Disrupt Africa" title="Disrupt Africa" xmlUrl="https://disruptafrica.com/feed/" htmlUrl="https://disruptafrica.com/" />
+    </outline>
+    <outline text="Pan-African Desks" title="Pan-African Desks">
+      <outline type="rss" text="BBC News Africa" title="BBC News Africa" xmlUrl="https://feeds.bbci.co.uk/news/world/africa/rss.xml" htmlUrl="https://www.bbc.co.uk/news/world/africa" />
+      <outline type="rss" text="The Africa Report" title="The Africa Report" xmlUrl="https://www.theafricareport.com/feed/" htmlUrl="https://www.theafricareport.com/" />
+      <outline type="rss" text="Africanews" title="Africanews" xmlUrl="https://www.africanews.com/feed/rss" htmlUrl="https://www.africanews.com/" />
+    </outline>
+  </body>
+</opml>

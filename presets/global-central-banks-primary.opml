@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>ULTRA-NEWS — Global Central Banks &amp; Official Primary Sources (Tier-0)</title>
+    <dateCreated>Sun, 27 Dec 2026 20:00:00 GMT</dateCreated>
+    <docs>http://opml.org/spec2.opml</docs>
+  </head>
+  <body>
+    <outline text="Central Banks" title="Central Banks">
+      <outline type="rss" text="Federal Reserve" title="Federal Reserve" xmlUrl="https://www.federalreserve.gov/feeds/press_all.xml" htmlUrl="https://www.federalreserve.gov/newsevents/pressreleases.htm" />
+      <outline type="rss" text="European Central Bank" title="European Central Bank" xmlUrl="https://www.ecb.europa.eu/rss/press.html" htmlUrl="https://www.ecb.europa.eu/press/html/index.en.html" />
+      <outline type="rss" text="Bank of England" title="Bank of England" xmlUrl="https://www.bankofengland.co.uk/rss/news" htmlUrl="https://www.bankofengland.co.uk/news" />
+      <outline type="rss" text="Bank for International Settlements" title="Bank for International Settlements" xmlUrl="https://www.bis.org/doclist/all_pressrels.rss" htmlUrl="https://www.bis.org/press/index.htm" />
+      <outline type="rss" text="Bank of Japan" title="Bank of Japan" xmlUrl="https://www.boj.or.jp/en/rss/whatsnew.xml" htmlUrl="https://www.boj.or.jp/en/index.htm" />
+      <outline type="rss" text="Bank of Canada" title="Bank of Canada" xmlUrl="https://www.bankofcanada.ca/content_type/press-releases/feed/" htmlUrl="https://www.bankofcanada.ca/press/press-releases/" />
+    </outline>
+    <outline text="Financial &amp; Market Regulators" title="Financial &amp; Market Regulators">
+      <outline type="rss" text="US SEC" title="US SEC" xmlUrl="https://www.sec.gov/news/pressreleases.rss" htmlUrl="https://www.sec.gov/newsroom/press-releases" />
+      <outline type="rss" text="US CFTC" title="US CFTC" xmlUrl="https://www.cftc.gov/RSS/RSSGP/rssgp.xml" htmlUrl="https://www.cftc.gov/PressRoom/PressReleases" />
+    </outline>
+    <outline text="Governments &amp; Diplomacy" title="Governments &amp; Diplomacy">
+      <outline type="rss" text="UK Government" title="UK Government" xmlUrl="https://www.gov.uk/search/news-and-communications.atom" htmlUrl="https://www.gov.uk/search/news-and-communications" />
+      <outline type="rss" text="US Department of State" title="US Department of State" xmlUrl="https://www.state.gov/rss-feed/press-releases/feed/" htmlUrl="https://www.state.gov/press-releases/" />
+    </outline>
+    <outline text="International Organizations" title="International Organizations">
+      <outline type="rss" text="UN News" title="UN News" xmlUrl="https://news.un.org/feed/subscribe/en/news/all/rss.xml" htmlUrl="https://news.un.org/en/" />
+      <outline type="rss" text="WHO News" title="WHO News" xmlUrl="https://www.who.int/rss-feeds/news-english.xml" htmlUrl="https://www.who.int/news" />
+      <outline type="rss" text="WTO News" title="WTO News" xmlUrl="https://www.wto.org/library/rss/latest_news_e.xml" htmlUrl="https://www.wto.org/english/news_e/news_e.htm" />
+      <outline type="rss" text="IAEA Top News" title="IAEA Top News" xmlUrl="https://www.iaea.org/feeds/topnews" htmlUrl="https://www.iaea.org/newscenter/news" />
+    </outline>
+  </body>
+</opml>

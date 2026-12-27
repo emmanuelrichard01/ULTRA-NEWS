@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>ULTRA-NEWS — Global Geopolitics &amp; Regional Desks</title>
+    <dateCreated>Sun, 27 Dec 2026 20:00:00 GMT</dateCreated>
+    <docs>http://opml.org/spec2.opml</docs>
+  </head>
+  <body>
+    <outline text="Americas" title="Americas">
+      <outline type="rss" text="CBS News World" title="CBS News World" xmlUrl="https://www.cbsnews.com/latest/rss/world" htmlUrl="https://www.cbsnews.com/world/" />
+      <outline type="rss" text="NPR World" title="NPR World" xmlUrl="https://feeds.npr.org/1004/rss.xml" htmlUrl="https://www.npr.org/sections/world/" />
+      <outline type="rss" text="The Globe and Mail World" title="The Globe and Mail World" xmlUrl="https://www.theglobeandmail.com/arc/outboundfeeds/rss/category/world/" htmlUrl="https://www.theglobeandmail.com/world/" />
+    </outline>
+    <outline text="Europe" title="Europe">
+      <outline type="rss" text="BBC World" title="BBC World" xmlUrl="https://feeds.bbci.co.uk/news/world/rss.xml" htmlUrl="https://www.bbc.co.uk/news/world" />
+      <outline type="rss" text="The Guardian World" title="The Guardian World" xmlUrl="https://www.theguardian.com/world/rss" htmlUrl="https://www.theguardian.com/world" />
+      <outline type="rss" text="France 24" title="France 24" xmlUrl="https://www.france24.com/en/rss" htmlUrl="https://www.france24.com/en/" />
+      <outline type="rss" text="DW World" title="DW World" xmlUrl="https://rss.dw.com/xml/rss-en-world" htmlUrl="https://www.dw.com/en/top-stories/world/s-1429" />
+    </outline>
+    <outline text="Middle East" title="Middle East">
+      <outline type="rss" text="Al Jazeera English" title="Al Jazeera English" xmlUrl="https://www.aljazeera.com/xml/rss/all.xml" htmlUrl="https://www.aljazeera.com/" />
+      <outline type="rss" text="Middle East Eye" title="Middle East Eye" xmlUrl="https://www.middleeasteye.net/rss" htmlUrl="https://www.middleeasteye.net/" />
+    </outline>
+    <outline text="Asia" title="Asia">
+      <outline type="rss" text="South China Morning Post" title="South China Morning Post" xmlUrl="https://www.scmp.com/rss/91/feed/" htmlUrl="https://www.scmp.com/news" />
+      <outline type="rss" text="The Japan Times" title="The Japan Times" xmlUrl="https://www.japantimes.co.jp/feed/" htmlUrl="https://www.japantimes.co.jp/" />
+      <outline type="rss" text="The Hindu International" title="The Hindu International" xmlUrl="https://www.thehindu.com/news/international/feeder/default.rss" htmlUrl="https://www.thehindu.com/news/international/" />
+    </outline>
+    <outline text="Africa" title="Africa">
+      <outline type="rss" text="Africanews" title="Africanews" xmlUrl="https://www.africanews.com/feed/rss" htmlUrl="https://www.africanews.com/" />
+      <outline type="rss" text="Daily Maverick" title="Daily Maverick" xmlUrl="https://www.dailymaverick.co.za/dmrss/" htmlUrl="https://www.dailymaverick.co.za/" />
+    </outline>
+    <outline text="Oceania" title="Oceania">
+      <outline type="rss" text="SBS News World" title="SBS News World" xmlUrl="https://www.sbs.com.au/news/topic/world/feed" htmlUrl="https://www.sbs.com.au/news/topic/world" />
+      <outline type="rss" text="The Sydney Morning Herald World" title="The Sydney Morning Herald World" xmlUrl="https://www.smh.com.au/rss/world.xml" htmlUrl="https://www.smh.com.au/world" />
+    </outline>
+  </body>
+</opml>
