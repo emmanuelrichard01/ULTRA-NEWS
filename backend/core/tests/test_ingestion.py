@@ -311,3 +311,48 @@ def test_cache_validators_are_stored_for_the_next_request(test_source, mock_feed
     test_source.refresh_from_db()
     assert test_source.etag == 'W/"xyz"'
     assert test_source.last_modified == 'Wed, 21 Oct 2026 07:28:00 GMT'
+
+
+def test_large_archive_feed_is_capped_newest_first():
+    """
+    Archive feeds exposing hundreds of historical posts must be trimmed to the
+    newest MAX_FEED_ENTRIES before diffing against stored URLs so repeated runs
+    never backfill years-old posts.
+    """
+    from core.services.scraper import MAX_FEED_ENTRIES, RSSScraper
+
+    total = MAX_FEED_ENTRIES + 25
+    entries = []
+    for i in range(total):
+        entry = _entry(
+            f"https://example.com/post/{i}",
+            f"Post {i}",
+            f"Summary for post {i}",
+        )
+        # Oldest first in the raw feed — index 0 is oldest, total-1 is newest.
+        entry.published_parsed = time.gmtime(1_700_000_000 + i * 3600)
+        entries.append(entry)
+
+    big_feed = MagicMock()
+    big_feed.bozo = False
+    big_feed.entries = entries
+
+    seen_urls: list[str] = []
+
+    def capture_skip(urls):
+        seen_urls.extend(urls)
+        return set(urls)  # pretend all already stored so no deep fetch runs
+
+    with patch('httpx.get', return_value=_feed_response()), \
+         patch('feedparser.parse', return_value=big_feed):
+        result = RSSScraper().fetch_articles(
+            "https://example.com/rss",
+            skip_urls=capture_skip,
+            deep_fetch=False,
+        )
+
+    assert result.entries_seen == MAX_FEED_ENTRIES
+    assert len(seen_urls) == MAX_FEED_ENTRIES
+    assert f"https://example.com/post/{total - 1}" in seen_urls
+    assert "https://example.com/post/0" not in seen_urls
+

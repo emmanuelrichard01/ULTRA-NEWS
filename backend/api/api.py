@@ -9,7 +9,7 @@ import jwt
 import requests
 from django.contrib.postgres.search import SearchQuery, SearchRank
 from django.core.cache import cache
-from django.db.models import F
+from django.db.models import F, Q
 
 # StreamingHttpResponse is imported locally where used.
 from django.shortcuts import get_object_or_404
@@ -542,6 +542,7 @@ def list_stories(
     status: Optional[str] = None,
     min_sources: Optional[int] = None,
     sort: str = "latest",
+    q: Optional[str] = None,
 ):
     """
     List story clusters with cursor pagination.
@@ -555,11 +556,15 @@ def list_stories(
                  existing links keep working.
     sort=latest    (default) newest first. Stable, so pagination is correct.
     sort=velocity  fastest-accumulating first. Ranking snapshot only — see below.
+    q            Optional full-text / headline search filter.
     """
     limit = max(1, min(limit, 50))  # Cap page size
 
     if sort not in ("latest", "velocity", "momentum", "significance"):
         sort = "latest"
+
+    q_clean = (q or "").strip()[:120]
+    q_key = q_clean.lower() or "all"
 
     # Response cache for the feed.
     #
@@ -576,7 +581,7 @@ def list_stories(
 
     feed_cache_key = (
         f"feed:{current_generation()}:{sort}:{category or 'all'}:"
-        f"{status or 'all'}:{min_sources or 1}:{limit}:{cursor or 'start'}"
+        f"{status or 'all'}:{min_sources or 1}:{q_key}:{limit}:{cursor or 'start'}"
     )
     cached_feed = cache.get(feed_cache_key)
     if cached_feed is not None:
@@ -603,6 +608,11 @@ def list_stories(
         qs = qs.filter(status=status)
     if min_sources and min_sources > 1:
         qs = qs.filter(independent_count__gte=min_sources)
+    if q_clean:
+        sq = SearchQuery(q_clean, config=SEARCH_CONFIG, search_type='websearch')
+        qs = qs.filter(
+            Q(articles__search_vector=sq) | Q(title__icontains=q_clean)
+        ).distinct()
 
     # Count BEFORE cursor pagination — cached, since COUNT over the archive is
     # too expensive to run on every page load.
@@ -615,7 +625,8 @@ def list_stories(
     filtered_count = None
     if sort == "latest":
         count_cache_key = (
-            f"stories_count:{category or 'all'}:{status or 'all'}:{min_sources or 1}"
+            f"stories_count:{current_generation()}:{category or 'all'}:"
+            f"{status or 'all'}:{min_sources or 1}:{q_key}"
         )
         filtered_count = cache.get(count_cache_key)
         if filtered_count is None:
@@ -630,7 +641,6 @@ def list_stories(
     # because rows moved across the cursor boundary between requests. Velocity is
     # still returned, and still ranks the leaderboard — it just can't be a
     # pagination key.
-    from django.db.models import Q
 
     if sort == "momentum":
         # "Developing" — stories gaining independent outlets RIGHT NOW.
@@ -1241,6 +1251,7 @@ def ask_the_wire_room(request, payload: AskRequest):
     # of its own, so retrieving on it alone finds nothing. Retrieval embeds it
     # together with the previous question; the plain query vector is kept for
     # the cache, which follow-ups bypass anyway.
+    retrieval_query = f"{history[-1]['q']} {query}" if history else query
     texts = [query]
     if history:
         texts.append(f"{history[-1]['q']}\n{query}")
@@ -1262,16 +1273,20 @@ def ask_the_wire_room(request, payload: AskRequest):
     if cached:
         return _sse_response(ask_service.cached_events(cached))
 
-    # Retrieve at STORY level, reranked on similarity, corroboration and
-    # recency. Article-level retrieval let one heavily-covered event fill every
-    # context slot and crowd out everything else.
-    stories = retrieve_for_story(scope, retrieval_vector) if scope else []
+    # Retrieve at STORY level using hybrid dense + full-text matching, reranked
+    # on similarity, lexical overlap, corroboration and recency.
+    stories = retrieve_for_story(scope, retrieval_vector, query=retrieval_query) if scope else []
     if not stories:
         scope = ""
-        stories = retrieve_stories(retrieval_vector)
+        stories = retrieve_stories(retrieval_vector, query=retrieval_query)
 
     if not stories:
-        return {"answer": "No relevant context found in the wire room to answer your query.", "context_sources": [], "synthesis_type": "extractive"}
+        return {
+            "answer": "The wire does not have any coverage matching that yet.",
+            "context_sources": [],
+            "citations": [],
+            "synthesis_type": "extractive",
+        }
 
     from core.services.llm import get_provider
     provider = get_provider()

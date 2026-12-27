@@ -157,6 +157,33 @@ def test_complete_answer_is_cached_with_its_citations_and_scope():
     assert hit["citations"][0]["slug"] == "story-1"
 
 
+def test_abstention_caches_no_distractor_citations_and_partial_cites_filter():
+    from core.services import answer_cache
+
+    stories = [_story(1, 3), _story(2, 1)]
+
+    # Pure abstention with 0 [n] markers must store citations=[] so cached hits
+    # never show unrelated distractor cards underneath.
+    provider = MagicMock()
+    provider.stream.return_value = LLMStream(
+        "m", iter(["The wire does not have any coverage of Opus 5.6 yet."])
+    )
+    vec_abstain = [0.3] * 384
+    _collect(ask_service.llm_events(provider, "how about Opus 5.6", vec_abstain, stories))
+    hit_abstain = answer_cache.lookup(vec_abstain)
+    assert hit_abstain is not None
+    assert hit_abstain["citations"] == []
+    assert hit_abstain["context_sources"] == []
+
+    # Answer citing only [2] must store only story-2, not uncited story-1.
+    provider.stream.return_value = LLMStream("m", iter(["One outlet reports it [2]."]))
+    vec_partial = [0.4 if i % 2 == 0 else -0.4 for i in range(384)]
+    _collect(ask_service.llm_events(provider, "specific question", vec_partial, stories))
+    hit_partial = answer_cache.lookup(vec_partial)
+    assert hit_partial is not None
+    assert [c["slug"] for c in hit_partial["citations"]] == ["story-2"]
+
+
 # ==========================================================================
 # Brief validation
 # ==========================================================================

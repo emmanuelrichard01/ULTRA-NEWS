@@ -229,7 +229,7 @@ def _tool_search_verified_stories(args: dict[str, Any]) -> dict[str, Any]:
     if query:
         vec = embed_text(query)
         if vec is not None:
-            retrieved = retrieve_stories(vec, limit=max(limit * 3, 12))
+            retrieved = retrieve_stories(vec, limit=max(limit * 3, 12), query=query)
             story_ids = [r.story_id for r in retrieved]
             by_id = {
                 s.id: s
@@ -332,7 +332,7 @@ def _tool_check_claim_corroboration(args: dict[str, Any]) -> dict[str, Any]:
     matched_rows: list[dict[str, Any]] = []
     vec = embed_text(claim)
     if vec is not None:
-        candidates = retrieve_stories(vec, limit=max(limit * 2, 8))
+        candidates = retrieve_stories(vec, limit=max(limit * 2, 8), query=claim)
         by_id = {
             s.id: s
             for s in Story.objects.filter(id__in=[c.story_id for c in candidates]).prefetch_related("categories")

@@ -148,6 +148,31 @@ function pushRecent(query: string): string[] {
 // Answer rendering
 // ==========================================================================
 
+function citedNumbers(answer: string): Set<number> {
+  const used = new Set<number>();
+  const re = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(answer)) !== null) {
+    for (const raw of match[1].split(',')) {
+      const n = Number(raw.trim());
+      if (Number.isInteger(n) && n > 0) used.add(n);
+    }
+  }
+  return used;
+}
+
+/**
+ * Keep only stories actually cited in an LLM answer so pure abstentions never
+ * flash or display unrelated distractor cards underneath. Extractive answers
+ * already emit every citation they return (or none on an empty match).
+ */
+function filterCited(citations: Citation[], answer: string, mode: SynthesisMode): Citation[] {
+  if (mode !== 'llm') return citations;
+  const used = citedNumbers(answer);
+  if (used.size === 0) return [];
+  return citations.filter((c) => used.has(c.n));
+}
+
 /**
  * Inline markup: **bold**, _emphasis_, and [n] citations.
  *
@@ -566,6 +591,10 @@ export default function AskWireModal({
     return () => clearTimeout(t);
   }, [isOpen, request, ask]);
 
+  const visibleCitations = state
+    ? filterCited(state.citations, state.answer, state.mode)
+    : [];
+
   /**
    * Continue the conversation: the finished turn joins the thread, and the
    * follow-up is sent with it as history. The top input, by contrast, starts
@@ -573,7 +602,7 @@ export default function AskWireModal({
    */
   const followUp = (question: string) => {
     if (!state || state.streaming || !asked || !question.trim()) return;
-    const prior = [...thread, { q: asked, answer: state.answer, citations: state.citations }];
+    const prior = [...thread, { q: asked, answer: state.answer, citations: visibleCitations }];
     setThread(prior);
     setFollowQuery('');
     setQuery('');
@@ -595,11 +624,11 @@ export default function AskWireModal({
 
   const copyAnswer = async () => {
     if (!state?.answer) return;
-    const refs = state.citations
+    const refs = visibleCitations
       .map((c) => `[${c.n}] ${c.title} — ${window.location.origin}/story/${c.slug}`)
       .join('\n');
     try {
-      await navigator.clipboard.writeText(`${state.answer}\n\n${refs}`.trim());
+      await navigator.clipboard.writeText(refs ? `${state.answer}\n\n${refs}`.trim() : state.answer.trim());
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -799,13 +828,13 @@ export default function AskWireModal({
                 </p>
               )}
 
-              {state.citations.length > 0 && (
+              {visibleCitations.length > 0 && (
                 <section aria-labelledby="ask-sources" className="border-t border-[var(--border)] pt-5">
                   <h3 id="ask-sources" className="eyebrow mb-3">
                     Stories behind this answer
                   </h3>
                   <ol className="grid gap-2 sm:grid-cols-2">
-                    {state.citations.map((c) => (
+                    {visibleCitations.map((c) => (
                       <li key={c.n}>
                         <Link
                           href={`/story/${c.slug}`}
@@ -838,12 +867,30 @@ export default function AskWireModal({
                 </section>
               )}
 
+              {!state.streaming && state.answer && visibleCitations.length === 0 && (
+                <p className="text-body-sm border-t border-[var(--border)] pt-4 text-[var(--foreground-muted)]">
+                  No matching reporting is on the wire yet.{' '}
+                  <Link
+                    href="/rss"
+                    onClick={onClose}
+                    className="underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:text-[var(--foreground)]"
+                  >
+                    Browse the feeds we follow
+                  </Link>
+                  .
+                </p>
+              )}
+
               {!state.streaming && state.answer && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
                   <p className="font-data text-[11px] text-[var(--foreground-subtle)]">
                     {state.mode === 'llm'
-                      ? `Synthesised by ${formatModelName(state.model)} from the stories above. Check against the linked reporting.`
-                      : 'Assembled directly from the stories above without a language model.'}
+                      ? visibleCitations.length > 0
+                        ? `Synthesised by ${formatModelName(state.model)} from the stories above. Check against the linked reporting.`
+                        : `Checked against current wire coverage by ${formatModelName(state.model)}.`
+                      : visibleCitations.length > 0
+                      ? 'Assembled directly from the stories above without a language model.'
+                      : 'Checked directly against current wire coverage.'}
                     {state.cached && ' · answered from cache'}
                   </p>
                   <div className="flex items-center gap-2">
@@ -864,7 +911,7 @@ export default function AskWireModal({
                         Copied
                       </>
                     ) : (
-                      'Copy with sources'
+                      visibleCitations.length > 0 ? 'Copy with sources' : 'Copy'
                     )}
                   </button>
                   </div>
