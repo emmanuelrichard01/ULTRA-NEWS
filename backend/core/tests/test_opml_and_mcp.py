@@ -219,3 +219,108 @@ def test_mcp_stdio_transport_roundtrip():
     lines = [json.loads(line) for line in stdout.getvalue().strip().splitlines()]
     assert lines[0] == {"jsonrpc": "2.0", "id": 1, "result": {}}
     assert lines[1]["error"]["code"] == -32700
+
+
+# ==========================================================================
+# Streamable HTTP MCP endpoint (/api/v1/mcp)
+# ==========================================================================
+
+@pytest.mark.django_db
+def test_mcp_http_discovery_cors_and_jsonrpc_lifecycle(client, mcp_corpus):
+    # GET discovery document
+    disc = client.get("/api/v1/mcp")
+    assert disc.status_code == 200
+    assert disc["Access-Control-Allow-Origin"] == "*"
+    body = disc.json()
+    assert body["name"] == "ultra-news"
+    assert body["transport"] == "streamable-http"
+    assert body["readOnly"] is True
+    assert len(body["tools"]) == 5
+
+    # OPTIONS CORS preflight
+    opt = client.options("/api/v1/mcp")
+    assert opt.status_code == 204
+    assert "POST" in opt["Access-Control-Allow-Methods"]
+
+    # POST initialize
+    init = client.post(
+        "/api/v1/mcp",
+        data=json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26"},
+        }),
+        content_type="application/json",
+    )
+    assert init.status_code == 200
+    assert init["MCP-Protocol-Version"] == "2025-03-26"
+    assert init.json()["result"]["protocolVersion"] == "2025-03-26"
+
+    # POST notification returns 202 Accepted with empty body
+    notif = client.post(
+        "/api/v1/mcp",
+        data=json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        content_type="application/json",
+    )
+    assert notif.status_code == 202
+    assert notif.content == b""
+
+    # POST JSON-RPC batch executes both tools/list and tools/call
+    batch = client.post(
+        "/api/v1/mcp",
+        data=json.dumps([
+            {"jsonrpc": "2.0", "id": 10, "method": "ping"},
+            {
+                "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+                "params": {"name": "get_story_dossier", "arguments": {"slug": mcp_corpus.slug}},
+            },
+        ]),
+        content_type="application/json",
+    )
+    assert batch.status_code == 200
+    replies = batch.json()
+    assert len(replies) == 2
+    assert replies[0] == {"jsonrpc": "2.0", "id": 10, "result": {}}
+    dossier = json.loads(replies[1]["result"]["content"][0]["text"])
+    assert dossier["slug"] == mcp_corpus.slug
+    assert dossier["url"].endswith(f"/story/{mcp_corpus.slug}")
+    assert dossier["original_reporting_count"] == 2
+    assert dossier["wire_reprints"] == 1
+
+    # Invalid JSON returns 400 + -32700
+    bad = client.post("/api/v1/mcp", data="{broken", content_type="application/json")
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == -32700
+
+    # Oversized batch rejected
+    huge_batch = [{"jsonrpc": "2.0", "id": i, "method": "ping"} for i in range(15)]
+    rej = client.post("/api/v1/mcp", data=json.dumps(huge_batch), content_type="application/json")
+    assert rej.status_code == 400
+    assert rej.json()["error"]["code"] == -32600
+
+
+# ==========================================================================
+# Topic & Personal Watchlist RSS feeds
+# ==========================================================================
+
+@pytest.mark.django_db
+def test_topic_and_watchlist_rss_feeds(client, mcp_corpus):
+    # Topic feed returns matching stories and includes original-vs-reprint split
+    topic_res = client.get("/api/v1/feeds/topic/business.xml")
+    assert topic_res.status_code == 200
+    xml = topic_res.content.decode("utf-8")
+    assert "Federal Reserve holds benchmark rate steady" in xml
+    assert "2 original, 1 wire reprint" in xml
+
+    # Unknown topic returns 404
+    assert client.get("/api/v1/feeds/topic/nonexistent-beat.xml").status_code == 404
+
+    # Watchlist feed filters by keyword + min_sources + original_only
+    hit = client.get("/api/v1/feeds/watch.xml?q=Federal+Reserve&min_sources=2&original_only=1")
+    assert hit.status_code == 200
+    assert "Federal Reserve holds benchmark rate steady" in hit.content.decode("utf-8")
+
+    # Requiring 3 original reports excludes the story (it has 3 independent, 2 original)
+    miss = client.get("/api/v1/feeds/watch.xml?q=Federal+Reserve&min_sources=3&original_only=1")
+    assert miss.status_code == 200
+    assert "Federal Reserve holds benchmark rate steady" not in miss.content.decode("utf-8")
+

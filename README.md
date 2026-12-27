@@ -286,7 +286,24 @@ make db-shell          # psql
 
 ### Connect to Claude / Cursor / AI Agents via MCP
 
-Ultra News ships a zero-dependency stdio MCP server (`python manage.py run_mcp`) exposing `get_wire_briefing`, `search_verified_stories`, `get_story_dossier`, `check_claim_corroboration`, and `list_source_trust`:
+Ultra News exposes a read-only **Model Context Protocol (MCP)** server over both **live Streamable HTTP** (`POST /api/v1/mcp`, `GET /api/v1/mcp` for discovery) and **local stdio** (`python manage.py run_mcp`) with zero extra dependencies.
+
+**Tools:** `get_wire_briefing`, `search_verified_stories`, `get_story_dossier`, `check_claim_corroboration`, `list_source_trust`  
+**Resources:** `ultranews://briefing/latest`, `ultranews://sources/trust`
+
+**Remote Streamable HTTP (live deployment — zero local setup):**
+
+```json
+{
+  "mcpServers": {
+    "ultra-news": {
+      "url": "https://ultra-news-emc.koyeb.app/api/v1/mcp"
+    }
+  }
+}
+```
+
+**Local stdio (self-hosted instance):**
 
 ```json
 {
@@ -302,6 +319,13 @@ Ultra News ships a zero-dependency stdio MCP server (`python manage.py run_mcp`)
   }
 }
 ```
+
+### Personal Intelligence Watchlist RSS (Zero Auth)
+
+Drop filtered corroboration feeds directly into Feedly, NetNewsWire, Slack, Discord, or n8n:
+
+- Per-topic feed: `/api/v1/feeds/topic/{slug}.xml?min_sources=2`
+- Custom watchlist alert feed: `/api/v1/feeds/watch.xml?q=Federal+Reserve&min_sources=2&original_only=1`
 
 ---
 

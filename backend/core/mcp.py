@@ -1,13 +1,14 @@
 """
-Model Context Protocol (MCP) server for Ultra News — stdio JSON-RPC 2.0.
+Model Context Protocol (MCP) server for Ultra News — stdio + Streamable HTTP.
 
 Exposes Ultra News's corroborated story graph, discrepancy briefs, wire-copy
 syndication analysis, and Source Trust Graph directly to AI coding/research
 agents (Claude Desktop, Cursor, Antigravity, Codex, etc.) with zero additional
 runtime dependencies.
 
-Start via:
-    python manage.py run_mcp
+Transports:
+  - Local stdio: `python manage.py run_mcp`
+  - Remote Streamable HTTP: `POST /api/v1/mcp` (`GET /api/v1/mcp` for discovery)
 
 Design notes:
   - Read-only by construction: agents can query verified clusters, check claim
@@ -17,8 +18,9 @@ Design notes:
     from `original_reporting_count` (non-syndicated original reports), and
     explicitly flags single-source unconfirmed stories so downstream agents
     never launder a lone report into an established fact.
-  - Pure JSON-RPC 2.0 handler (`MCPServer.handle_message`) is decoupled from
-    stdio I/O so the full protocol can be tested deterministically in pytest.
+  - Pure JSON-RPC 2.0 handler (`MCPServer.handle_message` / `handle_payload`)
+    is decoupled from transport I/O so both stdio and HTTP share one tested
+    implementation.
 """
 from __future__ import annotations
 
@@ -28,11 +30,13 @@ import sys
 from datetime import timedelta
 from typing import Any, TextIO
 
+from django.conf import settings
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-PROTOCOL_VERSION = "2024-11-05"
+SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
+PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
 SERVER_INFO = {
     "name": "ultra-news",
     "version": "4.0.0",
@@ -180,6 +184,10 @@ RESOURCES: list[dict[str, Any]] = [
 ]
 
 
+def _site_url() -> str:
+    return (getattr(settings, "SITE_URL", "") or "http://localhost:3000").rstrip("/")
+
+
 def _story_summary_dict(story) -> dict[str, Any]:
     from core.topics import topic_slugs
 
@@ -187,6 +195,7 @@ def _story_summary_dict(story) -> dict[str, Any]:
     orig = min(getattr(story, "original_reporting_count", ind), ind)
     return {
         "slug": story.slug,
+        "url": f"{_site_url()}/story/{story.slug}",
         "title": story.title,
         "status": story.status,
         "independent_count": ind,
@@ -430,22 +439,75 @@ _TOOL_HANDLERS = {
 }
 
 
+def capabilities_document(endpoint_url: str) -> dict[str, Any]:
+    """Discovery metadata served on `GET /api/v1/mcp`."""
+    return {
+        "name": SERVER_INFO["name"],
+        "version": SERVER_INFO["version"],
+        "transport": "streamable-http",
+        "endpoint": endpoint_url,
+        "protocolVersions": list(SUPPORTED_PROTOCOL_VERSIONS),
+        "readOnly": True,
+        "tools": [
+            {"name": t["name"], "description": t["description"]}
+            for t in TOOLS
+        ],
+        "resources": [
+            {"uri": r["uri"], "name": r["name"], "mimeType": r["mimeType"]}
+            for r in RESOURCES
+        ],
+        "clientConfigExample": {
+            "mcpServers": {
+                "ultra-news": {
+                    "url": endpoint_url,
+                }
+            }
+        },
+    }
+
+
 class MCPServer:
-    """Stateless JSON-RPC 2.0 dispatcher implementing MCP over stdio."""
+    """Stateless JSON-RPC 2.0 dispatcher implementing MCP over stdio & HTTP."""
+
+    def handle_payload(self, payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+        """Dispatch a single JSON-RPC object or a JSON-RPC 2.0 batch array."""
+        if isinstance(payload, dict):
+            return self.handle_message(payload)
+        if isinstance(payload, list):
+            if not payload:
+                return self._error(None, -32600, "Invalid Request: empty batch")
+            replies = []
+            for item in payload:
+                if not isinstance(item, dict):
+                    replies.append(self._error(None, -32600, "Invalid Request: batch item must be an object"))
+                    continue
+                reply = self.handle_message(item)
+                if reply is not None:
+                    replies.append(reply)
+            return replies or None
+        return self._error(None, -32600, "Invalid Request: JSON-RPC payload must be an object or array")
 
     def handle_message(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        if not isinstance(msg, dict):
+            return self._error(None, -32600, "Invalid Request")
         method = msg.get("method")
         req_id = msg.get("id")
         params = msg.get("params") or {}
 
+        if not isinstance(method, str) or not method:
+            return self._error(req_id, -32600, "Invalid Request: missing method")
+
         # Notifications carry no id and expect no reply.
-        if req_id is None and method and method.startswith("notifications/"):
+        if req_id is None and method.startswith("notifications/"):
             return None
 
         if method == "initialize":
-            client_version = params.get("protocolVersion") or PROTOCOL_VERSION
+            requested = params.get("protocolVersion")
+            negotiated = (
+                requested if requested in SUPPORTED_PROTOCOL_VERSIONS else PROTOCOL_VERSION
+            )
             return self._ok(req_id, {
-                "protocolVersion": client_version,
+                "protocolVersion": negotiated,
                 "serverInfo": SERVER_INFO,
                 "capabilities": {
                     "tools": {"listChanged": False},
@@ -522,7 +584,7 @@ def serve_stdio(stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout) -> None:
         except json.JSONDecodeError as e:
             reply = MCPServer._error(None, -32700, f"Parse error: {e}")
         else:
-            reply = server.handle_message(msg)
+            reply = server.handle_payload(msg)
         if reply is not None:
             stdout.write(json.dumps(reply, default=str) + "\n")
             stdout.flush()
