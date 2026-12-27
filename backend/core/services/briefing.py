@@ -92,28 +92,49 @@ def _story_payload(stories) -> list[dict]:
         .order_by('story_id', 'published_date', 'id')
         .values('story_id', 'title', 'excerpt', 'image_url', 'source__name')
     )
+    from core.services.scraper import is_interstitial_text
+
     extra: dict[int, dict] = {}
     for row in rows:
-        card = extra.setdefault(row['story_id'], {'outlets': [], 'image_url': None, 'headlines': []})
+        card = extra.setdefault(
+            row['story_id'],
+            {'outlets': [], 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+        )
         if card['image_url'] is None and row['image_url']:
             card['image_url'] = row['image_url']
+        excerpt = " ".join((row['excerpt'] or "").split())[:240]
+        if not card['clean_excerpt'] and excerpt and not is_interstitial_text(excerpt):
+            card['clean_excerpt'] = excerpt
         name = row['source__name']
         if name not in card['outlets']:
             card['outlets'].append(name)
             if len(card['headlines']) < 3:
-                excerpt = " ".join((row['excerpt'] or "").split())[:240]
-                card['headlines'].append((name, row['title'], excerpt))
+                safe_excerpt = "" if is_interstitial_text(excerpt) else excerpt
+                card['headlines'].append((name, row['title'], safe_excerpt))
 
     payload = []
     for n, story in enumerate(stories, start=1):
-        card = extra.get(story.id, {'outlets': [], 'image_url': None, 'headlines': []})
+        card = extra.get(
+            story.id,
+            {'outlets': [], 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+        )
+        raw_summary = story.summary or ""
+        safe_summary = (
+            card['clean_excerpt']
+            if (not raw_summary or is_interstitial_text(raw_summary))
+            else raw_summary
+        )
         payload.append({
             "n": n,
             "id": story.id,
             "slug": story.slug,
             "title": story.title,
-            "summary": story.summary or "",
+            "summary": safe_summary,
             "independent_count": story.independent_count,
+            "original_reporting_count": min(
+                getattr(story, "original_reporting_count", story.independent_count),
+                story.independent_count,
+            ),
             "recent_outlets": story.momentum_outlets,
             "first_seen_at": story.first_seen_at.isoformat(),
             "last_updated_at": story.last_updated_at.isoformat(),
@@ -232,6 +253,25 @@ def build_briefing(provider: Any = "default") -> dict:
     if cached:
         return cached
 
+    # Cross-process L2 cache in Postgres. On a locmem deployment the batch
+    # pipeline runner warms the Briefing in a separate process that immediately
+    # exits — without this lookup, the API host never saw the warmed brief.
+    try:
+        from core.models import BriefingSnapshot
+
+        cutoff = timezone.now() - timedelta(seconds=CACHE_SECONDS)
+        snapshot = (
+            BriefingSnapshot.objects.filter(cache_key=key, created_at__gte=cutoff)
+            .values_list("payload", flat=True)
+            .first()
+        )
+        if snapshot:
+            with contextlib.suppress(Exception):
+                cache.set(key, snapshot, timeout=CACHE_SECONDS)
+            return snapshot
+    except Exception:  # noqa: BLE001
+        pass
+
     items = _story_payload(stories)
     watch = _story_payload(_watch_stories(set(ids)))
 
@@ -281,6 +321,22 @@ def build_briefing(provider: Any = "default") -> dict:
     }
     with contextlib.suppress(Exception):
         cache.set(key, briefing, timeout=CACHE_SECONDS)
+    with contextlib.suppress(Exception):
+        from core.models import BriefingSnapshot
+
+        BriefingSnapshot.objects.update_or_create(
+            cache_key=key,
+            defaults={
+                "window_hours": window,
+                "synthesis_type": synthesis_type,
+                "model": model or "",
+                "payload": briefing,
+            },
+        )
+        # Keep the snapshot table bounded to a rolling 7 days (~168 tiny rows).
+        BriefingSnapshot.objects.filter(
+            created_at__lt=timezone.now() - timedelta(days=7)
+        ).delete()
     return briefing
 
 

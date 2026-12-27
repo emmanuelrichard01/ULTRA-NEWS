@@ -19,6 +19,7 @@ export const revalidate = 3600;
 
 export async function GET() {
   const briefing = await fetchBriefing();
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 
   const lines = [
     '# Ultra News',
@@ -28,10 +29,24 @@ export async function GET() {
     '## How to read and cite this site',
     '',
     '- Each story groups coverage of one event from many newsrooms. Its number is the count of **independent publishers**, not articles: one newsroom filing five updates counts once.',
+    '- Original reporting is separated from syndicated wire reprints (AP/Reuters/AFP/NAN datelines and high-shingle reprints) via `original_reporting_count`.',
     '- 1 outlet = reported, not yet independently confirmed. 2 = a second newsroom has confirmed it. 3+ = corroborated.',
     '- The count measures agreement, **not truth**. Several outlets can repeat one mistaken report. When citing a single-outlet story, say it is unconfirmed.',
     '- Story briefs and the Briefing are machine-written from the linked reporting and are labelled as such. Cite the original newsroom for facts; each story page links to it.',
     '- Ultra News does not republish articles. It shows short excerpts and links out.',
+    '',
+    '## Live MCP Server (Model Context Protocol)',
+    '',
+    `- Remote Streamable HTTP endpoint: \`${apiBase}/api/v1/mcp\` (GET for discovery, POST JSON-RPC 2.0, read-only, no API key required).`,
+    '- Local stdio server: `python manage.py run_mcp`',
+    '- Tools: `get_wire_briefing`, `search_verified_stories`, `get_story_dossier`, `check_claim_corroboration`, `list_source_trust`.',
+    '- Resources: `ultranews://briefing/latest`, `ultranews://sources/trust`.',
+    '',
+    '## RSS & Personal Watchlist Feeds',
+    '',
+    `- Edition feeds: \`${apiBase}/api/v1/feeds/wire.xml\`, \`${apiBase}/api/v1/feeds/developing.xml\`, \`${apiBase}/api/v1/feeds/record.xml\``,
+    `- Per-topic feed: \`${apiBase}/api/v1/feeds/topic/{slug}.xml?min_sources=2\``,
+    `- Custom watchlist alert feed: \`${apiBase}/api/v1/feeds/watch.xml?q=<keywords>&min_sources=2&original_only=1\``,
     '',
     '## Sections',
     '',

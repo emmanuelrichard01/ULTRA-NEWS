@@ -152,6 +152,39 @@ export default async function SourcesPage() {
             </li>
           ))}
         </ul>
+
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+            <p className="eyebrow">Personal Watchlist RSS</p>
+            <h3 className="font-display mt-1 text-[22px] leading-tight text-[var(--foreground)]">
+              Filter by topic, entity, or original reporting
+            </h3>
+            <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
+              Subscribe to a custom query in Feedly, NetNewsWire, Slack, or n8n — with
+              minimum corroboration and optional wire-reprint exclusion.
+            </p>
+            <code className="font-data mt-3 block overflow-x-auto rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[11px] text-[var(--foreground)]">
+              {apiBase}/api/v1/feeds/watch.xml?q=Nigeria&amp;min_sources=2&amp;original_only=1
+            </code>
+          </div>
+
+          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+            <p className="eyebrow">Model Context Protocol · Live</p>
+            <h3 className="font-display mt-1 text-[22px] leading-tight text-[var(--foreground)]">
+              Connect AI agents directly to the Wire Room
+            </h3>
+            <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
+              Read-only Streamable HTTP MCP server exposing verified story search, dossiers,
+              claim corroboration checks, and source trust metrics.
+            </p>
+            <a
+              href={`${apiBase}/api/v1/mcp`}
+              className="font-data mt-3 block overflow-x-auto rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[11px] text-[var(--foreground)] hover:border-[var(--border-strong)]"
+            >
+              {apiBase}/api/v1/mcp
+            </a>
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="registry-heading" className="py-12">

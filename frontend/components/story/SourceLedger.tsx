@@ -43,6 +43,11 @@ export default function SourceLedger({ articles }: { articles: StoryArticle[] })
               <h3 className="font-data text-[13px] font-semibold text-[var(--foreground)]">
                 {outlet}
               </h3>
+              {outletArticles[0]?.source.source_type === 'primary' && (
+                <span className="font-data rounded-[var(--radius-chip)] border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-1.5 py-[1px] text-[10px] font-medium uppercase tracking-wide text-[var(--verified-teal)]">
+                  Primary source
+                </span>
+              )}
               {outletArticles.length > 1 && (
                 <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
                   {outletArticles.length} updates
@@ -77,6 +82,11 @@ export default function SourceLedger({ articles }: { articles: StoryArticle[] })
                   >
                     {formatDistanceToNow(new Date(article.published_date), { addSuffix: true })}
                   </time>
+                  {article.is_syndicated && (
+                    <span className="font-data ml-2 inline-flex items-center rounded-[var(--radius-chip)] border border-[var(--border-strong)] px-1.5 py-[1px] text-[10px] text-[var(--foreground-subtle)]">
+                      {article.wire_credit ? `${article.wire_credit} wire reprint` : 'Wire reprint'}
+                    </span>
+                  )}
                   {/* Video plays on the publisher's page, in their player — never here. */}
                   {article.video_url && (
                     <a

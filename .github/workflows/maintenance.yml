@@ -63,6 +63,12 @@ jobs:
       - name: Apply retention
         run: python manage.py retention --apply --compact
 
+      # Recompute per-source Trust Graph metrics (articles_broken_first,
+      # corroboration_rate). Previously only scheduled on Celery Beat, so on
+      # the worker-less deployment these stayed 0 forever.
+      - name: Compute trust graph
+        run: python manage.py compute_trust
+
       # Reports feeds that no longer resolve. Deliberately does NOT fail the
       # run — publishers break their feeds regularly and that is not an
       # emergency. Read the log; the API's own health endpoint covers the

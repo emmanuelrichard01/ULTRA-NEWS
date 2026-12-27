@@ -111,12 +111,34 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
           )}
 
           {/* Article count stated only when it differs from the outlet count,
-              so "9 articles" can never be misread as 9 confirmations. */}
+              so "9 articles" can never be misread as 9 confirmations. Original
+              reporting vs wire reprints is shown whenever syndication is
+              detected so ten reprints of one wire never look like ten
+              independent investigations. */}
           <p className="font-data mt-3 text-[11px] text-[var(--foreground-subtle)]">
             {brokenBy && <>First reported by {brokenBy.name}</>}
-            {brokenBy && story.source_count > outlets && ' · '}
+            {story.original_reporting_count !== undefined &&
+              story.original_reporting_count < outlets && (
+                <>
+                  {brokenBy && ' · '}
+                  <span className="text-[var(--foreground-muted)]">
+                    {story.original_reporting_count} original{' '}
+                    {story.original_reporting_count === 1 ? 'report' : 'reports'},{' '}
+                    {outlets - story.original_reporting_count}{' '}
+                    {outlets - story.original_reporting_count === 1
+                      ? 'wire reprint'
+                      : 'wire reprints'}
+                  </span>
+                </>
+              )}
             {story.source_count > outlets && (
-              <>{story.source_count} articles in total</>
+              <>
+                {(brokenBy ||
+                  (story.original_reporting_count !== undefined &&
+                    story.original_reporting_count < outlets)) &&
+                  ' · '}
+                {story.source_count} articles in total
+              </>
             )}
           </p>
           {videoOutlets > 0 && (

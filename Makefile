@@ -106,7 +106,7 @@ reclean: ## Re-extract article text (only after the text-extraction fix)
 recategorize: ## Re-run semantic topic assignment over all articles
 	$(BACKEND_EXEC) python manage.py recategorize_all
 
-# ─── Calibration — measure, don't guess ──────────────────────────────────────
+# ─── Calibration & evaluation — measure, don't guess ─────────────────────────
 
 calibrate: ## Measure the clustering threshold against labelled pairs
 	$(BACKEND_EXEC) python manage.py calibrate_threshold
@@ -116,6 +116,15 @@ calibrate-topics: ## Measure topic assignment coverage and accuracy
 
 benchmark: ## Compare embedding models on same-event separation
 	$(BACKEND_EXEC) python manage.py benchmark_embeddings
+
+eval: ## Run the 62-pair clustering benchmark (Stage-1 vs Two-Stage verifier)
+	$(BACKEND_EXEC) python manage.py eval_clustering --show-errors
+
+trust: ## Recompute per-source Trust Graph metrics (articles_broken_first, corroboration_rate)
+	$(BACKEND_EXEC) python manage.py compute_trust
+
+mcp: ## Start the Ultra News MCP server over stdio for AI agents
+	$(BACKEND_EXEC) -T python manage.py run_mcp
 
 # ─── Observability ───────────────────────────────────────────────────────────
 

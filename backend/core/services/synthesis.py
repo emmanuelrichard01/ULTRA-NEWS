@@ -267,16 +267,21 @@ class AISynthesisService:
             source_type = getattr(art.source, 'source_type', 'news')
             pub_time = art.published_date.strftime('%Y-%m-%d %H:%M UTC')
             raw = getattr(art, 'raw_document', None)
-            if source_type == 'primary' and raw and raw.raw_content:
+            if source_type == 'primary':
+                doc_text = (raw.raw_content if raw and raw.raw_content else art.excerpt or "").strip()
                 primary_blocks.append(
                     f"=== PRIMARY SOURCE: {art.source.name} ({pub_time}) ===\n"
                     f"Title: {art.title}\n"
-                    f"Document excerpt:\n{raw.raw_content[:2000]}\n"
+                    f"Document excerpt:\n{doc_text[:2000]}\n"
                 )
             else:
                 excerpt = " ".join((art.excerpt or "").split())[:EXCERPT_CHARS]
+                synd_note = ""
+                if getattr(art, 'is_syndicated', False):
+                    credit = getattr(art, 'wire_credit', '')
+                    synd_note = f" [SYNDICATED WIRE COPY{': ' + credit if credit else ''}]"
                 context_blocks.append(
-                    f"=== OUTLET: {art.source.name} ({pub_time}) ===\n"
+                    f"=== OUTLET: {art.source.name} ({pub_time}){synd_note} ===\n"
                     f"Headline: {art.title}\n"
                     f"Excerpt: {excerpt}\n"
                 )

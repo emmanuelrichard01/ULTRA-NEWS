@@ -14,9 +14,28 @@ Extracted here so three callers share one implementation:
   - `run_pipeline` — self-seeds an empty database, so a fresh deploy needs
     no manual step at all
 """
+import contextlib
+import hashlib
+import json
 import logging
 
 logger = logging.getLogger(__name__)
+
+REGISTRY_STATE_KEY = "source_registry_hash"
+
+
+def registry_fingerprint() -> int:
+    """
+    Deterministic 60-bit integer fingerprint of `core.source_registry.SOURCES`.
+
+    Stored in `CorpusState.generation` so `run_pipeline` automatically applies
+    registry additions/renames/removals ONCE after a deploy without resetting
+    circuit-broken sources or wiping user-imported OPML feeds on every cron run.
+    """
+    from core.source_registry import SOURCES
+
+    canonical = json.dumps(SOURCES, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return int(hashlib.sha256(canonical).hexdigest()[:15], 16)
 
 
 def seed_database() -> dict:
@@ -26,7 +45,7 @@ def seed_database() -> dict:
     Returns a summary dict; the API handler serialises it directly.
     """
     from core.categorization import seed_all_categories
-    from core.models import Source, derive_publisher_domain
+    from core.models import CorpusState, Source, derive_publisher_domain
     from core.source_registry import SOURCES
 
     categories = [
@@ -52,6 +71,7 @@ def seed_database() -> dict:
                 "publisher_domain": publisher,
                 "trust_tier": Source.TrustTier.AUTO_PUBLISH,
                 "is_active": True,
+                "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
             },
         )
 
@@ -66,6 +86,7 @@ def seed_database() -> dict:
                 "name": s["name"],
                 "is_active": True,
                 "publisher_domain": publisher,
+                "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
             }
             changed = [f for f, v in desired.items() if getattr(obj, f) != v]
             if changed:
@@ -81,6 +102,12 @@ def seed_database() -> dict:
     stale_names = list(stale.values_list("name", flat=True))
     stale_count = stale.update(is_active=False)
 
+    with contextlib.suppress(Exception):
+        CorpusState.objects.update_or_create(
+            key=REGISTRY_STATE_KEY,
+            defaults={"generation": registry_fingerprint()},
+        )
+
     return {
         "status": "completed",
         "categories": categories,
@@ -88,3 +115,22 @@ def seed_database() -> dict:
         "deactivated": stale_names,
         "deactivated_count": stale_count,
     }
+
+
+def sync_registry_if_changed() -> dict | None:
+    """
+    Run `seed_database()` if the DB is empty or `source_registry.py` changed
+    since the last sync. Returns the seed summary when it ran, else None.
+    """
+    from core.models import CorpusState, Source
+
+    target = registry_fingerprint()
+    if Source.objects.exists():
+        stored = (
+            CorpusState.objects.filter(key=REGISTRY_STATE_KEY)
+            .values_list("generation", flat=True)
+            .first()
+        )
+        if stored == target:
+            return None
+    return seed_database()
