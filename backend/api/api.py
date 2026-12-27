@@ -726,6 +726,10 @@ def list_stories(
             # removed the per-cluster cost from this endpoint.
             "source_count": story.source_count,
             "independent_count": story.independent_count,
+            "original_reporting_count": min(
+                getattr(story, "original_reporting_count", story.independent_count),
+                story.independent_count,
+            ),
             "velocity_score": story.velocity_score,
             "status": story.status,
             "image_url": card.get("image_url"),
@@ -789,6 +793,8 @@ def get_story(request, story_slug: str):
             "image_url": article.image_url,
             "video_url": article.video_url,
             "published_date": article.published_date.isoformat(),
+            "is_syndicated": article.is_syndicated,
+            "wire_credit": article.wire_credit or None,
             # `publisher` is the identity corroboration is actually counted in.
             #
             # Only `name` used to be sent, and the story page grouped its
@@ -806,6 +812,7 @@ def get_story(request, story_slug: str):
             "source": {
                 "name": article.source.name,
                 "publisher": article.source.publisher_domain or article.source.name,
+                "source_type": article.source.source_type,
             },
         })
 
@@ -821,6 +828,10 @@ def get_story(request, story_slug: str):
         "last_updated_at": story.last_updated_at.isoformat(),
         "source_count": story.source_count,
         "independent_count": story.independent_count,
+        "original_reporting_count": min(
+            getattr(story, "original_reporting_count", story.independent_count),
+            story.independent_count,
+        ),
         "velocity_score": story.velocity_score,
         "status": story.status,
         "categories": topic_slugs(story),

@@ -1,0 +1,278 @@
+"""
+Syndication and wire-copy detection — separating original reporting from reprints.
+
+Domain counting (`Story.independent_count`) prevents one newsroom from
+corroborating itself across multiple RSS feeds, but it leaves a structural blind
+spot: ten distinct newspapers reprinting identical AP, Reuters, AFP or NAN wire
+copy still read as "10 independent outlets corroborating."
+
+This module splits coverage inside a cluster into:
+  - **Original reporting** — distinct publishers contributing independent copy
+    (plus the single earliest carrier of a wire story, which counts once).
+  - **Syndicated / wire reprints** — subsequent publishers carrying the same
+    explicit wire credit or verbatim shingled prose from an earlier report in
+    the cluster.
+
+Pure Python, zero LLM calls, zero network calls.
+"""
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass
+from typing import Iterable
+
+# Minimum containment overlap of word k-grams to classify a later publisher's
+# article as a near-duplicate / wire reprint of an earlier one in the cluster.
+# Containment (|A & B| / min(|A|, |B|)) rather than Jaccard: outlets routinely
+# trim a 500-word wire story to its first 3 paragraphs, which dilutes Jaccard
+# while keeping near-100% containment over the shared prefix.
+SYNDICATION_SHINGLE_THRESHOLD = 0.45
+
+# Floor on matching k-grams so short boilerplate overlap ("said in a statement
+# on Tuesday") never triggers a false syndication flag.
+MIN_SHARED_SHINGLES = 6
+
+# Explicit wire-service dateline / byline markers. Deliberately strict so an
+# original piece citing a competitor ("first reported by Reuters", "mentioned
+# by AP") is NOT misclassified as syndicated wire copy.
+_BY = r"(?:^|\n|[—–\-|]\s*)By\s+"
+_WIRE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("AP", re.compile(
+        rf"\(\s*AP\s*\)|\bAssociated Press\b\s*[—–\-:]|{_BY}(?:The\s+)?Associated Press\b|\bAP\s+Photo\b",
+        re.IGNORECASE,
+    )),
+    ("Reuters", re.compile(
+        rf"\(\s*Reuters\s*\)|{_BY}Reuters\b|\bReuters\s*[—–\-]\s|Reporting by .{{3,60}};\s*Editing by",
+        re.IGNORECASE,
+    )),
+    ("AFP", re.compile(
+        rf"\(\s*AFP\s*\)|\bAgence France-Presse\b|{_BY}AFP\b|\bAFP\s*[—–\-]\s",
+        re.IGNORECASE,
+    )),
+    ("NAN", re.compile(
+        rf"\(\s*NAN\s*\)|\bNews Agency of Nigeria\b|{_BY}NAN\b",
+        re.IGNORECASE,
+    )),
+    ("Bloomberg", re.compile(
+        rf"\(\s*Bloomberg\s*\)|{_BY}Bloomberg(?:\s+News)?\b",
+        re.IGNORECASE,
+    )),
+    ("PA Media", re.compile(
+        rf"\(\s*PA(?:\s+Media)?\s*\)|{_BY}PA\s+Media\b",
+        re.IGNORECASE,
+    )),
+    ("dpa", re.compile(
+        rf"\(\s*dpa\s*\)|{_BY}dpa\b",
+        re.IGNORECASE,
+    )),
+    ("Xinhua", re.compile(
+        rf"\(\s*Xinhua\s*\)|{_BY}Xinhua\b",
+        re.IGNORECASE,
+    )),
+    ("Anadolu", re.compile(
+        r"\(\s*AA\s*\)|\bAnadolu Agency\b",
+        re.IGNORECASE,
+    )),
+)
+
+# Publisher domains that ARE the upstream wire itself (never a "reprint" of
+# their own wire credit).
+_WIRE_ORIGIN_DOMAINS: dict[str, set[str]] = {
+    "AP": {"apnews.com"},
+    "Reuters": {"reuters.com"},
+    "AFP": {"afp.com"},
+    "Bloomberg": {"bloomberg.com"},
+    "NAN": {"nannews.ng"},
+}
+
+_TAG_RE = re.compile(r"<[^>]*>")
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _plain_words(text: str) -> list[str]:
+    if not text:
+        return []
+    cleaned = html.unescape(_TAG_RE.sub(" ", text)).lower()
+    return _WORD_RE.findall(cleaned)
+
+
+def build_shingles(text: str, k: int | None = None) -> set[tuple[str, ...]]:
+    """Build a set of word k-grams for near-duplicate syndication matching."""
+    words = _plain_words(text)
+    if len(words) < 10:
+        return set()
+    width = k if k is not None else (5 if len(words) >= 25 else 4)
+    if len(words) < width:
+        return set()
+    return {tuple(words[i:i + width]) for i in range(len(words) - width + 1)}
+
+
+def shingle_containment(text_a: str, text_b: str) -> tuple[float, int]:
+    """
+    Return `(containment, shared_count)` between two article texts.
+
+    Uses a consistent shingle width derived from the shorter text so an excerpt
+    and a full body are compared in the same k-gram space.
+    """
+    words_a = _plain_words(text_a)
+    words_b = _plain_words(text_b)
+    min_len = min(len(words_a), len(words_b))
+    if min_len < 12:
+        return 0.0, 0
+    width = 5 if min_len >= 25 else 4
+    sa = {tuple(words_a[i:i + width]) for i in range(len(words_a) - width + 1)}
+    sb = {tuple(words_b[i:i + width]) for i in range(len(words_b) - width + 1)}
+    if not sa or not sb:
+        return 0.0, 0
+    shared = len(sa & sb)
+    containment = shared / min(len(sa), len(sb))
+    return containment, shared
+
+
+def detect_wire_credit(title: str = "", excerpt: str = "", content: str = "") -> str:
+    """
+    Detect an explicit upstream wire agency attribution, or return "".
+
+    Checks title, excerpt, and the opening/closing slice of content (where
+    datelines and credit lines appear).
+    """
+    body = _TAG_RE.sub(" ", content or "")
+    # Datelines sit at the top; "Reporting by ...; Editing by ..." / "(NAN)"
+    # often sit at the tail.
+    sample = f"{title or ''}\n{excerpt or ''}\n{body[:800]}\n{body[-400:]}"
+    for agency, pattern in _WIRE_PATTERNS:
+        if pattern.search(sample):
+            return agency
+    return ""
+
+
+@dataclass(frozen=True)
+class ArticleSyndicationResult:
+    article_id: int
+    is_syndicated: bool
+    wire_credit: str
+
+
+def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndicationResult], int]:
+    """
+    Classify every article in a Story cluster and compute `original_reporting_count`.
+
+    `articles` should be ordered chronologically (`published_date`, `id`).
+
+    Rules:
+      1. The earliest publisher to carry a wire-credited piece establishes the
+         wire origin for that agency inside the cluster (counts once as original).
+         Subsequent publishers carrying the same wire credit are marked
+         `is_syndicated=True`.
+      2. Regardless of explicit credit, if a later publisher's prose has
+         `shingle_containment >= SYNDICATION_SHINGLE_THRESHOLD` (with at least
+         `MIN_SHARED_SHINGLES` matching k-grams) against an earlier distinct
+         publisher in the cluster, it is marked `is_syndicated=True`.
+      3. An outlet matching its own wire origin domain (e.g. `apnews.com` with
+         credit `AP`) is never marked syndicated against itself.
+      4. `original_reporting_count` is the number of distinct publishers that
+         contributed at least one non-syndicated article (floored at 1 when the
+         cluster is non-empty).
+    """
+    ordered = list(articles)
+    if not ordered:
+        return [], 0
+
+    results: list[ArticleSyndicationResult] = []
+    # Earlier publishers' text payloads for shingle comparison: (publisher_key, text, wire_credit)
+    prior_originals: list[tuple[str, str, str]] = []
+    seen_wire_agencies: dict[str, str] = {}  # agency -> first publisher_key that carried it
+    original_publishers: set[str] = set()
+    all_publishers: set[str] = set()
+
+    for art in ordered:
+        source = getattr(art, "source", None)
+        publisher = (
+            getattr(source, "independence_key", "")
+            or getattr(source, "publisher_domain", "")
+            or getattr(source, "url", "")
+            or str(getattr(art, "source_id", art.pk))
+        )
+        all_publishers.add(publisher)
+
+        # Prefer full text if present (raw_document or content), falling back to excerpt.
+        raw_doc = getattr(art, "raw_document", None) if hasattr(art, "raw_document") else None
+        body = (
+            (raw_doc.raw_content if raw_doc and getattr(raw_doc, "raw_content", "") else "")
+            or getattr(art, "content", "")
+            or getattr(art, "excerpt", "")
+        )
+        full_text = f"{art.title or ''} {body}".strip()
+        credit = detect_wire_credit(art.title or "", getattr(art, "excerpt", "") or "", body)
+
+        is_syndicated = False
+        is_wire_origin = credit and publisher in _WIRE_ORIGIN_DOMAINS.get(credit, set())
+
+        if credit and not is_wire_origin:
+            first_carrier = seen_wire_agencies.get(credit)
+            if first_carrier is not None and first_carrier != publisher:
+                is_syndicated = True
+
+        if not is_syndicated and not is_wire_origin:
+            for prior_pub, prior_text, prior_credit in prior_originals:
+                if prior_pub == publisher:
+                    continue
+                overlap, shared = shingle_containment(full_text, prior_text)
+                if overlap >= SYNDICATION_SHINGLE_THRESHOLD and shared >= MIN_SHARED_SHINGLES:
+                    is_syndicated = True
+                    if not credit and prior_credit:
+                        credit = prior_credit
+                    break
+
+        if credit and credit not in seen_wire_agencies:
+            seen_wire_agencies[credit] = publisher
+
+        if not is_syndicated:
+            original_publishers.add(publisher)
+            prior_originals.append((publisher, full_text, credit))
+
+        results.append(ArticleSyndicationResult(
+            article_id=art.pk,
+            is_syndicated=is_syndicated,
+            wire_credit=credit,
+        ))
+
+    original_count = max(len(original_publishers), 1)
+    # Never exceed distinct publishers in the cluster.
+    original_count = min(original_count, max(len(all_publishers), 1))
+    return results, original_count
+
+
+def refresh_cluster_syndication(story) -> int:
+    """
+    Recompute syndication flags on a Story's articles and return original_reporting_count.
+
+    Persists only rows whose `is_syndicated` or `wire_credit` actually changed,
+    keeping writes narrow and cheap.
+    """
+    from core.models import Article
+
+    articles = list(
+        story.articles
+        .select_related("source")
+        .order_by("published_date", "id")
+    )
+    if not articles:
+        return 0
+
+    results, original_count = analyze_cluster_syndication(articles)
+    by_id = {a.pk: a for a in articles}
+    dirty: list[Article] = []
+
+    for res in results:
+        art = by_id[res.article_id]
+        if art.is_syndicated != res.is_syndicated or art.wire_credit != res.wire_credit:
+            art.is_syndicated = res.is_syndicated
+            art.wire_credit = res.wire_credit
+            dirty.append(art)
+
+    if dirty:
+        Article.objects.bulk_update(dirty, ["is_syndicated", "wire_credit"], batch_size=100)
+
+    return original_count

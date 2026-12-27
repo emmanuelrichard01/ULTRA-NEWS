@@ -18,6 +18,8 @@ export interface StoryDetail {
   last_updated_at: string;
   source_count: number;
   independent_count: number;
+  /** Distinct publishers contributing non-syndicated original reporting. */
+  original_reporting_count?: number;
   velocity_score: number;
   status: 'wire' | 'developing' | 'corroborated';
   image_url: string | null;
@@ -46,6 +48,10 @@ export interface StoryArticle {
   /** Set when the publisher's article carries video. Link to `url`, never play this. */
   video_url?: string | null;
   published_date: string;
+  /** True when detected as syndicated wire copy or near-duplicate reprint in this cluster. */
+  is_syndicated?: boolean;
+  /** Detected upstream wire credit (e.g. 'AP', 'Reuters', 'AFP', 'NAN'), if any. */
+  wire_credit?: string | null;
   source: {
     name: string;
     /**
@@ -60,6 +66,7 @@ export interface StoryArticle {
      * `publisher ?? name` and the worst case is the previous behaviour.
      */
     publisher?: string;
+    source_type?: 'news' | 'primary' | string;
   };
 }
 
