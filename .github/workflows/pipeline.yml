@@ -85,6 +85,19 @@ jobs:
         # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
         # default of 10 would spend 12 minutes of a 25-minute budget on it.
         run: python manage.py run_pipeline --workers 8 --synthesize 4
+      # Optional personal-intelligence alerts: no-op unless WATCHLIST_RULES and
+      # at least one channel secret (Telegram/Slack/Discord/Webhook) are set.
+      - name: Dispatch watchlist alerts
+        env:
+          SITE_URL: ${{ secrets.SITE_URL || 'https://ultra-news.vercel.app' }}
+          WATCHLIST_RULES: ${{ secrets.WATCHLIST_RULES }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+        run: python manage.py dispatch_alerts
+
       # Size against budget on every run, success or failure: a table on the
       # run summary and a warning annotation past 80%. The first sign of the
       # September 2026 outage was Neon's own "100% used" email.

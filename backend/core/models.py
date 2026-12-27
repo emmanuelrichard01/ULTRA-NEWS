@@ -512,3 +512,33 @@ class BriefingSnapshot(models.Model):
 
     def __str__(self):
         return f"BriefingSnapshot({self.cache_key}, {self.synthesis_type})"
+
+
+class AlertDelivery(models.Model):
+    """
+    Deduplication ledger for outbound personal-intelligence watchlist alerts.
+
+    Each `(rule_name, channel, story)` pair fires once when a story satisfies a
+    user's corroboration/keyword rule, and optionally re-fires only if
+    independent corroboration escalates significantly (`escalate_delta`).
+    """
+    rule_name = models.CharField(max_length=100, db_index=True)
+    channel = models.CharField(max_length=32)
+    story = models.ForeignKey(
+        Story, on_delete=models.CASCADE, related_name='alert_deliveries'
+    )
+    independent_count_at_send = models.PositiveIntegerField(default=1)
+    sent_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-sent_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['rule_name', 'channel', 'story'],
+                name='uniq_alert_rule_channel_story',
+            ),
+        ]
+
+    def __str__(self):
+        return f"AlertDelivery({self.rule_name} -> {self.channel}: {self.story_id})"
+
