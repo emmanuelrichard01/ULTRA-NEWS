@@ -609,13 +609,39 @@ Check headroom with `python manage.py retention`.
 | Cold starts | Koyeb sleeps after 1 hour idle. The keepalive workflow prevents it; without that, expect a minute-plus first load. |
 | AI quota | Groq's free tier is far past what a portfolio demo draws; check current per-model limits in the Groq console. Past it, answers degrade to extractive rather than failing. Keep the daily ceilings low so degradation is predictable rather than a surprise. |
 
+### Keeping the $0 deployment permanently awake (anti-inactivity)
+
+Two free-tier timeouts will silently stall an unattended portfolio deployment unless guarded:
+
+1. **Koyeb 60-minute deep-sleep:** Point a free external uptime monitor (UptimeRobot, Better Stack, or a Cloudflare Cron Worker) at `GET https://<api>/api/v1/health/live` every **5 minutes** (keeps the container warm), and add a second alert on `GET https://<api>/api/v1/health` (returns HTTP `503` if ingestion falls > 90 minutes behind).
+2. **GitHub Actions 60-day inactivity cutoff:** GitHub automatically disables scheduled workflows after 60 days with no repository commits. Re-enable anytime via `gh workflow enable pipeline.yml maintenance.yml keepalive.yml`, or trigger `workflow_dispatch` on a monthly cadence from an external cron.
+
+### Optional: Personal Intelligence Watchlist Alerts (Telegram / Slack / Discord / n8n)
+
+Add these optional repository secrets in **Settings → Secrets and variables → Actions** and `pipeline.yml` will automatically dispatch corroborated, deduplicated alerts after every ingest:
+
+| Secret | Example / Notes |
+| --- | --- |
+| `WATCHLIST_RULES` | `[{"name":"Nigeria Macro","query":"CBN OR Nigeria","min_sources":2,"original_only":true,"escalate_delta":3}]` |
+| `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | HTML-formatted Telegram Bot alerts with corroboration breakdown |
+| `SLACK_WEBHOOK_URL` | Slack Incoming Webhook (Block Kit) |
+| `DISCORD_WEBHOOK_URL` | Discord Webhook (rich embeds) |
+| `ALERT_WEBHOOK_URL` | Generic JSON webhook (`event: ultranews.watchlist.alert`) for n8n / Zapier / custom automation |
+
+Test any rule locally without sending webhooks:
+
+```bash
+python manage.py dispatch_alerts --name "Macro" --query "Federal Reserve" --min-sources 2 --original-only --dry-run
+```
+
 ### Before you share the link
 
 ```bash
-python manage.py validate_sources --fail-fast   # every feed resolves
-curl -s https://<api>/api/v1/health             # expect 200, not 503
+python manage.py validate_sources --fail-fast                  # every feed resolves
+python manage.py eval_clustering --fail-under-f1 0.85          # clustering benchmark gate
+curl -s https://<api>/api/v1/health                            # expect 200, not 503
+curl -s https://<api>/api/v1/mcp | jq '{name,tools:(.tools|length)}'  # live MCP discovery
 ```
 
-Seed the database once via `/admin/seed-db` with your `ADMIN_API_KEY`, then run
-the Actions workflow manually so there are stories to look at before anyone
-arrives.
+Registry changes in `core/source_registry.py` sync automatically on the next `run_pipeline` via `CorpusState` fingerprinting without resetting circuit-broken feeds or OPML imports.
+
