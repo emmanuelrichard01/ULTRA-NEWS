@@ -105,6 +105,8 @@ jobs:
       - name: Check for model changes with no migration
         run: python manage.py makemigrations --check --dry-run
       - run: python -m pytest -q --create-db
+      - name: Evaluate two-stage clustering benchmark (62 pairs)
+        run: python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.85
 
   frontend-build:
     runs-on: ubuntu-latest

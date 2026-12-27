@@ -1,17 +1,60 @@
-# ULTRA-NEWS V3 — The Wire Room
+# ULTRA-NEWS V4 — Corroborated Wire Room & AI Agent Intelligence Engine
 
-> **Story-centric news intelligence.** Multiple outlets covering the same event, collapsed into one verified cluster — so you see the full picture, not just one outlet's take.
+> **Stories, not articles — verified across independent newsrooms, stripped of wire-copy reprints, and queryable live by both humans and AI agents over MCP.**
 
-![Python](https://img.shields.io/badge/python-3.11-blue.svg)
-![Django](https://img.shields.io/badge/django-5.x-green.svg)
-![Next.js](https://img.shields.io/badge/next.js-16-black.svg)
-![PostgreSQL](https://img.shields.io/badge/postgres-16+pgvector-blue.svg)
+[![Live App](https://img.shields.io/badge/live-ultra--news.vercel.app-0f766e.svg)](https://ultra-news.vercel.app)
+[![Live MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP%202025--03--26-1d4ed8.svg)](https://ultra-news-emc.koyeb.app/api/v1/mcp)
+[![Python](https://img.shields.io/badge/python-3.11-blue.svg)](backend/requirements.txt)
+[![Django](https://img.shields.io/badge/django-5.x-green.svg)](backend/config/settings.py)
+[![Next.js](https://img.shields.io/badge/next.js-16-black.svg)](frontend/package.json)
+[![PostgreSQL](https://img.shields.io/badge/postgres-16+pgvector-blue.svg)](backend/core/models.py)
+
+---
+
+## Measured Systems & ML Proof (Not Just a Demo)
+
+| Dimension | Baseline (V3) | V4 Production (Measured) | How to Reproduce |
+| :--- | :--- | :--- | :--- |
+| **Event Clustering (62-pair eval)** | F1 `0.609` · Precision `0.875` · FMR `6.2%` | **F1 `0.909` · Precision `1.000` · FMR `0.0%`** | `make eval` (CI-enforced gate) |
+| **Syndication Awareness** | All outlets counted equally | Separates **original reporting** vs AP/Reuters/AFP/NAN wire reprints | [`core/syndication.py`](backend/core/syndication.py) |
+| **Primary-Source Grounding** | `0` primary feeds | **7 official Tier-0 feeds** (Fed, SEC, ECB, BoE, UK Gov, UN Press, WHO) | [`core/source_registry.py`](backend/core/source_registry.py) |
+| **AI Agent Access (MCP)** | None | **Live Streamable HTTP** (`/api/v1/mcp`) + stdio bridge (`5` tools, `2` resources) | `curl https://ultra-news-emc.koyeb.app/api/v1/mcp` |
+| **Personal Intelligence** | Static edition RSS only | **OPML 2.0 presets**, custom Watchlist RSS, Telegram/Slack/Discord alerts | [`presets/`](presets/) · [`core/alerts.py`](backend/core/alerts.py) |
+| **Production Test & Ops Rigor** | 180 tests · `locmem` split-brain | **254+ Postgres+pgvector tests** · `CorpusState` + `BriefingSnapshot` · **$0/mo** | `make test` · [`docs/engineering/`](docs/engineering/) |
+
+**Live surfaces:**
+- **Web Wire Room:** [ultra-news.vercel.app](https://ultra-news.vercel.app) · [Daily Briefing](https://ultra-news.vercel.app/briefing) · [Source Trust Registry & Feeds](https://ultra-news.vercel.app/rss) · [`/llms.txt`](https://ultra-news.vercel.app/llms.txt)
+- **Live MCP Endpoint (Read-Only, Zero Auth):** `https://ultra-news-emc.koyeb.app/api/v1/mcp`
+- **Custom Watchlist RSS:** `https://ultra-news-emc.koyeb.app/api/v1/feeds/watch.xml?q=Nigeria&min_sources=2&original_only=1`
+
+### 30-Second MCP Quickstart (Claude / Cursor / Antigravity)
+
+```json
+{
+  "mcpServers": {
+    "ultra-news": {
+      "url": "https://ultra-news-emc.koyeb.app/api/v1/mcp"
+    }
+  }
+}
+```
+
+Need stdio instead of Streamable HTTP? Use the zero-dependency bridge without cloning Postgres or Django:
+```bash
+python3 tools/ultranews-mcp/ultranews_mcp.py
+```
+
+### Deep-Dive Engineering Writeups
+
+- **[Why Cosine Similarity Fails at News Event Clustering — Lifting F1 from 0.61 to 0.91 at $0 Cost](docs/engineering/two-stage-news-clustering.md)** — embedding separation analysis, gray-zone entity/frame verification, decimal-leakage debugging, and wire-syndication inflation.
+- **[Production Postmortem of a $0 Distributed AI Pipeline](docs/engineering/zero-dollar-ai-pipeline-postmortem.md)** — SQL brief starvation, `locmem` split-brain across CI & API hosts, HTTP 200-OK DataDome poisoning, CORS preflight traps, and staying inside Neon's 512 MB cap.
+- **[Contributing to the Open Clustering Benchmark & OPML Packs](CONTRIBUTING.md)**
 
 ---
 
 ## What This Is
 
-Ultra News is a news aggregation platform built around a single architectural bet: **stories, not articles, are the primary entity.** When Reuters, BBC, and The Guardian all cover the same event, their articles are semantically clustered into one `Story` object with an explicit source count, a verification lifecycle status, and a velocity score tracking how fast coverage is accumulating.
+Ultra News is a news intelligence platform built around a single architectural bet: **stories, not articles, are the primary entity.** When AP, BBC, and The Guardian all cover the same event, their articles are semantically clustered via `pgvector` HNSW + two-stage event verification into one `Story` object with an explicit independent publisher count, an **original-vs-wire-reprint** breakdown, a verification lifecycle status, and a velocity score tracking how fast coverage is accumulating.
 
 Coverage is presented as three **editions** — each a different ordering of the
 whole corpus rather than a slice of it, so none can run dry:
@@ -21,24 +64,11 @@ whole corpus rather than a slice of it, so none can run dry:
 | **The Wire** | Newest first | What just landed? |
 | **Developing** | Independent outlets gained in the last 12h | What is gaining corroboration *right now*? |
 | **The Record** | Weight of independent corroboration | What do multiple newsrooms agree happened? |
-| **Topics** | Any edition, filtered | 9 topics, assigned semantically rather than by keyword. |
+| **Topics** | Any edition, filtered | 9 topics, assigned by publisher filing + semantic vote. |
 
-Corroboration is a **filter and a signal on every card**, not a destination. An
-earlier design split these as three separate feeds by a static count, which put
-95% of stories on one page and left the other two permanently near-empty.
+**The Briefing** (`/briefing`) answers *what happened today, in two minutes?* — an hourly, cited digest of stories confirmed by at least two independent newsrooms, persisted in Postgres (`BriefingSnapshot`) and working keyless via extractive fallback.
 
-"Developing" ranks by outlets that picked a story up inside a rolling window, so
-a story appears while coverage is accelerating and leaves once it settles.
-
-**The Briefing** (`/briefing`) answers the question the editions do not: *what
-happened today, in two minutes?* It is an hourly, machine-written digest of
-stories at least two independent newsrooms have filed on — every line cites the
-story behind it, and it works without an AI key.
-
-**Ask the Wire Room** answers questions from the clustered reporting, streamed
-token by token, with numbered citations that link to the stories they came
-from. It can be scoped to one story, and it holds a conversation: follow-ups
-understand what was asked before.
+**Ask the Wire Room** answers questions from clustered reporting via streamed SSE with numbered citations, story scoping, multi-turn follow-ups, and a semantic answer cache invalidated across processes via `CorpusState`.
 
 ---
 
@@ -320,12 +350,23 @@ Ultra News exposes a read-only **Model Context Protocol (MCP)** server over both
 }
 ```
 
-### Personal Intelligence Watchlist RSS (Zero Auth)
+### Personal Intelligence: OPML Presets, Watchlist RSS & Alerts
 
-Drop filtered corroboration feeds directly into Feedly, NetNewsWire, Slack, Discord, or n8n:
-
-- Per-topic feed: `/api/v1/feeds/topic/{slug}.xml?min_sources=2`
-- Custom watchlist alert feed: `/api/v1/feeds/watch.xml?q=Federal+Reserve&min_sources=2&original_only=1`
+1. **Import a curated domain OPML pack in 1 command:**
+   ```bash
+   python manage.py import_opml presets/nigeria-macro-tech.opml
+   python manage.py import_opml presets/ai-infra-research.opml
+   python manage.py import_opml presets/global-central-banks-primary.opml --source-type primary
+   python manage.py import_opml presets/global-geopolitics.opml
+   ```
+2. **Subscribe via filtered Watchlist RSS (zero auth)** in Feedly, NetNewsWire, Slack, Discord, or n8n:
+   - Per-topic feed: `/api/v1/feeds/topic/{slug}.xml?min_sources=2`
+   - Custom watchlist feed: `/api/v1/feeds/watch.xml?q=Federal+Reserve&min_sources=2&original_only=1`
+3. **Proactive Telegram / Slack / Discord / Webhook Alerts (`manage.py dispatch_alerts`):**
+   ```bash
+   python manage.py dispatch_alerts --name "Nigeria Macro" --query "CBN OR Nigeria" --min-sources 2 --original-only --dry-run
+   ```
+   Set `WATCHLIST_RULES` + `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` (or `SLACK_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL` / `ALERT_WEBHOOK_URL`) in GitHub Actions secrets for automatic deduplicated delivery after every ingest.
 
 ---
 
@@ -502,21 +543,12 @@ reference behind it.
 
 ### Known limits
 
-- **Vocabulary-divergent paraphrases don't merge.** "CBN holds rates" and "Apex
-  Bank keeps policy unchanged" stay separate. Larger embedding models score
-  *worse* separation (`manage.py benchmark_embeddings`), so this needs
-  entity-aware matching rather than more dimensions.
-- **Publisher independence is inferred from domains**, so outlets under common
-  ownership count separately. Feeds sharing a domain — "BBC News" and "BBC
-  World" — are correctly counted once; the UI derives this in one place
-  (`frontend/lib/outlets.ts`) because deriving it per-component is how a page
-  ends up printing two different counts for the same story.
-- **Topic classification is semantic, not editorial**, and misfiles near
-  category boundaries.
+- **Cross-lingual & ultra-divergent paraphrases still miss at zero API cost.** Stage-2 entity/frame verification (`core/event_verifier.py`) rescues aliases like `CBN` ↔ `Apex Bank` and `Fed` ↔ `Powell` (`0.609 → 0.909` F1 on the 62-pair benchmark), but genuinely novel metaphors outside the `[0.71, 0.85)` recall floor still stay separate unless an optional cross-encoder (`CLUSTERING_CROSS_ENCODER_ENABLED=1`) is enabled.
+- **Publisher independence is inferred from domains**, so outlets under common corporate ownership count separately. Feeds sharing a domain — "BBC News" and "BBC World" — are correctly counted once; the UI derives this in one place (`frontend/lib/outlets.ts`).
+- **Wire syndication detection is precision-biased**: explicit wire datelines/bylines and high shingle containment (`>= 0.45`) are flagged as reprints, while heavily rewritten wire pickups remain counted as original.
 - Coverage skews toward English-language feeds.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for what is deliberately not done, and
-why.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for what is deliberately not done, and why.
 
 ---
 
@@ -524,15 +556,18 @@ why.
 
 | Document | Covers |
 | --- | --- |
+| [docs/engineering/two-stage-news-clustering.md](docs/engineering/two-stage-news-clustering.md) | Why cosine similarity fails at news clustering, gray-zone verification, 62-pair eval (`0.609 → 0.909` F1) |
+| [docs/engineering/zero-dollar-ai-pipeline-postmortem.md](docs/engineering/zero-dollar-ai-pipeline-postmortem.md) | Production postmortem across Neon, Koyeb, Vercel, and GitHub Actions |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to add labeled pairs to the open clustering benchmark & curated OPML packs |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, clustering, caching, performance, security |
 | [docs/AI.md](docs/AI.md) | How the AI works end to end — embeddings, retrieval, prompts, providers, limits |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What is deliberately not done, and why |
 | [docs/SOP.md](docs/SOP.md) | Working conventions |
-| [DEPLOYMENT.md](DEPLOYMENT.md) | Running it, both topologies |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Running it, both topologies, anti-inactivity ops, and watchlist alerts |
 | [docs/incidents/2026-09-neon-capacity.md](docs/incidents/2026-09-neon-capacity.md) | The Neon storage and transfer incident: timeline, causes, fixes, runbook |
 
 ---
 
 ## License
 
-MIT License © 2025 Ultra News
+MIT License © 2025–2026 Ultra News

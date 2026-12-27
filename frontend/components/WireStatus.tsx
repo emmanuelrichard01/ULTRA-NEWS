@@ -122,7 +122,7 @@ export default function WireStatus({ stories, totalCount }: WireStatusProps) {
       )}
 
       <Dot />
-      <span>{totalCount.toLocaleString()} archived</span>
+      <span>{totalCount.toLocaleString('en-US')} archived</span>
     </div>
   );
 }

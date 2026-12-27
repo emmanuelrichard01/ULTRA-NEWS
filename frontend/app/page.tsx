@@ -1,5 +1,3 @@
-import { Suspense } from 'react';
-
 import FeedPage from '@/components/FeedPage';
 import { EDITIONS_BY_SLUG } from '@/lib/editions';
 import { fetchStories, fetchLeadStories, fetchMomentumStories } from '@/lib/api';
@@ -28,9 +26,10 @@ import { fetchStories, fetchLeadStories, fetchMomentumStories } from '@/lib/api'
  *   topic     the first beat in "Browse by topic", so that block is complete
  *             in the HTML too; the other beats load on hover.
  *
- * Query params are still honoured — FeedPage reads them with
- * `useSearchParams()` inside the Suspense boundary below, which keeps the
- * dynamic part contained instead of making the whole page dynamic.
+ * Query params are still honoured — FeedPage reads `window.location.search`
+ * via `useSyncExternalStore` after hydration rather than calling
+ * `useSearchParams()` inside a Suspense boundary, which previously caused
+ * Next.js to bail out the entire `<main>` subtree to CSR and ship empty HTML.
  */
 export const revalidate = 60;
 
@@ -49,14 +48,12 @@ export default async function Home() {
   ]);
 
   return (
-    <Suspense fallback={null}>
-      <FeedPage
-        edition={edition}
-        initialStories={initialStories}
-        leadStories={leadStories}
-        momentumStories={momentumStories}
-        frontPage={{ initialTopic: FIRST_TOPIC, initialTopicStories: topicStories.items }}
-      />
-    </Suspense>
+    <FeedPage
+      edition={edition}
+      initialStories={initialStories}
+      leadStories={leadStories}
+      momentumStories={momentumStories}
+      frontPage={{ initialTopic: FIRST_TOPIC, initialTopicStories: topicStories.items }}
+    />
   );
 }

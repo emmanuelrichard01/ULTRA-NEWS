@@ -126,6 +126,12 @@ trust: ## Recompute per-source Trust Graph metrics (articles_broken_first, corro
 mcp: ## Start the Ultra News MCP server over stdio for AI agents
 	$(BACKEND_EXEC) -T python manage.py run_mcp
 
+import-preset: ## Import a curated OPML pack (e.g. make import-preset PRESET=nigeria-macro-tech)
+	$(BACKEND_EXEC) python manage.py import_opml /app/../presets/$(or $(PRESET),nigeria-macro-tech).opml
+
+alerts-dry-run: ## Preview personal-intelligence watchlist alerts without sending webhooks
+	$(BACKEND_EXEC) python manage.py dispatch_alerts --dry-run
+
 # ─── Observability ───────────────────────────────────────────────────────────
 
 health: ## Show health — returns 503 when degraded, not just a body field

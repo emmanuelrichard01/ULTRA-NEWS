@@ -39,8 +39,7 @@ function Time({ iso, prefix, className = '' }: { iso: string; prefix?: string; c
       suppressHydrationWarning
       className={`font-data tabular-nums ${className}`}
     >
-      {prefix ? `${prefix} ` : ''}
-      {relativeTime(date)}
+      {`${prefix ? `${prefix} ` : ''}${relativeTime(date)}`}
     </time>
   );
 }
