@@ -250,19 +250,26 @@ make pipeline          # ingest → cluster → momentum, synchronously
 make ingest            # Queue ingestion on the Celery workers
 make momentum          # Recompute the Developing edition's momentum column
 
-# Data hygiene
+# Data hygiene & Bring-Your-Own-Feeds
 make retention         # Report what retention WOULD delete (dry run)
 make retention-apply   # Apply tiered retention — deletes data
 make sources           # Check every feed in the registry resolves
+make trust             # Recompute per-source Trust Graph metrics
+python manage.py import_opml feeds.opml        # Import Feedly/Inoreader/Miniflux OPML
+python manage.py export_opml > feeds.opml      # Export active sources as OPML 2.0
 # Database budget — what CI runs after every pipeline and maintenance job
 python manage.py db_report                 # size vs DATABASE_BUDGET_MB, live data vs reusable
 python manage.py retention --apply --compact   # retention, then VACUUM FULL where it provably fits
 make recategorize      # Re-run semantic topic assignment
 
-# Calibration — measure, don't guess
+# Calibration & evaluation — measure, don't guess
+make eval              # 62-pair benchmark: Stage-1 (cos >= 0.80) vs Two-Stage verifier
 make calibrate         # Clustering threshold vs labelled pairs
 make calibrate-topics  # Topic coverage and accuracy
 make benchmark         # Compare embedding models on same-event separation
+
+# AI Agent Integration (Model Context Protocol)
+make mcp               # Start stdio MCP server exposing verified stories, dossiers, claim checks
 
 # Observability
 make health            # 503 when degraded, not just a body field
@@ -275,10 +282,26 @@ make shell             # Django shell
 make db-shell          # psql
 ```
 
-**On `make calibrate`.** The clustering threshold is 0.80 because it was
-measured, not chosen. An earlier value of 0.68 looked reasonable and produced a
-112-article blob of unrelated geopolitics; the calibration command exists so the
-number can be re-derived rather than argued about.
+**On `make eval` & Two-Stage Clustering.** Single-stage `bge-small-en-v1.5` cosine similarity at `0.80` leaves an overlap band (`[0.71, 0.85)`) where heavy paraphrases miss (`"CBN"` vs `"Apex Bank"`) and high-cosine same-topic pairs falsely merge (`"holds rate"` vs `"cuts rate"`). Stage-2 verification (`core/event_verifier.py`) checks canonical entity aliases, normalized quantities, event-frame conflicts, and commentary leads inside the gray zone—lifting 62-pair benchmark F1 from **0.609 → 0.909** and Precision from **0.875 → 1.000** (0.0% false merge rate).
+
+### Connect to Claude / Cursor / AI Agents via MCP
+
+Ultra News ships a zero-dependency stdio MCP server (`python manage.py run_mcp`) exposing `get_wire_briefing`, `search_verified_stories`, `get_story_dossier`, `check_claim_corroboration`, and `list_source_trust`:
+
+```json
+{
+  "mcpServers": {
+    "ultra-news": {
+      "command": "python",
+      "args": ["backend/manage.py", "run_mcp"],
+      "env": {
+        "DATABASE_URL": "postgresql://postgres:postgres@localhost:5432/ultranews",
+        "SECRET_KEY": "your-secret-key"
+      }
+    }
+  }
+}
+```
 
 ---
 
