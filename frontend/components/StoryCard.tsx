@@ -95,8 +95,7 @@ export default function StoryCard({
       suppressHydrationWarning
       className="font-data shrink-0 text-[11px] tabular-nums text-[var(--foreground-subtle)]"
     >
-      {timestampPrefix ? `${timestampPrefix} ` : ''}
-      {relativeTime(dateObj)}
+      {`${timestampPrefix ? `${timestampPrefix} ` : ''}${relativeTime(dateObj)}`}
     </time>
   );
 

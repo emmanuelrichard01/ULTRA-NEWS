@@ -280,8 +280,10 @@ SOURCES = [
         "skip_deep_fetch": True,
     },
     {
-        "name": "Nature News",
-        "url": "https://www.nature.com/nature.rss",
+        # nature.com/nature.rss persistently returns HTTP 503 to automated
+        # clients; replaced with New Scientist (verified HTTP 200).
+        "name": "New Scientist",
+        "url": "https://www.newscientist.com/feed/home/",
         "scraper_type": "rss",
         "source_type": "news",
         "tier": 3,
@@ -464,8 +466,10 @@ SOURCES = [
         "region": "europe",
     },
     {
-        "name": "UN News",
-        "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+        # news.un.org returns HTTP 404 from cloud CI runner IPs; press.un.org is
+        # the official UN Meetings Coverage & Press Releases primary feed (200 OK).
+        "name": "UN Press",
+        "url": "https://press.un.org/en/rss.xml",
         "scraper_type": "rss",
         "source_type": "primary",
         "tier": 0,

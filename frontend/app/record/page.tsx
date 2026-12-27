@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 
 import FeedPage from '@/components/FeedPage';
 import { EDITIONS_BY_SLUG } from '@/lib/editions';
@@ -23,9 +22,5 @@ export default async function RecordPage() {
     minSources: edition.minSources,
   });
 
-  return (
-    <Suspense fallback={null}>
-      <FeedPage edition={edition} initialStories={initialStories} />
-    </Suspense>
-  );
+  return <FeedPage edition={edition} initialStories={initialStories} />;
 }

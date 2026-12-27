@@ -151,7 +151,7 @@ export default function TopicInsights({
               ))}
             </ul>
             <p className="font-data mt-3 text-[11px] text-[var(--foreground-subtle)]">
-              {totalCount.toLocaleString()} {lower} stories on the wire in total
+              {totalCount.toLocaleString('en-US')} {lower} stories on the wire in total
             </p>
           </div>
         )}
@@ -258,7 +258,7 @@ function Pace({ change, average }: { change: number | null; average: number }) {
         {label}
       </p>
       <p className="font-data mt-0.5 text-[11px] text-[var(--foreground-subtle)]">
-        norm {average.toLocaleString(undefined, { maximumFractionDigits: 1 })} a day
+        norm {average.toLocaleString('en-US', { maximumFractionDigits: 1 })} a day
       </p>
     </div>
   );
@@ -289,9 +289,13 @@ function Sparkline({ days }: { days: number[] }) {
           );
         })}
       </div>
-      <figcaption className="font-data mt-1.5 flex gap-1.5 text-[10px] text-[var(--foreground-subtle)]" aria-hidden="true" suppressHydrationWarning>
+      <figcaption className="font-data mt-1.5 flex gap-1.5 text-[10px] text-[var(--foreground-subtle)]" aria-hidden="true">
         {days.map((_, i) => (
-          <span key={i} className={`flex-1 text-center ${i === days.length - 1 ? 'text-[var(--foreground)]' : ''}`}>
+          <span
+            key={i}
+            suppressHydrationWarning
+            className={`flex-1 text-center ${i === days.length - 1 ? 'text-[var(--foreground)]' : ''}`}
+          >
             {DAY_LETTERS[(today - (days.length - 1 - i) + 7 * 2) % 7]}
           </span>
         ))}

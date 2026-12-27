@@ -1,6 +1,5 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { Suspense } from 'react';
 
 import FeedPage from '@/components/FeedPage';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
@@ -101,7 +100,7 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
   };
 
   return (
-    <Suspense fallback={null}>
+    <>
       {IS_INDEXABLE && <JsonLd data={structuredData} />}
       <FeedPage
         edition={edition}
@@ -112,6 +111,6 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
         leadStories={leadStories}
         topicPulse={pulse?.topics[category] ?? null}
       />
-    </Suspense>
+    </>
   );
 }

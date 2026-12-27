@@ -1,8 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { isToday, isYesterday, differenceInDays } from "date-fns";
 import { useInView } from "react-intersection-observer";
 
@@ -41,10 +40,14 @@ import { ArrowDown } from '@/components/icons';
  * The hero and the sidebar are server-fetched too, and passed in rather than
  * queried here, so the landing page arrives complete in one document.
  *
- * Query params are read with `useSearchParams()` rather than taken as a prop.
- * Accepting the `searchParams` prop opts the whole route out of static
- * rendering; reading them here, under a Suspense boundary, keeps the shell
- * prerenderable and confines the dynamic part to this subtree.
+ * Query params (`?sources=`, `?minSources=`, `?cursor=`) are synced from
+ * `window.location.search` via `useSyncExternalStore` rather than read through
+ * `searchParams` or `useSearchParams()`. Accepting `searchParams` makes the
+ * whole route dynamic, while calling `useSearchParams()` inside a Suspense
+ * boundary triggers `BAILOUT_TO_CLIENT_SIDE_RENDERING` and empties `<main>` in
+ * the prerendered HTML. With `useSyncExternalStore`, SSR and initial hydration
+ * render the server-fetched default feed identically, and any URL query params
+ * apply immediately after hydration without a mismatch.
  */
 
 interface FeedPageProps {
@@ -72,17 +75,60 @@ interface FeedPageProps {
   topicPulse?: TopicPulse | null;
 }
 
+function subscribeToLocation(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  const nav = (window as Window & { navigation?: EventTarget }).navigation;
+  nav?.addEventListener("currententrychange", callback);
+  return () => {
+    window.removeEventListener("popstate", callback);
+    nav?.removeEventListener("currententrychange", callback);
+  };
+}
+
+function getLocationSearch(): string {
+  return window.location.search;
+}
+
+function getServerLocationSearch(): string {
+  return "";
+}
+
+function utcDayNumber(date: Date): number {
+  return Math.floor(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) /
+      86_400_000
+  );
+}
+
 /** Date sentinels break the feed into scannable runs, as a broadsheet would. */
-function groupStoriesByTime(stories: StoryDetail[]) {
+function groupStoriesByTime(
+  stories: StoryDetail[],
+  clientNow: Date | null,
+  anchorIso?: string
+) {
   const groups: { sentinel: string; stories: StoryDetail[] }[] = [];
   let current = "";
+  const refDate =
+    clientNow ??
+    new Date(anchorIso ?? stories[0]?.first_seen_at ?? 0);
+  const refUtcDay = utcDayNumber(refDate);
 
   stories.forEach((story) => {
     const d = new Date(story.first_seen_at);
     let sentinel = "Earlier";
-    if (isToday(d)) sentinel = "Today";
-    else if (isYesterday(d)) sentinel = "Yesterday";
-    else if (differenceInDays(new Date(), d) <= 7) sentinel = "This week";
+    if (clientNow) {
+      if (isToday(d)) sentinel = "Today";
+      else if (isYesterday(d)) sentinel = "Yesterday";
+      else if (differenceInDays(clientNow, d) <= 7) sentinel = "This week";
+    } else {
+      // During SSR and initial hydration, group on UTC calendar days against
+      // the newest story's timestamp so HTML and hydration match across zones
+      // without calling Date.now() during render.
+      const dayDiff = refUtcDay - utcDayNumber(d);
+      if (dayDiff <= 0) sentinel = "Today";
+      else if (dayDiff === 1) sentinel = "Yesterday";
+      else if (dayDiff <= 7) sentinel = "This week";
+    }
 
     if (sentinel !== current) {
       groups.push({ sentinel, stories: [story] });
@@ -109,20 +155,41 @@ export default function FeedPage({
   // Cards show the OTHER topic a story carries instead, which does.
   const inBeat = (story: StoryDetail): StoryDetail =>
     category ? { ...story, categories: (story.categories ?? []).filter((c) => c !== category) } : story;
-  const searchParams = useSearchParams();
-  const initialCursor = searchParams.get("cursor") ?? undefined;
 
-  // ?sources=2|3 makes a filtered view linkable, and is where the retired
-  // /reporting route now lands.
-  const sourcesParam = Number(searchParams.get("sources"));
-  const [minSources, setMinSources] = useState<number>(
-    Number.isFinite(sourcesParam) && sourcesParam >= 1
-      ? sourcesParam
-      : edition.minSources ?? 1
+  const locationSearch = useSyncExternalStore(
+    subscribeToLocation,
+    getLocationSearch,
+    getServerLocationSearch
   );
+  const searchParams = new URLSearchParams(locationSearch);
+  const initialCursor = searchParams.get("cursor") || undefined;
+
+  // ?sources=2|3 (or ?minSources=2|3) makes a filtered view linkable, and is
+  // where the retired /reporting route now lands.
+  const rawSources = searchParams.get("sources") ?? searchParams.get("minSources");
+  const parsedSources = rawSources ? Number(rawSources) : NaN;
+  const urlMinSources =
+    Number.isFinite(parsedSources) && parsedSources >= 1 ? parsedSources : null;
+
+  const [minSourcesOverride, setMinSources] = useState<number | null>(null);
+  const [lastSearch, setLastSearch] = useState(locationSearch);
+  if (locationSearch !== lastSearch) {
+    setLastSearch(locationSearch);
+    setMinSources(null);
+  }
+  const minSources = minSourcesOverride ?? urlMinSources ?? edition.minSources ?? 1;
 
   const [activeCategory, setActiveCategory] = useState<string | undefined>(category);
   const { open: openAsk } = useAsk();
+
+  // Switch chronological date sentinels to the reader's local clock after mount.
+  const useTimeGroups = edition.sort === "latest";
+  const [clientNow, setClientNow] = useState<Date | null>(null);
+  useEffect(() => {
+    if (!useTimeGroups) return;
+    const t = setTimeout(() => setClientNow(new Date()), 0);
+    return () => clearTimeout(t);
+  }, [useTimeGroups]);
 
   /**
    * Only the filters this edition can actually act on.
@@ -150,7 +217,13 @@ export default function FeedPage({
     status: queryStatus,
     isPlaceholderData,
   } = useInfiniteQuery({
-    queryKey: ["stories", edition.slug, effectiveMinSources, activeCategory],
+    queryKey: [
+      "stories",
+      edition.slug,
+      effectiveMinSources,
+      activeCategory,
+      initialCursor ?? null,
+    ],
     queryFn: ({ pageParam = initialCursor }) =>
       fetchStories({
         minSources: effectiveMinSources,
@@ -240,8 +313,9 @@ export default function FeedPage({
 
   // Momentum and significance are rankings, not chronologies — grouping them by
   // date would impose an order the edition deliberately doesn't use.
-  const useTimeGroups = edition.sort === "latest";
-  const groups = useTimeGroups ? groupStoriesByTime(feedStories) : null;
+  const groups = useTimeGroups
+    ? groupStoriesByTime(feedStories, clientNow, stories[0]?.first_seen_at)
+    : null;
 
   const activeFilter =
     availableFilters.find((f) => f.minSources === effectiveMinSources) ??
@@ -570,13 +644,13 @@ export default function FeedPage({
                   <ArrowDown className="transition-transform duration-300 group-hover:translate-y-0.5" />
                 </button>
                 <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
-                  {stories.length} of {totalCount.toLocaleString()}
+                  {stories.length} of {totalCount.toLocaleString("en-US")}
                 </span>
               </>
             ) : stories.length > 0 ? (
               <span className="text-label text-[var(--foreground-subtle)]">
                 {edition.sort === "latest"
-                  ? `End of feed · ${totalCount.toLocaleString()} stories`
+                  ? `End of feed · ${totalCount.toLocaleString("en-US")} stories`
                   : `${stories.length} stories in this edition`}
               </span>
             ) : null}

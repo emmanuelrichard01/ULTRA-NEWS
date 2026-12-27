@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { durationLabel, hoursSince } from '@/lib/spread';
+import { durationLabel } from '@/lib/spread';
 import type { StoryDetail } from '@/lib/types';
 
 /**
@@ -73,9 +73,18 @@ export default function UnconfirmedPanel({
 
   const unconfirmed = stories
     .filter((s) => s.independent_count <= 1)
-    .map((s) => ({ story: s, alone: hoursSince(s.first_seen_at) }))
-    .sort((a, b) => b.alone - a.alone)
-    .slice(0, limit);
+    .sort(
+      (a, b) =>
+        new Date(a.first_seen_at).getTime() - new Date(b.first_seen_at).getTime()
+    )
+    .slice(0, limit)
+    .map((story) => ({
+      story,
+      alone:
+        now === null
+          ? 0
+          : Math.max(0, (now - new Date(story.first_seen_at).getTime()) / 3_600_000),
+    }));
 
   if (unconfirmed.length === 0) return null;
 
