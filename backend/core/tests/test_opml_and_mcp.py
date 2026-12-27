@@ -237,10 +237,29 @@ def test_mcp_http_discovery_cors_and_jsonrpc_lifecycle(client, mcp_corpus):
     assert body["readOnly"] is True
     assert len(body["tools"]) == 5
 
-    # OPTIONS CORS preflight
-    opt = client.options("/api/v1/mcp")
+    # OPTIONS CORS preflight — including real external-origin browser preflight
+    opt = client.options(
+        "/api/v1/mcp",
+        HTTP_ORIGIN="https://inspector.modelcontextprotocol.io",
+        HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
+        HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type, mcp-protocol-version",
+    )
     assert opt.status_code == 204
+    assert opt["Access-Control-Allow-Origin"] == "*"
     assert "POST" in opt["Access-Control-Allow-Methods"]
+    assert "MCP-Protocol-Version" in opt["Access-Control-Allow-Headers"]
+
+    # Unknown slug sets isError: True per MCP spec
+    missing = client.post(
+        "/api/v1/mcp",
+        data=json.dumps({
+            "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+            "params": {"name": "get_story_dossier", "arguments": {"slug": "no-such-story"}},
+        }),
+        content_type="application/json",
+    )
+    assert missing.status_code == 200
+    assert missing.json()["result"]["isError"] is True
 
     # POST initialize
     init = client.post(
