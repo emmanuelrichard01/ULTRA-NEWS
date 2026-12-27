@@ -70,13 +70,62 @@ const nextConfig: NextConfig = {
   },
 
   async headers() {
+    const isProd = process.env.NODE_ENV === "production";
+    let apiOrigin = "https://ultra-news-emc.koyeb.app";
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      try {
+        apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL).origin;
+      } catch {
+        // Fall back to default production API origin.
+      }
+    }
+    const connectOrigins = Array.from(
+      new Set([
+        "'self'",
+        apiOrigin,
+        "https://ultra-news-emc.koyeb.app",
+        "https://vitals.vercel-insights.com",
+        "https://va.vercel-scripts.com",
+        ...(!isProd ? ["http://localhost:8000", "ws://localhost:3000"] : []),
+      ])
+    ).join(" ");
+
+    const scriptSrc = [
+      "'self'",
+      "'unsafe-inline'",
+      "https://va.vercel-scripts.com",
+      ...(!isProd ? ["'unsafe-eval'"] : []),
+    ].join(" ");
+
+    const csp = [
+      "default-src 'self'",
+      `script-src ${scriptSrc}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data:",
+      `connect-src ${connectOrigins}`,
+      "media-src 'self' https:",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      ...(isProd ? ["upgrade-insecure-requests"] : []),
+    ].join("; ");
+
     return [
       {
         source: "/:path*",
         headers: [
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
+          { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+          { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
           {
             key: "Permissions-Policy",
             // microphone=(self), not (): "Ask by voice" needs it, and the

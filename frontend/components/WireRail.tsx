@@ -22,7 +22,7 @@ import { ArrowRight } from '@/components/icons';
  */
 
 const LEGEND = [
-  { filled: 1, color: 'var(--foreground-subtle)', label: 'One outlet', meaning: 'Reported once — early, not doubtful.' },
+  { filled: 1, color: 'var(--foreground-subtle)', label: 'One outlet', meaning: 'Reported once. Early, not doubtful.' },
   { filled: 2, color: 'var(--signal-amber)', label: 'Two outlets', meaning: 'A second newsroom has confirmed it.' },
   { filled: 4, color: 'var(--verified-teal)', label: 'Three or more', meaning: 'Independently corroborated.' },
 ];
@@ -45,12 +45,12 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
   const questions = leads.slice(0, 3).map((s) => questionFor(s.title));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-7">
       <Link
         href="/briefing"
-        className="group card-lift flex items-center gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4"
+        className="group flex items-center gap-4 border-y border-[var(--border)] py-4 transition-colors hover:border-[var(--border-strong)]"
       >
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)]">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)]">
           <AskSparkle />
         </span>
         <span className="min-w-0 flex-1">
@@ -77,16 +77,16 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
         </p>
 
         {questions.length > 0 && (
-          <ul className="mt-4 space-y-1.5">
+          <ul className="mt-4 divide-y divide-[var(--border)] border-y border-[var(--border)]">
             {questions.map((q) => (
               <li key={q}>
                 <button
                   type="button"
                   onClick={() => open({ query: q })}
-                  className="group flex w-full items-start gap-2 rounded-[var(--radius-chip)] border border-[var(--border)] px-3 py-2 text-left text-[13px] leading-snug text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+                  className="group flex w-full items-start gap-2 py-2.5 text-left text-[13px] leading-snug text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
                 >
                   <span className="min-w-0 flex-1">{q}</span>
-                  <ArrowRight className="nudge-arrow mt-px text-[var(--foreground-subtle)]" />
+                  <ArrowRight className="nudge-arrow mt-0.5 text-[var(--foreground-subtle)]" />
                 </button>
               </li>
             ))}
@@ -99,7 +99,7 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
         </button>
       </section>
 
-      <section aria-labelledby="rail-legend" className="rounded-[var(--radius-card)] border border-[var(--border)] p-5">
+      <section aria-labelledby="rail-legend" className="border-t border-[var(--border)] pt-5">
         <h2 id="rail-legend" className="eyebrow">
           Reading the count
         </h2>

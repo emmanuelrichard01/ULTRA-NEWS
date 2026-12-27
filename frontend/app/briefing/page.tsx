@@ -10,6 +10,7 @@ import ShareMenu from '@/components/ShareMenu';
 import { RankedList } from '@/components/cards';
 import { fetchBriefing } from '@/lib/api';
 import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
+import { formatModelName } from '@/lib/text';
 import { relativeTime } from '@/lib/time';
 import { CATEGORY_MAP, type BriefingItem, type StoryDetail } from '@/lib/types';
 import { ArrowRight } from '@/components/icons';
@@ -166,8 +167,8 @@ export default async function BriefingPage() {
         </p>
         <p className="font-data mt-6 text-[11px] text-[var(--foreground-subtle)]">
           {briefing.synthesis_type === 'llm'
-            ? `Written by ${briefing.model ?? 'a language model'} from the stories below. Not human-edited — check it against them.`
-            : 'Assembled directly from the stories below — no model involved.'}{' '}
+            ? `Synthesised by ${formatModelName(briefing.model)} from the stories below. Not human-edited. Check against the original reporting.`
+            : 'Assembled directly from the stories below without a language model.'}{' '}
           Updated{' '}
           <span suppressHydrationWarning>{relativeTime(generated)}</span>.
         </p>
@@ -191,7 +192,7 @@ export default async function BriefingPage() {
 
             {idx === 0 && (
               <div className="media-frame aspect-[16/10]">
-                <NewsImage src={item.image_url} alt="" priority fallbackSources={item.sources} className="absolute inset-0 h-full w-full object-cover" />
+                <NewsImage src={item.image_url} alt="" priority fallbackSources={item.sources} className="absolute inset-0 h-full w-full object-cover object-[50%_22%]" />
               </div>
             )}
 
@@ -223,7 +224,7 @@ export default async function BriefingPage() {
 
             {idx !== 0 && (
               <div className="media-frame hidden aspect-[4/3] self-start sm:block">
-                <NewsImage src={item.image_url} alt="" fallbackSources={item.sources} showFallbackText={false} className="absolute inset-0 h-full w-full object-cover" />
+                <NewsImage src={item.image_url} alt="" fallbackSources={item.sources} showFallbackText={false} className="absolute inset-0 h-full w-full object-cover object-[50%_22%]" />
               </div>
             )}
           </li>
@@ -232,7 +233,7 @@ export default async function BriefingPage() {
 
       {/* ------------------------------------------------------ watch list */}
       {briefing.watch.length > 0 && (
-        <section aria-labelledby="watch-heading" className="mt-6 grid gap-8 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-6 sm:p-8 md:grid-cols-[16rem_minmax(0,1fr)]">
+        <section aria-labelledby="watch-heading" className="mt-8 grid gap-8 border-t-2 border-[var(--foreground)] bg-[var(--surface)] p-6 sm:p-8 md:grid-cols-[16rem_minmax(0,1fr)]">
           <div>
             <p className="eyebrow mb-3">
               <span className="live-dot" aria-hidden="true" />
@@ -242,7 +243,7 @@ export default async function BriefingPage() {
               Gaining outlets right now
             </h2>
             <p className="text-body-sm mt-2 text-[var(--foreground-muted)]">
-              Not yet in the briefing — ranked by independent newsrooms that
+              Not yet in the briefing. Ranked by independent newsrooms that
               joined in the last 12 hours.
             </p>
           </div>

@@ -44,12 +44,12 @@ function Time({ iso, prefix, className = '' }: { iso: string; prefix?: string; c
   );
 }
 
-/** Corroboration for use over photography: frosted glass, white bars. */
+/** Corroboration for use over photography: refractive glass pill, white bars. */
 export function OutletBadge({ outlets }: { outlets: number }) {
   const filled = outlets <= 0 ? 0 : Math.max(1, Math.round(corroborationScale(outlets) * 4));
   return (
     <span
-      className="inline-flex items-center gap-2 rounded-[var(--radius-pill)] border border-white/20 bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md"
+      className="inline-flex items-center gap-2 rounded-[var(--radius-pill)] border border-white/25 bg-[rgb(14_13_12/0.55)] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ec] shadow-[inset_0_1px_0_rgb(255_255_255/0.16)] backdrop-blur-md"
       title={outletPhrase(outlets)}
     >
       <span className="flex items-end gap-[2px]" aria-hidden="true">
@@ -59,7 +59,7 @@ export function OutletBadge({ outlets }: { outlets: number }) {
             className="w-[2.5px] rounded-[1px]"
             style={{
               height: `${5 + i * 2}px`,
-              backgroundColor: i < filled ? '#fff' : 'rgb(255 255 255 / 0.3)',
+              backgroundColor: i < filled ? '#f4f1ec' : 'rgb(255 255 255 / 0.3)',
             }}
           />
         ))}
@@ -106,9 +106,9 @@ export function SectionHeader({
         </h2>
       </div>
       {(description || href) && (
-        <div className="flex max-w-sm shrink-0 flex-col gap-3 sm:items-end sm:text-right">
+        <div className="flex max-w-md shrink-0 flex-col gap-3 sm:items-end sm:text-right">
           {description && (
-            <p className="text-body-sm text-[var(--foreground-muted)]">{description}</p>
+            <p className="text-body-sm text-pretty text-[var(--foreground-muted)]">{description}</p>
           )}
           {href && (
             <Link
@@ -130,13 +130,13 @@ export function SectionHeader({
 // ==========================================================================
 
 /**
- * The no-photograph ground for an overlay card: ink, lit from one corner in
- * the corroboration teal. Many publisher feeds ship no image, and a flat grey
- * block under white type read as a broken load. This reads as a deliberate
- * typographic card.
+ * The no-photograph ground for an overlay card: darkroom charcoal, lit from
+ * one corner in the corroboration teal. Many publisher feeds ship no image, and
+ * a flat grey block under white type read as a broken load. This reads as a
+ * deliberate typographic plate.
  */
 const OVERLAY_FALLBACK =
-  'bg-[radial-gradient(120%_90%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_45%,#111214)_0%,#111214_60%)]';
+  'bg-[radial-gradient(120%_90%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_45%,#0e0d0c)_0%,#0e0d0c_62%)]';
 
 // ==========================================================================
 // OverlayCard (component)
@@ -164,7 +164,7 @@ export function OverlayCard({
 
   return (
     <article
-      className={`group relative isolate overflow-hidden rounded-[var(--radius-card)] bg-[var(--inverse)] ${
+      className={`group relative isolate overflow-hidden bg-[#0e0d0c] ${
         hero ? 'aspect-[4/5] sm:aspect-[16/10]' : 'aspect-[16/11] sm:aspect-[5/6]'
       } ${className}`}
     >
@@ -175,7 +175,7 @@ export function OverlayCard({
           priority={priority}
           showFallbackText={false}
           fallbackClassName={OVERLAY_FALLBACK}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
         />
       </div>
       <div className="media-scrim" aria-hidden="true" />
@@ -183,7 +183,7 @@ export function OverlayCard({
       <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-4 sm:p-5">
         <span className="flex flex-wrap items-center gap-1.5">
           {category && (
-            <span className="rounded-[var(--radius-pill)] border border-white/20 bg-black/30 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-white/90 backdrop-blur-md">
+            <span className="rounded-[var(--radius-pill)] border border-white/25 bg-[rgb(14_13_12/0.5)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#f4f1ec]/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] backdrop-blur-md">
               {CATEGORY_MAP[category]?.displayName ?? category}
             </span>
           )}
@@ -194,7 +194,7 @@ export function OverlayCard({
 
       <div className={`absolute inset-x-0 bottom-0 z-10 ${hero ? 'p-5 sm:p-8' : 'p-4 sm:p-5'}`}>
         <h3
-          className={`font-display text-balance text-white ${
+          className={`font-display text-balance text-[#f4f1ec] ${
             hero ? 'text-display-xl max-w-3xl' : 'text-[1.5rem] leading-[1.08] sm:text-[1.6rem]'
           }`}
         >
@@ -206,9 +206,9 @@ export function OverlayCard({
           </Link>
         </h3>
         {summary && (
-          <p className="text-body-md mt-3 line-clamp-2 max-w-2xl text-white/80">{summary}</p>
+          <p className="text-body-md mt-3 line-clamp-2 max-w-2xl text-[#f4f1ec]/82">{summary}</p>
         )}
-        <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-white/70 ${hero ? 'mt-4 text-[13px]' : 'mt-2.5 text-[12px]'}`}>
+        <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[#f4f1ec]/72 ${hero ? 'mt-4 text-[13px]' : 'mt-2.5 text-[12px]'}`}>
           {byline && <span className="truncate">{byline}</span>}
           {byline && <span aria-hidden="true">·</span>}
           <Time
@@ -250,7 +250,7 @@ export function StoryTile({
           alt=""
           priority={priority}
           fallbackSources={story.sources}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
         />
       </div>
       <div className="mt-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--foreground-subtle)]">

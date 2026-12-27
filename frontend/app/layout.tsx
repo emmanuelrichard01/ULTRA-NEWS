@@ -7,6 +7,7 @@ import Footer from "@/components/Footer";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ReactQueryProvider } from "@/components/ReactQueryProvider";
 import { AskProvider } from "@/components/AskProvider";
+import ChunkErrorGuard from "@/components/ChunkErrorGuard";
 import { BROWSER_API_URL } from "@/lib/api";
 import {
   IS_INDEXABLE,
@@ -145,8 +146,8 @@ export const metadata: Metadata = {
  */
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fbfaf8" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c0d0f" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f4f0" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0d0c" },
   ],
   colorScheme: "light dark",
   // Lets the page draw under the notch and home indicator; the fixed Ask
@@ -233,6 +234,7 @@ export default function RootLayout({
         style={{ fontFamily: "var(--font-geist), system-ui, sans-serif" }}
         suppressHydrationWarning
       >
+        <ChunkErrorGuard />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <ReactQueryProvider>
             {/*

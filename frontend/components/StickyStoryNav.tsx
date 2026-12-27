@@ -56,7 +56,7 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
         isVisible ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-full opacity-0"
       }`}
     >
-      <div className="relative border-b border-[var(--border)] bg-[var(--background)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--background)]/85">
+      <div className="relative border-b border-[var(--border)] bg-[var(--background)]/96 shadow-[0_1px_10px_rgb(14_13_12/0.05)] backdrop-blur-xl supports-[backdrop-filter]:bg-[var(--background)]/94">
         <div className="mx-auto flex h-11 max-w-6xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
           <h2 className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--foreground)]">
             {title}
@@ -77,7 +77,7 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
               type="button"
               onClick={() => open({ story: { slug, title } })}
               tabIndex={isVisible ? 0 : -1}
-              className="ai-border flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--foreground)]"
+              className="ai-border flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--foreground)] lg:hidden"
             >
               <AskSparkle className="text-[var(--accent)]" />
               <span className="hidden sm:inline">Ask about this</span>
@@ -85,15 +85,17 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
             </button>
           )}
           {slug && (
-            <ShareMenu
-              path={`/story/${slug}`}
-              title={title}
-              evidence={storyEvidence(sourceCount)}
-              cardPath={`/story/${slug}/opengraph-image`}
-              variant="compact"
-              label=""
-              tabIndex={isVisible ? 0 : -1}
-            />
+            <div className="lg:hidden">
+              <ShareMenu
+                path={`/story/${slug}`}
+                title={title}
+                evidence={storyEvidence(sourceCount)}
+                cardPath={`/story/${slug}/opengraph-image`}
+                variant="compact"
+                label=""
+                tabIndex={isVisible ? 0 : -1}
+              />
+            </div>
           )}
         </div>
         {/* Reading progress, driven by the page's scroll timeline rather than

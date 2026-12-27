@@ -144,26 +144,26 @@ export default function Navbar() {
       <nav
         aria-label="Sections"
         data-stuck={stuck}
-        className="group/bar sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/90 backdrop-blur-md supports-[backdrop-filter]:bg-[var(--background)]/75"
+        className="group/bar sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/92 backdrop-blur-xl transition-shadow duration-300 supports-[backdrop-filter]:bg-[var(--background)]/82 data-[stuck=true]:shadow-[0_1px_12px_rgb(14_13_12/0.06)]"
       >
-        <div className="mx-auto flex h-[var(--header-h)] max-w-[var(--page-max)] items-center gap-2 px-4 sm:px-6">
+        <div className="mx-auto flex h-[var(--header-h)] max-w-[var(--page-max)] items-center gap-1.5 px-4 sm:gap-2 sm:px-6">
           {/* Compact mark. Collapsed to zero width at rest so it takes no room
               while the masthead is on screen, then slides in. */}
           <Link
             href="/"
-            aria-label="Ultra News — home"
+            aria-label="Ultra News home"
             tabIndex={stuck ? 0 : -1}
             aria-hidden={!stuck}
-            className="flex w-0 shrink-0 -translate-x-2 items-center overflow-hidden opacity-0 transition-all duration-300 ease-[var(--ease-out)] group-data-[stuck=true]/bar:mr-2 group-data-[stuck=true]/bar:w-7 group-data-[stuck=true]/bar:translate-x-0 group-data-[stuck=true]/bar:opacity-100"
+            className="flex w-0 shrink-0 -translate-x-2 items-center overflow-hidden opacity-0 transition-all duration-300 ease-[var(--ease-out)] group-data-[stuck=true]/bar:mr-1.5 group-data-[stuck=true]/bar:w-7 group-data-[stuck=true]/bar:translate-x-0 group-data-[stuck=true]/bar:opacity-100"
           >
             <BrandMark size={16} markOnly />
           </Link>
 
-          {/* Fades at the edge on phones, so a bar that scrolls sideways looks
-              like it does rather than like it simply ends. */}
+          {/* Generous right fade on mobile so horizontal links dissolve smoothly
+              well before the menu button instead of clipping mid-letter. */}
           <ul
             ref={barRef}
-            className="pb-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [mask-image:linear-gradient(to_right,#000_85%,transparent)] sm:[mask-image:none]"
+            className="pb-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,#000_74%,transparent_98%)] sm:pr-0 sm:[mask-image:none]"
           >
             {EDITIONS.map((edition) => (
               <BarLink
@@ -189,17 +189,16 @@ export default function Navbar() {
             ))}
           </ul>
 
-          <div className="flex shrink-0 items-center gap-1 pl-1">
+          <div className="flex shrink-0 items-center gap-1">
             {/* On desktop the masthead's Ask pill scrolls away with it; this
                 one arrives as it goes. Phones use the floating Ask button
-                (AskFab) instead — the top of the screen is out of thumb reach,
-                and here it only crowded the topics. */}
+                (AskFab) or StickyStoryNav instead. */}
             <button
               type="button"
               onClick={() => openAsk()}
               aria-label="Ask the wire room"
               className="ai-border hidden h-8 items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface)] px-2.5 text-[var(--foreground)] transition-all duration-300 ease-[var(--ease-out)] sm:flex sm:pointer-events-none sm:translate-x-2 sm:opacity-0 sm:group-data-[stuck=true]/bar:pointer-events-auto sm:group-data-[stuck=true]/bar:translate-x-0 sm:group-data-[stuck=true]/bar:opacity-100"
-              tabIndex={0}
+              tabIndex={stuck ? 0 : -1}
             >
               <AskSparkle className="shrink-0 text-[var(--accent)]" />
               <span className="text-[13px]">Ask</span>
@@ -211,7 +210,7 @@ export default function Navbar() {
               aria-expanded={isOpen}
               aria-controls="mobile-menu"
               aria-label={isOpen ? 'Close menu' : 'Open menu'}
-              className="-mr-1.5 p-2 text-[var(--foreground)] lg:hidden"
+              className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-[var(--foreground)] transition-colors hover:bg-[var(--surface)] lg:hidden"
             >
               <div className="flex h-3.5 w-[18px] flex-col justify-between">
                 <span className={`h-[1.5px] w-full origin-left bg-current transition-transform duration-300 ${isOpen ? 'translate-x-px rotate-45' : ''}`} />
@@ -221,6 +220,10 @@ export default function Navbar() {
             </button>
           </div>
         </div>
+        <div
+          aria-hidden="true"
+          className="prism-hairline absolute inset-x-0 -bottom-px opacity-0 transition-opacity duration-500 group-data-[stuck=true]/bar:opacity-100"
+        />
 
         {/*
           Mobile sheet. Editions set large, because on a phone they are the

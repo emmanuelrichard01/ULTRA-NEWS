@@ -56,6 +56,7 @@ export async function GET() {
     '',
     '## Method and sources',
     '',
+    `- [Full AI reference (/llms-full.txt)](${absoluteUrl('/llms-full.txt')}): complete MCP JSON-RPC schemas, Watchlist RSS grammar, full live source trust table, and today's confirmed stories.`,
     `- [How it works](${absoluteUrl('/about')}): what the number means, how stories are grouped, where the method falls short.`,
     `- [Sources](${absoluteUrl('/rss')}): every feed ingested, with live health, and RSS feeds per edition.`,
   ];

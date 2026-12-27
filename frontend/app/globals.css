@@ -15,13 +15,10 @@
    1. Palette
    -------------------------------------------- */
 :root {
-  /* Core surfaces. The old ground was a warm newsprint beige, which read as
-     "vintage" next to publisher photography and muddied every image's whites.
-     This is a near-neutral paper: warm enough not to glare, clean enough that
-     photographs sit on it the way they would in a modern magazine. */
-  --ink: #111214;
-  --paper: #fbfaf8;
-  --slate: #5b616b;
+  /* Core surfaces — warm archival paper and deep editorial ink. */
+  --ink: #141210;
+  --paper: #f6f4f0;
+  --slate: #57524b;
 
   /* Functional signal colours — corroboration state only */
   --signal-amber: #b0701a; /* 2 independent publishers */
@@ -44,21 +41,21 @@
   --background: var(--paper);
   --foreground: var(--ink);
   --foreground-muted: var(--slate);
-  --foreground-subtle: #8a8f98;
+  --foreground-subtle: #7d776d;
 
   --accent: var(--verified-teal);
   --accent-secondary: var(--signal-amber);
 
-  --surface: #f3f2ee;
-  --surface-elevated: #ffffff;
-  --surface-sunken: #eceae5;
-  /* The inverse ground — dark footer, primary pill buttons, image scrims. */
-  --inverse: #111214;
-  --inverse-foreground: #f5f4f0;
+  --surface: #eeebe5;
+  --surface-elevated: #fbfaf7;
+  --surface-sunken: #e5e1d8;
+  /* The darkroom inverse ground — dark footer, primary pill buttons, image scrims. */
+  --inverse: #0e0d0c;
+  --inverse-foreground: #f4f1ec;
 
-  --border: #e4e2dc;
-  --border-strong: #cfccc4;
-  --border-hover: #b3afa6;
+  --border: #ded9cf;
+  --border-strong: #c8c2b6;
+  --border-hover: #aca598;
 
   /* --------------------------------------------
      2. Typography
@@ -68,14 +65,12 @@
   /* --------------------------------------------
      3. Shape
 
-     Soft rather than sharp. The 4px corners belonged to the broadsheet idiom;
-     the inspiration for this pass is the modern portal, where media sits in
-     12-16px frames and controls are pills. Chips stay tighter than cards so
-     the hierarchy survives.
+     Sharp borderless editorial plates for photography; soft pills reserved
+     strictly for floating interactive controls and dialogs.
      -------------------------------------------- */
-  --radius-card: 14px;
-  --radius-media: 12px;
-  --radius-chip: 8px;
+  --radius-card: 12px;
+  --radius-media: 0px;
+  --radius-chip: 6px;
   --radius-pill: 999px;
 
   /* --------------------------------------------
@@ -90,14 +85,16 @@
   /* --------------------------------------------
      4. Elevation — light and restrained
      -------------------------------------------- */
-  --shadow-sm: 0 1px 2px rgb(17 18 20 / 0.04);
-  --shadow-md: 0 4px 14px -4px rgb(17 18 20 / 0.08), 0 1px 2px rgb(17 18 20 / 0.04);
-  --shadow-lg: 0 18px 48px -12px rgb(17 18 20 / 0.18), 0 2px 6px rgb(17 18 20 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(20 18 16 / 0.04);
+  --shadow-md: 0 4px 16px -4px rgb(20 18 16 / 0.09), 0 1px 2px rgb(20 18 16 / 0.04);
+  --shadow-lg: 0 20px 52px -12px rgb(14 13 12 / 0.22), 0 2px 8px rgb(14 13 12 / 0.06);
 
   /* --------------------------------------------
-     5. Motion
+     5. Motion — studio easing vocabulary
      -------------------------------------------- */
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-curtain: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-reveal: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --duration-fast: 140ms;
@@ -106,11 +103,11 @@
   --duration-media: 900ms;
 }
 
-/* --- Dark mode: not an inversion, a separate composition --- */
+/* --- Darkroom composition: intentional cinema charcoal, not raw inversion --- */
 .dark {
-  --ink: #ecebe7;
-  --paper: #0c0d0f;
-  --slate: #a0a5ae;
+  --ink: #f4f1ec;
+  --paper: #0e0d0c;
+  --slate: #a39e96;
 
   --signal-amber: #e3a650;
   --verified-teal: #6aa8df;
@@ -129,24 +126,24 @@
   --background: var(--paper);
   --foreground: var(--ink);
   --foreground-muted: var(--slate);
-  --foreground-subtle: #6f747d;
+  --foreground-subtle: #7c776f;
 
   --accent: var(--verified-teal);
   --accent-secondary: var(--signal-amber);
 
-  --surface: #141518;
-  --surface-elevated: #1a1c20;
-  --surface-sunken: #0f1012;
-  --inverse: #ecebe7;
-  --inverse-foreground: #0c0d0f;
+  --surface: #161513;
+  --surface-elevated: #1d1b19;
+  --surface-sunken: #090908;
+  --inverse: #f4f1ec;
+  --inverse-foreground: #0e0d0c;
 
-  --border: #25272c;
-  --border-strong: #363941;
-  --border-hover: #4a4d56;
+  --border: #2a2824;
+  --border-strong: #3d3a34;
+  --border-hover: #524e46;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
-  --shadow-md: 0 4px 14px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-lg: 0 18px 48px -12px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.35);
+  --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-lg: 0 20px 52px -12px rgb(0 0 0 / 0.72), 0 2px 8px rgb(0 0 0 / 0.35);
 }
 
 /* --------------------------------------------
@@ -185,8 +182,22 @@
   --font-serif: var(--font-instrument);
   --font-sans: var(--font-geist);
 
-  --radius-card: 14px;
-  --radius-chip: 8px;
+  --radius-card: 12px;
+  --radius-chip: 6px;
+}
+
+/* Theme-switched BrandMark tiles — CSS-driven so hydration never flashes. */
+.brand-logo-light {
+  display: block;
+}
+.brand-logo-dark {
+  display: none;
+}
+.dark .brand-logo-light {
+  display: none;
+}
+.dark .brand-logo-dark {
+  display: block;
 }
 
 /* --------------------------------------------
@@ -841,8 +852,6 @@ a {
   -webkit-box-decoration-break: clone;
 }
 
-.group:hover .headline-link,
-.headline-link:hover,
 .headline-link:focus-visible {
   background-size: 100% 1px;
 }
@@ -853,8 +862,53 @@ a {
   background-image: linear-gradient(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.85));
   background-size: 0% 1.5px;
 }
-.group:hover .headline-link-inverse {
-  background-size: 100% 1.5px;
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .headline-link,
+  .headline-link:hover {
+    background-size: 100% 1px;
+  }
+  .group:hover .headline-link-inverse {
+    background-size: 100% 1.5px;
+  }
+}
+
+/* --- Optical signature: Prismatic signal hairline & atmospheric bridge ---
+   Echoes the product's three functional hues (teal, amber, wire-red) at
+   low saturation across a 1px chromatic edge. Used strictly on structural
+   thresholds: sticky bar lock, wire strip top edge, and darkroom footer entry. */
+.prism-hairline {
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--verified-teal) 52%, transparent) 22%,
+    color-mix(in srgb, var(--signal-amber) 44%, transparent) 52%,
+    color-mix(in srgb, var(--wire-red) 38%, transparent) 78%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+/* Organic luminance crossing from daylight archival paper into the darkroom
+   footer, avoiding an abrupt horizontal cut. */
+.footer-bridge {
+  height: clamp(3rem, 6vw, 5.5rem);
+  width: 100%;
+  background: linear-gradient(
+    to bottom,
+    var(--background) 0%,
+    color-mix(in srgb, var(--background) 72%, #0e0d0c) 45%,
+    color-mix(in srgb, var(--background) 22%, #0e0d0c) 82%,
+    #0e0d0c 100%
+  );
+  pointer-events: none;
+}
+
+.dark .footer-bridge {
+  height: 1.5rem;
+  background: linear-gradient(to bottom, var(--background), #0e0d0c);
 }
 
 /* --- Media drift ---
@@ -873,9 +927,9 @@ a {
     opacity 500ms var(--ease-out), filter var(--duration-media) var(--ease-out);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .group:hover .media-frame img {
-    transform: scale(1.045);
+    transform: scale(1.04);
   }
 }
 
@@ -886,12 +940,12 @@ a {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(20 18 16 / 0.07);
   pointer-events: none;
   z-index: 2;
 }
 .dark .media-frame::after {
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(244 241 236 / 0.08);
 }
 
 /* Scrim for headlines set over photographs. Weighted to the bottom third,
@@ -902,10 +956,10 @@ a {
   z-index: 1;
   background: linear-gradient(
     to top,
-    rgb(8 9 11 / 0.88) 0%,
-    rgb(8 9 11 / 0.55) 32%,
-    rgb(8 9 11 / 0.08) 62%,
-    transparent 78%
+    rgb(14 13 12 / 0.9) 0%,
+    rgb(14 13 12 / 0.56) 34%,
+    rgb(14 13 12 / 0.1) 64%,
+    transparent 80%
   );
   pointer-events: none;
 }
@@ -918,7 +972,7 @@ a {
     box-shadow var(--duration-normal) var(--ease-out),
     border-color var(--duration-normal) var(--ease-out);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .card-lift:hover {
     transform: translateY(-2px);
     box-shadow: var(--shadow-md);
@@ -941,7 +995,7 @@ a {
   .reveal {
     animation: reveal-rise linear both;
     animation-timeline: view();
-    animation-range: entry 0% entry 38%;
+    animation-range: entry 0% entry 34%;
   }
 }
 
@@ -958,13 +1012,13 @@ a {
 
 /* --- Staggered entrance for grids on first paint --- */
 .stagger > * {
-  animation: fade-in-up var(--duration-slow) var(--ease-out) both;
+  animation: fade-in-up var(--duration-slow) var(--ease-reveal) both;
 }
-.stagger > *:nth-child(2) { animation-delay: 60ms; }
-.stagger > *:nth-child(3) { animation-delay: 120ms; }
-.stagger > *:nth-child(4) { animation-delay: 180ms; }
-.stagger > *:nth-child(5) { animation-delay: 240ms; }
-.stagger > *:nth-child(6) { animation-delay: 300ms; }
+.stagger > *:nth-child(2) { animation-delay: 55ms; }
+.stagger > *:nth-child(3) { animation-delay: 110ms; }
+.stagger > *:nth-child(4) { animation-delay: 165ms; }
+.stagger > *:nth-child(5) { animation-delay: 220ms; }
+.stagger > *:nth-child(6) { animation-delay: 275ms; }
 
 /* --- Eyebrow ---
    The section kicker from the reference layouts: a three-line glyph and a
@@ -1019,26 +1073,30 @@ a {
   color: var(--inverse-foreground);
   padding: 0.7rem 1.1rem;
 }
-.pill-solid:hover {
-  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--inverse) 60%, transparent);
-}
 .pill-outline {
   border: 1px solid var(--border-strong);
   color: var(--foreground);
   padding: 0.6rem 1rem;
 }
-.pill-outline:hover {
-  border-color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .pill-solid:hover {
+    box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--inverse) 60%, transparent);
+  }
+  .pill-outline:hover {
+    border-color: var(--foreground);
+  }
 }
 
 /* Arrow that nudges forward on hover — the "See all →" affordance. */
 .nudge-arrow {
   transition: transform var(--duration-normal) var(--ease-spring);
 }
-.group:hover .nudge-arrow,
-a:hover > .nudge-arrow,
-button:hover > .nudge-arrow {
-  transform: translateX(3px);
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .nudge-arrow,
+  a:hover > .nudge-arrow,
+  button:hover > .nudge-arrow {
+    transform: translateX(3px);
+  }
 }
 
 /* --- Serif numerals for ranked lists ("01", "02") --- */
@@ -1052,8 +1110,10 @@ button:hover > .nudge-arrow {
   font-variant-numeric: lining-nums tabular-nums;
   transition: color var(--duration-normal) var(--ease-out);
 }
-.group:hover .rank-numeral {
-  color: var(--foreground);
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .rank-numeral {
+    color: var(--foreground);
+  }
 }
 
 /* --- Live dot --- */
@@ -1087,11 +1147,11 @@ button:hover > .nudge-arrow {
 }
 
 /* --- Ticker ---
-   Edges fade rather than clip, so headlines slide in from nowhere instead of
-   appearing cut in half at the container wall. */
+   Generous edge fade so headlines dissolve cleanly before the desk divider
+   and pause button rather than clipping mid-character. */
 .ticker-mask {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent);
-  mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%);
 }
 
 /* --- Streaming caret ---
@@ -1124,8 +1184,8 @@ button:hover > .nudge-arrow {
   min-width: 1.15rem;
   height: 1.15rem;
   padding: 0 0.3rem;
-  margin: 0 0.1rem;
-  border-radius: 6px;
+  margin: 0 0.08rem;
+  border-radius: 5px;
   vertical-align: 0.12em;
   font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
   font-size: 0.65rem;
@@ -1136,11 +1196,17 @@ button:hover > .nudge-arrow {
   transition: background-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring);
 }
-.cite-chip:hover,
 .cite-chip[data-active='true'] {
   background: var(--accent);
   color: var(--background);
   transform: translateY(-1px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .cite-chip:hover {
+    background: var(--accent);
+    color: var(--background);
+    transform: translateY(-1px);
+  }
 }
 
 /* --- Reading progress (story page) --- */
@@ -1182,7 +1248,7 @@ button:hover > .nudge-arrow {
    selection with its border instead. */
 @media (min-width: 1024px) {
   .topic-row[aria-selected='true'] {
-    padding-left: 1.6em;
+    padding-left: 1.55em;
   }
   .topic-row[aria-selected='true']::before {
     opacity: 1;

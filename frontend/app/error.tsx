@@ -2,12 +2,13 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
+import { attemptChunkRecovery, isChunkLoadError } from '@/lib/chunkRecovery';
 
 /**
- * Route error boundary.
+ * Route error boundary with one-shot deploy-crossing self-healing.
  *
- * Almost always the backend being briefly unreachable — a cold start on a free
- * host, a redeploy — so the primary action is "try again", and it says so.
+ * Stale JS chunk errors automatically trigger a single guarded reload.
+ * Transient backend cold starts present a clear retry path.
  */
 export default function Error({
   error,
@@ -17,6 +18,9 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
+    if (isChunkLoadError(error) && attemptChunkRecovery()) {
+      return;
+    }
     console.error('[route error]', error);
   }, [error]);
 
@@ -35,8 +39,8 @@ export default function Error({
         We couldn&rsquo;t load this page
       </h1>
       <p className="text-body-lg mx-auto mt-4 max-w-md text-[var(--foreground-muted)]">
-        The wire room hit an unexpected error. Trying again usually works — the
-        backend may have been briefly unreachable while it woke up.
+        The wire room hit an unexpected error. Trying again usually works if the
+        backend was briefly waking up.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <button onClick={reset} className="pill pill-solid group">

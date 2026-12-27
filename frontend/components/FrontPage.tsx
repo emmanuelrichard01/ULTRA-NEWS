@@ -86,7 +86,7 @@ export default function FrontPage({
 
             <aside
               aria-labelledby="moving-heading"
-              className="flex flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 lg:self-start"
+              className="flex flex-col border-t-2 border-[var(--foreground)] pt-5 lg:h-full lg:border-l lg:border-t-0 lg:border-[var(--border)] lg:pl-7 lg:pt-0"
             >
               <div className="mb-5 flex items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
                 <h2 id="moving-heading" className="font-display text-[28px] leading-none text-[var(--foreground)]">
@@ -102,24 +102,28 @@ export default function FrontPage({
               </div>
 
               {moving.length > 0 ? (
-                <RankedList stories={moving} metric="momentum" limit={5} />
+                <div className="flex-1">
+                  <RankedList stories={moving} metric="momentum" limit={6} />
+                </div>
               ) : (
-                <p className="text-body-sm text-[var(--foreground-subtle)]">
+                <p className="text-body-sm flex-1 text-[var(--foreground-subtle)]">
                   Nothing is accelerating right now. Stories appear here when fresh
                   outlets pick them up.
                 </p>
               )}
 
-              <p className="mt-5 border-t border-[var(--border)] pt-4 text-[12px] leading-snug text-[var(--foreground-subtle)]">
-                Independent outlets that joined each story in the last 12 hours.
-              </p>
-              <Link
-                href="/developing"
-                className="group mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--foreground)]"
-              >
-                All developing stories
-                <ArrowRight className="nudge-arrow" />
-              </Link>
+              <div className="mt-6 border-t border-[var(--border)] pt-4">
+                <p className="text-[12px] leading-snug text-[var(--foreground-subtle)]">
+                  Independent outlets that joined each story in the last 12 hours.
+                </p>
+                <Link
+                  href="/developing"
+                  className="group mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--foreground)]"
+                >
+                  All developing stories
+                  <ArrowRight className="nudge-arrow" />
+                </Link>
+              </div>
             </aside>
           </section>
         )}
@@ -130,7 +134,7 @@ export default function FrontPage({
           <SectionHeader
             id="gap-heading"
             title="Confirmed, and not yet"
-            description="The same hour of reporting, split by the only question this product exists to answer: has a second newsroom stood it up?"
+            description="The same hour of reporting, split by whether a second newsroom has stood it up."
           />
           <div className="grid gap-10 md:grid-cols-2 md:gap-12">
             {confirmed.length > 0 && (
@@ -150,7 +154,7 @@ export default function FrontPage({
                           src={story.image_url}
                           alt=""
                           showFallbackText={false}
-                          className="absolute inset-0 h-full w-full object-cover"
+                          className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
                         />
                       </div>
                       <div className="min-w-0 flex-1">

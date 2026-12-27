@@ -74,32 +74,38 @@ export default async function SourcesPage() {
             Every source, <span className="italic text-[var(--foreground-muted)]">counted.</span>
           </h1>
           <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
-            A corroboration count is only as good as the list it counts from, so
-            the list is public — with how each feed is behaving right now.
+            A corroboration count is only as good as the list it counts from.
+            Every feed is public, along with how it is behaving right now.
           </p>
         </div>
 
-        {/*
-          Four figures that each say something different. Health is one tile
-          with a distribution bar, rather than "Healthy 0/41" beside "Failing
-          41" — two tiles restating one fact, which on a stale environment read
-          as a broken site rather than a stale ingest.
-        */}
-        <dl className="grid grid-cols-2 gap-3">
+        {/* Broadsheet hairline stat ledger: four distinct metrics without box borders. */}
+        <dl className="grid grid-cols-2 border-y border-[var(--border)]">
           <Figure
             label="Newsrooms"
             value={publishers}
+            className="border-b border-r border-[var(--border)] pr-4"
             note={
               publishers < sources.length
-                ? `from ${sources.length} feeds — ${sources.length - publishers} share a newsroom`
+                ? `from ${sources.length} feeds (${sources.length - publishers} share a newsroom)`
                 : `${sources.length} feeds`
             }
           />
-          <Figure label="Regions" value={regions} note="geographic independence" />
-          <Figure label="Broke first" value={totalBrokenFirst} note="stories filed before anyone else" />
-          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+          <Figure
+            label="Regions"
+            value={regions}
+            className="border-b border-[var(--border)] pl-5"
+            note="geographic independence"
+          />
+          <Figure
+            label="Broke first"
+            value={totalBrokenFirst}
+            className="border-r border-[var(--border)] pr-4"
+            note="stories filed before anyone else"
+          />
+          <div className="py-4 pl-5">
             <dt className="text-[12px] text-[var(--foreground-subtle)]">Ingesting</dt>
-            <dd className="font-display mt-1 text-[34px] leading-none text-[var(--foreground)]">
+            <dd className="font-display mt-1 text-[34px] leading-none tabular-nums text-[var(--foreground)]">
               {healthy}
               <span className="text-[20px] text-[var(--foreground-subtle)]">/{sources.length}</span>
             </dd>
@@ -119,23 +125,23 @@ export default async function SourcesPage() {
       </header>
 
       <section aria-labelledby="feeds-heading" className="border-b border-[var(--border)] py-12">
-        <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 id="feeds-heading" className="text-display-lg font-display text-[var(--foreground)]">
               Subscribe by RSS
             </h2>
           </div>
-          <p className="text-body-sm max-w-sm text-[var(--foreground-muted)] sm:text-right">
+          <p className="text-body-sm max-w-sm text-pretty text-[var(--foreground-muted)] sm:text-right">
             Every item states how many independent outlets stand behind the
             story, so corroboration survives into your reader.
           </p>
         </div>
-        <ul className="grid gap-3 sm:grid-cols-3">
+        <ul className="grid divide-y divide-[var(--border)] border-y border-[var(--border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {OUTBOUND_FEEDS.map((feed) => (
             <li key={feed.path}>
               <a
                 href={`${apiBase}${feed.path}`}
-                className="group card-lift flex h-full flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5"
+                className="group flex h-full flex-col py-5 transition-colors hover:bg-[var(--surface-elevated)] sm:px-5 sm:first:pl-0 sm:last:pr-0"
               >
                 <span className="flex items-center justify-between">
                   <span className="font-display text-[26px] leading-tight text-[var(--foreground)]">{feed.name}</span>
@@ -144,7 +150,7 @@ export default async function SourcesPage() {
                     <circle cx="5" cy="19" r="1.2" fill="currentColor" />
                   </svg>
                 </span>
-                <span className="text-body-sm mt-1 text-[var(--foreground-muted)]">{feed.description}</span>
+                <span className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">{feed.description}</span>
                 <span className="font-data mt-4 inline-flex items-center gap-1.5 text-[11px] text-[var(--foreground-subtle)] group-hover:text-[var(--foreground)]">
                   RSS feed <ArrowRight className="nudge-arrow" />
                 </span>
@@ -153,33 +159,33 @@ export default async function SourcesPage() {
           ))}
         </ul>
 
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          <div className="border-t-2 border-[var(--foreground)] bg-[var(--surface)] p-5">
             <p className="eyebrow">Personal Watchlist RSS</p>
-            <h3 className="font-display mt-1 text-[22px] leading-tight text-[var(--foreground)]">
+            <h3 className="font-display mt-2 text-[24px] leading-tight text-[var(--foreground)]">
               Filter by topic, entity, or original reporting
             </h3>
-            <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
-              Subscribe to a custom query in Feedly, NetNewsWire, Slack, or n8n — with
-              minimum corroboration and optional wire-reprint exclusion.
+            <p className="text-body-sm mt-2 text-[var(--foreground-muted)]">
+              Subscribe to a custom query in Feedly, NetNewsWire, Slack, or n8n
+              with minimum corroboration and optional wire-reprint exclusion.
             </p>
-            <code className="font-data mt-3 block overflow-x-auto rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[11px] text-[var(--foreground)]">
+            <code className="font-data mt-4 block overflow-x-auto bg-[var(--surface-elevated)] px-3 py-2.5 text-[11px] text-[var(--foreground)]">
               {apiBase}/api/v1/feeds/watch.xml?q=Nigeria&amp;min_sources=2&amp;original_only=1
             </code>
           </div>
 
-          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <div className="border-t-2 border-[var(--accent)] bg-[var(--surface)] p-5">
             <p className="eyebrow">Model Context Protocol · Live</p>
-            <h3 className="font-display mt-1 text-[22px] leading-tight text-[var(--foreground)]">
+            <h3 className="font-display mt-2 text-[24px] leading-tight text-[var(--foreground)]">
               Connect AI agents directly to the Wire Room
             </h3>
-            <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
+            <p className="text-body-sm mt-2 text-[var(--foreground-muted)]">
               Read-only Streamable HTTP MCP server exposing verified story search, dossiers,
               claim corroboration checks, and source trust metrics.
             </p>
             <a
               href={`${apiBase}/api/v1/mcp`}
-              className="font-data mt-3 block overflow-x-auto rounded border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[11px] text-[var(--foreground)] hover:border-[var(--border-strong)]"
+              className="font-data mt-4 block overflow-x-auto bg-[var(--surface-elevated)] px-3 py-2.5 text-[11px] text-[var(--foreground)] transition-colors hover:text-[var(--accent)]"
             >
               {apiBase}/api/v1/mcp
             </a>
@@ -198,18 +204,18 @@ export default async function SourcesPage() {
               nobody on a phone can reach. */}
           <dl className="text-body-sm space-y-1.5 border-l border-[var(--border-strong)] pl-4 text-[var(--foreground-subtle)]">
             <div>
-              <dt className="inline font-semibold text-[var(--foreground-muted)]">Broke first — </dt>
+              <dt className="inline font-semibold text-[var(--foreground-muted)]">Broke first: </dt>
               <dd className="inline">stories where this outlet filed before any other.</dd>
             </div>
             <div>
-              <dt className="inline font-semibold text-[var(--foreground-muted)]">Corroborated — </dt>
+              <dt className="inline font-semibold text-[var(--foreground-muted)]">Corroborated: </dt>
               <dd className="inline">share of its articles that reached three independent newsrooms.</dd>
             </div>
           </dl>
         </div>
 
         {sources.length === 0 ? (
-          <p className="text-body-sm rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground-muted)]">
+          <p className="text-body-sm border-y border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground-muted)]">
             The source registry is empty. Run <code className="font-data">make seed</code> to populate it.
           </p>
         ) : (
@@ -220,9 +226,19 @@ export default async function SourcesPage() {
   );
 }
 
-function Figure({ label, value, note }: { label: string; value: number; note?: string }) {
+function Figure({
+  label,
+  value,
+  note,
+  className = '',
+}: {
+  label: string;
+  value: number;
+  note?: string;
+  className?: string;
+}) {
   return (
-    <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4">
+    <div className={`py-4 ${className}`}>
       <dt className="text-[12px] text-[var(--foreground-subtle)]">{label}</dt>
       <dd className="font-display mt-1 text-[34px] leading-none tabular-nums text-[var(--foreground)]">
         {value.toLocaleString()}

@@ -13,7 +13,7 @@ export function ThemeToggle() {
 
     if (!mounted) {
         return (
-            <button className="w-9 h-9 flex items-center justify-center rounded-full opacity-50 cursor-wait">
+            <button className="h-11 w-11 flex items-center justify-center rounded-full opacity-50 cursor-wait" aria-label="Toggle theme">
                 <span className="w-4 h-4 rounded-full bg-[var(--foreground-muted)]"></span>
             </button>
         )
@@ -24,7 +24,7 @@ export function ThemeToggle() {
     return (
         <button
             onClick={() => setTheme(isDark ? "light" : "dark")}
-            className="w-9 h-9 flex items-center justify-center rounded-md hover:bg-[var(--foreground)] hover:text-[var(--background)] transition-all duration-200 group text-[var(--foreground)]"
+            className="h-11 w-11 flex items-center justify-center rounded-full hover:bg-[var(--surface)] transition-colors duration-200 group text-[var(--foreground)]"
             aria-label="Toggle theme"
         >
             {isDark ? (

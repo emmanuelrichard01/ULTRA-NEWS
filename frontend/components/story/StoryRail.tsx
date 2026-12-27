@@ -84,34 +84,34 @@ export default function StoryRail({
   const spread = coverageSpread(firstSeenAt, lastUpdatedAt, independentCount);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ------------------------------------------------ at a glance */}
       <section
         aria-labelledby="glance-heading"
-        className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5"
+        className="border-t-2 border-[var(--foreground)] bg-[var(--surface-elevated)] p-4 shadow-[var(--shadow-sm)]"
       >
         <h2 id="glance-heading" className="eyebrow">
           At a glance
         </h2>
-        <div className="mt-4 flex items-end gap-3">
+        <div className="mt-3 flex items-end gap-3">
           <span
-            className="font-display text-[64px] leading-[0.8] tabular-nums"
+            className="font-display text-[54px] leading-[0.82] tabular-nums"
             style={{ color: `var(${descriptor.colorVar})` }}
           >
             {independentCount}
           </span>
-          <div className="pb-1">
+          <div className="pb-0.5">
             <p className="text-[13px] font-medium text-[var(--foreground)]">
               independent {independentCount === 1 ? 'newsroom' : 'newsrooms'}
             </p>
             <CorroborationMeter outlets={independentCount} size="sm" showLabel={false} className="mt-1" />
           </div>
         </div>
-        <p className="mt-3 text-[13px] leading-snug text-[var(--foreground-muted)]">
+        <p className="mt-2.5 text-[12.5px] leading-snug text-[var(--foreground-muted)]">
           {descriptor.description(independentCount)}
         </p>
 
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[var(--border)] pt-4">
+        <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-[var(--border)] pt-3.5">
           <Fact label="Articles" value={articleCount.toLocaleString()} />
           <Fact label="Pickup span" value={spread.hours > 0 ? spread.label : '—'} />
           <Fact label="Broke it" value={brokenBy ?? '—'} wide />
@@ -121,15 +121,15 @@ export default function StoryRail({
 
         {spread.note && (
           <p
-            className={`mt-4 rounded-[var(--radius-chip)] px-3 py-2 text-[12px] leading-snug ${
+            className={`mt-3 border-l-2 py-1 pl-2.5 text-[11.5px] leading-snug text-[var(--foreground-muted)] ${
               spread.note === 'tight'
-                ? 'bg-[var(--accent-secondary)]/10 text-[var(--foreground-muted)]'
-                : 'bg-[var(--accent)]/8 text-[var(--foreground-muted)]'
+                ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/8'
+                : 'border-[var(--accent)] bg-[var(--accent)]/6'
             }`}
           >
             {spread.note === 'tight'
-              ? 'Coverage arrived in a tight window — consistent with outlets running one wire report rather than reporting separately.'
-              : 'Coverage accumulated over a long span — more consistent with newsrooms working separately.'}
+              ? 'Coverage arrived in a tight window, consistent with shared wire copy rather than separate reporting.'
+              : 'Coverage accumulated over a wide span, consistent with newsrooms reporting separately.'}
           </p>
         )}
       </section>
@@ -157,8 +157,8 @@ export default function StoryRail({
 
       {/* ------------------------------------------------ contents */}
       {sections.length > 1 && (
-        <nav aria-labelledby="toc-heading" className="rounded-[var(--radius-card)] border border-[var(--border)] p-5">
-          <h2 id="toc-heading" className="eyebrow mb-3">
+        <nav aria-labelledby="toc-heading" className="border-t border-[var(--border)] pt-4">
+          <h2 id="toc-heading" className="eyebrow mb-2.5">
             On this page
           </h2>
           <ol className="relative space-y-0.5 border-l border-[var(--border)]">
@@ -169,7 +169,7 @@ export default function StoryRail({
                   <a
                     href={`#${s.id}`}
                     aria-current={isActive ? 'location' : undefined}
-                    className={`-ml-px block border-l-2 py-1.5 pl-3.5 text-[13px] transition-all duration-300 ${
+                    className={`-ml-px block border-l-2 py-1 pl-3 text-[12.5px] transition-all duration-300 ${
                       isActive
                         ? 'border-[var(--foreground)] font-medium text-[var(--foreground)]'
                         : 'border-transparent text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
