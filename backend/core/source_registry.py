@@ -78,7 +78,9 @@ SOURCES = [
         "region": "americas",
     },
     {
-        "name": "AFP (France)",
+        # Previously mislabelled "AFP (France)" — France 24 is a public
+        # international broadcaster that carries AFP wire copy, not AFP itself.
+        "name": "France 24",
         "url": "https://www.france24.com/en/rss",
         "scraper_type": "rss",
         "source_type": "news",
@@ -134,14 +136,8 @@ SOURCES = [
         "tier": 2,
         "region": "americas",
     },
-    {
-        "name": "CNN",
-        "url": "http://rss.cnn.com/rss/edition.rss",
-        "scraper_type": "rss",
-        "source_type": "news",
-        "tier": 2,
-        "region": "americas",
-    },
+    # Legacy http://rss.cnn.com/rss/edition.rss removed: CNN stopped actively
+    # maintaining it and the feed repeatedly served stale 2023 404 URLs.
     {
         "name": "ABC News",
         "url": "https://abcnews.go.com/abcnews/topstories",
@@ -173,6 +169,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 2,
         "region": "americas",
+        "skip_deep_fetch": True,
     },
     {
         "name": "NYT Homepage",
@@ -181,6 +178,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 2,
         "region": "americas",
+        "skip_deep_fetch": True,
     },
     {
         "name": "Washington Post World",
@@ -189,6 +187,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 2,
         "region": "americas",
+        "skip_deep_fetch": True,
     },
     {
         "name": "The Globe and Mail",
@@ -269,6 +268,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 3,
         "region": "americas",
+        "skip_deep_fetch": True,
     },
     {
         "name": "The Economist",
@@ -277,6 +277,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 3,
         "region": "europe",
+        "skip_deep_fetch": True,
     },
     {
         "name": "Nature News",
@@ -312,7 +313,7 @@ SOURCES = [
     },
 
     # =========================================================================
-    # TIER 4 — Regional (African / Emerging Markets)
+    # TIER 4 — Regional (African / Emerging Markets & Asia-Pacific)
     #
     # Regional outlets. Lower clustering probability with global sources
     # but important for geographic diversity and local coverage.
@@ -352,6 +353,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 4,
         "region": "africa",
+        "skip_deep_fetch": True,
     },
     {
         "name": "Daily Trust",
@@ -411,6 +413,71 @@ SOURCES = [
         "tier": 3,
         "region": "americas",
     },
+
+    # =========================================================================
+    # TIER 0 — Official Primary Sources (Central Banks, Regulators, Gov, IGO)
+    #
+    # Grounding documents from the institutions themselves, so synthesis can
+    # compare press reporting against primary statements (`primary_alignment`).
+    # Previously the schema supported `source_type="primary"` while 0 of 41
+    # registry entries used it.
+    # =========================================================================
+    {
+        "name": "Federal Reserve",
+        "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "americas",
+    },
+    {
+        "name": "US SEC",
+        "url": "https://www.sec.gov/news/pressreleases.rss",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "americas",
+    },
+    {
+        "name": "European Central Bank",
+        "url": "https://www.ecb.europa.eu/rss/press.html",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "europe",
+    },
+    {
+        "name": "Bank of England",
+        "url": "https://www.bankofengland.co.uk/rss/news",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "europe",
+    },
+    {
+        "name": "UK Government",
+        "url": "https://www.gov.uk/search/news-and-communications.atom",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "europe",
+    },
+    {
+        "name": "UN News",
+        "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "global",
+    },
+    {
+        "name": "WHO News",
+        "url": "https://www.who.int/rss-feeds/news-english.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "global",
+    },
 ]
 
 # =========================================================================
@@ -418,7 +485,7 @@ SOURCES = [
 # =========================================================================
 
 def get_sources_by_tier(tier: int) -> list:
-    """Return sources filtered by tier number (1-4)."""
+    """Return sources filtered by tier number (0-4)."""
     return [s for s in SOURCES if s.get("tier") == tier]
 
 def get_sources_by_region(region: str) -> list:
@@ -426,6 +493,7 @@ def get_sources_by_region(region: str) -> list:
     return [s for s in SOURCES if s.get("region") == region]
 
 TIER_LABELS = {
+    0: "Primary Sources",
     1: "Wire Services",
     2: "Major Global",
     3: "Specialist",
@@ -439,4 +507,5 @@ REGION_LABELS = {
     "africa": "Africa",
     "asia": "Asia",
     "middle-east": "Middle East",
+    "oceania": "Oceania",
 }

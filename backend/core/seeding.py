@@ -52,6 +52,7 @@ def seed_database() -> dict:
                 "publisher_domain": publisher,
                 "trust_tier": Source.TrustTier.AUTO_PUBLISH,
                 "is_active": True,
+                "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
             },
         )
 
@@ -66,6 +67,7 @@ def seed_database() -> dict:
                 "name": s["name"],
                 "is_active": True,
                 "publisher_domain": publisher,
+                "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
             }
             changed = [f for f, v in desired.items() if getattr(obj, f) != v]
             if changed:

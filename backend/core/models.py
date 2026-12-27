@@ -94,6 +94,13 @@ class Source(models.Model):
     )
     # Health tracking for the source dashboard and the circuit breaker.
     is_active = models.BooleanField(default=True)
+    skip_deep_fetch = models.BooleanField(
+        default=False,
+        help_text=(
+            "Skip per-article HTML deep fetch for paywalled or bot-blocked domains "
+            "and rely on RSS metadata instead of hammering guaranteed 403s."
+        ),
+    )
     fetch_interval_minutes = models.PositiveIntegerField(default=30)
     last_fetched_at = models.DateTimeField(
         null=True, blank=True,
@@ -228,6 +235,14 @@ class Story(models.Model):
     last_updated_at = models.DateTimeField(auto_now=True)
     source_count = models.PositiveIntegerField(default=1, help_text="Total articles in cluster")
     independent_count = models.PositiveIntegerField(default=1, help_text="Unique independent domains in cluster")
+    original_reporting_count = models.PositiveIntegerField(
+        default=1,
+        help_text=(
+            "Distinct publishers contributing non-syndicated original reporting. "
+            "Excludes detected wire reprints so ten outlets running identical AP/AFP "
+            "copy cannot masquerade as ten independent investigations."
+        ),
+    )
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
@@ -361,6 +376,14 @@ class Article(models.Model):
         default=False,
         help_text="True if this was the earliest published report in the cluster."
     )
+    is_syndicated = models.BooleanField(
+        default=False,
+        help_text="True when detected as wire-copy syndication or near-duplicate reprint of an earlier report in the cluster.",
+    )
+    wire_credit = models.CharField(
+        max_length=64, blank=True, default="",
+        help_text="Detected upstream wire agency (e.g. 'AP', 'Reuters', 'AFP', 'NAN') when explicitly credited.",
+    )
     # V3: Full-text search with stored vector + GIN index
     search_vector = SearchVectorField(null=True)
     embedding = VectorField(dimensions=384, null=True, blank=True)
@@ -446,3 +469,46 @@ class RawDocument(models.Model):
 
     def __str__(self):
         return f"RawDocument: {self.url[:80]}"
+
+
+class CorpusState(models.Model):
+    """
+    Cross-process coordination state persisted in Postgres.
+
+    On a worker-less ($0) deployment, ingestion runs on one host (e.g. a CI
+    runner) with its own `locmem` cache while the API serves from another host.
+    Any invalidation counter stored only in `locmem` cannot cross that process
+    boundary — so bumping the corpus generation after clustering never expired
+    the API's feed or semantic answer caches. Keeping the monotonic generation
+    in Postgres makes cache invalidation work identically with or without Redis.
+    """
+    key = models.CharField(max_length=64, primary_key=True)
+    generation = models.PositiveBigIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.key}={self.generation}"
+
+
+class BriefingSnapshot(models.Model):
+    """
+    Persisted hourly Briefing snapshot.
+
+    `run_pipeline` warms the Briefing at the end of each batch run. Previously
+    the result lived only in Django's cache backend — so on a `locmem` runner
+    the generated LLM briefing vanished when the job exited and the API had to
+    regenerate it cold on the first reader's request. Storing the snapshot in
+    Postgres shares it across every API process and restart boundary.
+    """
+    cache_key = models.CharField(max_length=120, unique=True)
+    window_hours = models.PositiveSmallIntegerField(default=24)
+    synthesis_type = models.CharField(max_length=20, default="extractive")
+    model = models.CharField(max_length=120, blank=True, default="")
+    payload = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"BriefingSnapshot({self.cache_key}, {self.synthesis_type})"

@@ -232,6 +232,25 @@ def build_briefing(provider: Any = "default") -> dict:
     if cached:
         return cached
 
+    # Cross-process L2 cache in Postgres. On a locmem deployment the batch
+    # pipeline runner warms the Briefing in a separate process that immediately
+    # exits — without this lookup, the API host never saw the warmed brief.
+    try:
+        from core.models import BriefingSnapshot
+
+        cutoff = timezone.now() - timedelta(seconds=CACHE_SECONDS)
+        snapshot = (
+            BriefingSnapshot.objects.filter(cache_key=key, created_at__gte=cutoff)
+            .values_list("payload", flat=True)
+            .first()
+        )
+        if snapshot:
+            with contextlib.suppress(Exception):
+                cache.set(key, snapshot, timeout=CACHE_SECONDS)
+            return snapshot
+    except Exception:  # noqa: BLE001
+        pass
+
     items = _story_payload(stories)
     watch = _story_payload(_watch_stories(set(ids)))
 
@@ -281,6 +300,22 @@ def build_briefing(provider: Any = "default") -> dict:
     }
     with contextlib.suppress(Exception):
         cache.set(key, briefing, timeout=CACHE_SECONDS)
+    with contextlib.suppress(Exception):
+        from core.models import BriefingSnapshot
+
+        BriefingSnapshot.objects.update_or_create(
+            cache_key=key,
+            defaults={
+                "window_hours": window,
+                "synthesis_type": synthesis_type,
+                "model": model or "",
+                "payload": briefing,
+            },
+        )
+        # Keep the snapshot table bounded to a rolling 7 days (~168 tiny rows).
+        BriefingSnapshot.objects.filter(
+            created_at__lt=timezone.now() - timedelta(days=7)
+        ).delete()
     return briefing
 
 

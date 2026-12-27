@@ -170,7 +170,16 @@ class Command(BaseCommand):
         if limit <= 0:
             return 0
 
-        from core.clustering import _should_resynthesize
+        from datetime import timedelta
+
+        from django.db.models import F, Q
+        from django.utils import timezone
+
+        from core.clustering import (
+            NEW_OUTLETS_BEFORE_RESYNTHESIS,
+            RESYNTHESIS_COOLDOWN,
+            _should_resynthesize,
+        )
         from core.models import Story
         from core.services.llm import is_configured
         from core.tasks import synthesize_story_brief
@@ -182,11 +191,35 @@ class Command(BaseCommand):
         else:
             self.stdout.write(f"Synthesising up to {limit} briefs…")
 
-        # Most-corroborated first: if the budget runs out, it should run out on
-        # the stories fewest people are reading.
+        # Filter eligibility in SQL BEFORE slicing.
+        #
+        # Previously this sliced the top `limit * 4` stories across the ENTIRE
+        # archive by `-independent_count` and checked `_should_resynthesize` in
+        # Python. Once 16 historical mega-stories were already COMPLETED, all 16
+        # returned False and every new story was permanently starved (observed as
+        # `0 briefs written` across consecutive production runs).
+        cooldown_cutoff = timezone.now() - RESYNTHESIS_COOLDOWN
+        # Prioritise recent stories (last 14 days) so newly developing events
+        # aren't drowned out by ancient backfills, while still catching anything
+        # that gained fresh corroboration.
+        fresh_cutoff = timezone.now() - timedelta(days=14)
+        eligible = (
+            Q(synthesis_status=Story.SynthesisStatus.IDLE)
+            | (
+                Q(independent_count__gte=F('synthesis_independent_count') + NEW_OUTLETS_BEFORE_RESYNTHESIS)
+                & (Q(synthesized_at__isnull=True) | Q(synthesized_at__lte=cooldown_cutoff))
+            )
+        )
+
+        # Most-corroborated first among ACTUALLY eligible stories.
         candidates = (
             Story.objects
-            .filter(status__in=[Story.Status.DEVELOPING, Story.Status.CORROBORATED])
+            .filter(
+                status__in=[Story.Status.DEVELOPING, Story.Status.CORROBORATED],
+                last_updated_at__gte=fresh_cutoff,
+            )
+            .exclude(synthesis_status=Story.SynthesisStatus.PENDING)
+            .filter(eligible)
             .order_by('-independent_count', '-last_updated_at')[:limit * 4]
         )
 

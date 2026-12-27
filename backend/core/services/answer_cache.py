@@ -19,6 +19,7 @@ Two conditions must both hold for a hit:
      a generation counter that ingestion bumps — a stale answer on a news product
      is worse than a slow one.
 """
+import contextlib
 import logging
 import time
 
@@ -42,28 +43,86 @@ MAX_CACHED_ANSWERS = 60
 
 _INDEX_KEY = "ask:cache:index"
 _GENERATION_KEY = "ask:cache:generation"
+_CORPUS_STATE_KEY = "corpus"
+# Short L1 TTL so a separate API host using locmem observes a generation bump
+# written by an out-of-band pipeline runner within seconds, without hitting
+# Postgres on every single request.
+_GENERATION_L1_TTL_SECONDS = 15
 
 
 def current_generation() -> int:
-    """Corpus generation. Bumped whenever new reporting is clustered."""
+    """
+    Corpus generation. Bumped whenever new reporting is clustered.
+
+    Backed by Postgres (`CorpusState`) with a short L1 cache so cross-process
+    invalidation works even when ingestion runs on a CI runner with `locmem`
+    and the API serves from a separate host.
+    """
+    with contextlib.suppress(Exception):
+        cached = cache.get(_GENERATION_KEY)
+        if cached is not None:
+            return int(cached)
+
     try:
-        return int(cache.get(_GENERATION_KEY) or 0)
-    except (TypeError, ValueError):
-        return 0
+        from core.models import CorpusState
+
+        gen = (
+            CorpusState.objects.filter(key=_CORPUS_STATE_KEY)
+            .values_list("generation", flat=True)
+            .first()
+        )
+        value = int(gen) if gen is not None else 0
+    except Exception as e:
+        logger.debug("Could not read CorpusState generation: %s", e)
+        value = 0
+
+    with contextlib.suppress(Exception):
+        cache.set(_GENERATION_KEY, value, timeout=_GENERATION_L1_TTL_SECONDS)
+    return value
 
 
 def invalidate_all() -> None:
     """
-    Retire every cached answer by advancing the generation.
+    Retire every cached answer and feed page by advancing the generation.
 
-    Called when clustering lands new articles. Advancing a counter is O(1) and
-    leaves existing entries to expire on their own, rather than scanning and
-    deleting keys on the ingest path.
+    Persisted atomically in Postgres (`CorpusState`) AND written to the local
+    cache, so both same-process callers (tests, Celery workers sharing Redis)
+    and cross-process API hosts (Koyeb/VPS under locmem) observe the bump.
     """
+    new_gen: int | None = None
     try:
-        cache.incr(_GENERATION_KEY)
-    except ValueError:
-        cache.set(_GENERATION_KEY, 1, timeout=None)
+        from django.db.models import F
+
+        from core.models import CorpusState
+
+        updated = CorpusState.objects.filter(key=_CORPUS_STATE_KEY).update(
+            generation=F("generation") + 1
+        )
+        if not updated:
+            _, created = CorpusState.objects.get_or_create(
+                key=_CORPUS_STATE_KEY, defaults={"generation": 1}
+            )
+            if not created:
+                CorpusState.objects.filter(key=_CORPUS_STATE_KEY).update(
+                    generation=F("generation") + 1
+                )
+        new_gen = int(
+            CorpusState.objects.filter(key=_CORPUS_STATE_KEY)
+            .values_list("generation", flat=True)
+            .first()
+            or 1
+        )
+    except Exception as e:
+        logger.debug("Could not persist CorpusState bump; falling back to cache: %s", e)
+
+    with contextlib.suppress(Exception):
+        if new_gen is not None:
+            cache.set(_GENERATION_KEY, new_gen, timeout=_GENERATION_L1_TTL_SECONDS)
+        else:
+            try:
+                cache.incr(_GENERATION_KEY)
+            except ValueError:
+                cache.set(_GENERATION_KEY, 1, timeout=_GENERATION_L1_TTL_SECONDS)
 
 
 def _cosine(a: list[float], b: list[float]) -> float:

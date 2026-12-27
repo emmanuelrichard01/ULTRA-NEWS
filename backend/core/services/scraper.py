@@ -314,6 +314,7 @@ class RSSScraper(BaseScraper):
         skip_urls: Optional[set] = None,
         etag: str = "",
         last_modified: str = "",
+        deep_fetch: bool = True,
     ) -> FeedResult:
         entries, new_etag, new_last_modified = self._parse_feed(url, etag, last_modified)
 
@@ -337,12 +338,13 @@ class RSSScraper(BaseScraper):
             )
             pending = pending[:MAX_DEEP_FETCH_PER_RUN]
 
-        if pending:
+        if pending and deep_fetch:
             self._enrich_all(pending)
 
         logger.info(
-            "Feed %s: %d entries, %d already stored, %d prepared.",
+            "Feed %s: %d entries, %d already stored, %d prepared%s.",
             url, len(entries), skipped, len(pending),
+            "" if deep_fetch else " (rss-only)",
         )
         return FeedResult(
             articles=[self._finalize(entry) for entry in pending],
@@ -610,4 +612,5 @@ class ScraperService:
             skip_urls=skip_urls if callable(skip_urls) else set(skip_urls or ()),
             etag=source.etag,
             last_modified=source.last_modified,
+            deep_fetch=not getattr(source, 'skip_deep_fetch', False),
         )
