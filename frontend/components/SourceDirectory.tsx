@@ -23,6 +23,7 @@ const HEALTH: Record<SourceInfo['health'], { dot: string; label: string; title: 
 };
 
 const TIER_NAMES: Record<number, string> = {
+  0: 'Primary source',
   1: 'Wire services',
   2: 'Major global',
   3: 'Specialist',
@@ -37,12 +38,12 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
   const [health, setHealth] = useState<SourceInfo['health'] | 'all'>('all');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'article_count', dir: -1 });
 
-  const tiers = useMemo(() => [...new Set(sources.map((s) => s.tier || 4))].sort(), [sources]);
+  const tiers = useMemo(() => [...new Set(sources.map((s) => s.tier ?? 4))].sort((a, b) => a - b), [sources]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return sources
-      .filter((s) => (tier === 'all' ? true : (s.tier || 4) === tier))
+      .filter((s) => (tier === 'all' ? true : (s.tier ?? 4) === tier))
       .filter((s) => (health === 'all' ? true : s.health === health))
       .filter((s) =>
         q
@@ -74,7 +75,7 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search outlets or regions"
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--foreground)] sm:text-[14px] placeholder:text-[var(--foreground-subtle)] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:outline-none sm:text-[14px]"
           />
         </label>
 
@@ -99,14 +100,18 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border)]">
+      <p className="font-data mb-2 text-[11px] text-[var(--foreground-subtle)] sm:hidden">
+        Swipe table horizontally for all columns →
+      </p>
+
+      <div className="overflow-x-auto border-y border-[var(--border)]">
         <table className="w-full min-w-[40rem] border-collapse text-left">
           <caption className="sr-only">
             Sources: tier, articles ingested, stories broken first, corroboration rate and ingest health
           </caption>
-          <thead className="bg-[var(--surface)]">
+          <thead className="bg-[var(--surface)]/75">
             <tr className="border-b border-[var(--border)]">
-              <th scope="col" className="py-2.5 pl-4">
+              <th scope="col" className="py-2.5 pl-2 sm:pl-3">
                 <button type="button" onClick={() => setSortKey('name')} className="text-label text-[var(--foreground-subtle)] hover:text-[var(--foreground-muted)]">
                   Outlet
                 </button>
@@ -114,7 +119,7 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
               <SortHeader label="Articles" k="article_count" sort={sort} onSort={setSortKey} />
               <SortHeader label="Broke first" k="articles_broken_first" sort={sort} onSort={setSortKey} />
               <SortHeader label="Corroborated" k="corroboration_rate" sort={sort} onSort={setSortKey} />
-              <th scope="col" className="text-label py-2.5 pl-6 pr-4 text-[var(--foreground-subtle)]">
+              <th scope="col" className="text-label py-2.5 pl-6 pr-2 text-[var(--foreground-subtle)] sm:pr-3">
                 Ingest
               </th>
             </tr>
@@ -122,12 +127,13 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
           <tbody>
             {rows.map((s) => {
               const h = HEALTH[s.health] ?? HEALTH.failing;
+              const tierLabel = TIER_NAMES[s.tier ?? 4] ?? `Tier ${s.tier}`;
               return (
-                <tr key={s.url} className="border-b border-[var(--border)] transition-colors last:border-0 hover:bg-[var(--surface)]">
-                  <th scope="row" className="py-3 pl-4 pr-4 font-normal">
+                <tr key={s.url} className="border-b border-[var(--border)] transition-colors last:border-0 hover:bg-[var(--surface)]/70">
+                  <th scope="row" className="py-3 pl-2 pr-4 font-normal sm:pl-3">
                     <span className="text-[14px] font-medium text-[var(--foreground)]">{s.name}</span>
                     <span className="font-data mt-0.5 block text-[11px] text-[var(--foreground-subtle)]">
-                      {TIER_NAMES[s.tier] ?? `Tier ${s.tier}`} · {s.region_label}
+                      {tierLabel} · {s.region_label}
                     </span>
                   </th>
                   <td className="font-data py-3 text-right text-[12px] tabular-nums text-[var(--foreground-muted)]">
@@ -150,7 +156,7 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
                       <span className="font-data text-[12px] text-[var(--foreground-subtle)]">—</span>
                     )}
                   </td>
-                  <td className="py-3 pl-6 pr-4">
+                  <td className="py-3 pl-6 pr-2 sm:pr-3">
                     <span className="inline-flex items-center gap-1.5" title={h.title}>
                       <span className={`h-1.5 w-1.5 rounded-full ${h.dot}`} aria-hidden="true" />
                       <span className="font-data text-[11px] text-[var(--foreground-muted)]">{h.label}</span>
@@ -188,7 +194,11 @@ function FilterGroup<T extends string | number>({
   options: { value: T; label: string }[];
 }) {
   return (
-    <div role="group" aria-label={label} className="pb-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--surface)] p-1">
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap gap-1.5 rounded-[var(--radius-card)] bg-[var(--surface)] p-1 sm:rounded-[var(--radius-pill)]"
+    >
       {options.map((o) => (
         <button
           key={String(o.value)}

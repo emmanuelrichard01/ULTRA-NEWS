@@ -75,8 +75,8 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
         {visible.map((entry) => {
           const marks = marksFor(entry.title, distinctive);
           return (
-          <li key={entry.source} className="grid gap-1.5 py-4 sm:grid-cols-[9rem_1fr] sm:gap-5">
-            <span className="font-data pt-[3px] text-[12px] font-semibold text-[var(--foreground-muted)]">
+          <li key={entry.source} className="grid gap-1.5 py-4 sm:grid-cols-[11.5rem_1fr] sm:items-baseline sm:gap-5">
+            <span className="font-data text-[12px] font-semibold leading-snug text-[var(--foreground-muted)]">
               {entry.source}
             </span>
             <p className="text-body-md font-display leading-snug text-[var(--foreground)]">

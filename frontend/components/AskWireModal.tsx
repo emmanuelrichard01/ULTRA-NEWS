@@ -9,6 +9,7 @@ import CorroborationMeter from './CorroborationMeter';
 import ListenButton from './story/ListenButton';
 import VoiceInput from './VoiceInput';
 import { BROWSER_API_URL } from '@/lib/api';
+import { formatModelName } from '@/lib/text';
 import { relativeTime } from '@/lib/time';
 import { ArrowRight } from '@/components/icons';
 
@@ -103,7 +104,25 @@ const WAITING_STAGES = [
 const STAGE_INTERVAL_MS = 1600;
 
 const RECENT_KEY = 'ultranews:ask:recent';
+const DRAFT_KEY = 'ultranews:ask:draft';
 const RECENT_MAX = 5;
+
+function readDraft(): string {
+  try {
+    return window.sessionStorage.getItem(DRAFT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function saveDraft(value: string): void {
+  try {
+    if (value) window.sessionStorage.setItem(DRAFT_KEY, value);
+    else window.sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Private mode or storage disabled.
+  }
+}
 
 function readRecent(): string[] {
   try {
@@ -143,7 +162,8 @@ function renderInline(
   onCite: (n: number | null) => void,
   activeCite: number | null
 ) {
-  return text.split(/(\*\*[^*]+\*\*|_[^_\s][^_]*_|\[\d+(?:\s*,\s*\d+)*\])/g).map((part, i) => {
+  const normalized = text.replace(/\s*(\[\d+(?:\s*,\s*\d+)*\])\s*([,.;:!?])/g, '$1$2');
+  return normalized.split(/(\*\*[^*]+\*\*|_[^_\s][^_]*_|\[\d+(?:\s*,\s*\d+)*\])/g).map((part, i) => {
     const key = `${keyPrefix}-${i}`;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
@@ -535,8 +555,11 @@ export default function AskWireModal({
       setScope(story ?? null);
       if (preset) {
         setQuery(preset);
+        saveDraft('');
         ask(preset, story ?? null);
       } else {
+        const draft = readDraft();
+        if (draft) setQuery(draft);
         inputRef.current?.focus();
       }
     }, 0);
@@ -554,11 +577,13 @@ export default function AskWireModal({
     setThread(prior);
     setFollowQuery('');
     setQuery('');
+    saveDraft('');
     ask(question, scope, prior);
   };
 
   const startOver = (question: string) => {
     setThread([]);
+    saveDraft('');
     ask(question, scope);
   };
 
@@ -591,7 +616,7 @@ export default function AskWireModal({
     <div
       // A bottom sheet on phones — within thumb reach, and the shape a phone
       // reader expects from an overlay — and a centred dialog from sm up.
-      className="animate-fade-in fixed inset-0 z-[60] flex items-end justify-center bg-[rgb(8_9_11/0.55)] backdrop-blur-[6px] sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[9vh]"
+      className="animate-fade-in fixed inset-0 z-[60] flex items-end justify-center bg-[rgb(14_13_12/0.58)] backdrop-blur-[8px] sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[9vh]"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -623,7 +648,7 @@ export default function AskWireModal({
             e.preventDefault();
             startOver(query);
           }}
-          className="border-b border-[var(--border)] px-4 pb-3 pt-4 sm:px-5"
+          className="border-b border-[var(--border)] px-4 pb-3 pt-4 transition-colors focus-within:border-[var(--accent)] sm:px-5"
         >
           {scope && (
             <div className="mb-3 flex items-center gap-2">
@@ -649,14 +674,20 @@ export default function AskWireModal({
               ref={inputRef}
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                saveDraft(e.target.value);
+              }}
               placeholder={scope ? 'Ask about this story…' : 'Ask what the wire is reporting…'}
               maxLength={500}
               aria-label="Your question"
-              className="min-w-0 flex-1 bg-transparent text-[17px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[17px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:outline-none"
             />
             <VoiceInput
-              onTranscript={setQuery}
+              onTranscript={(text) => {
+                setQuery(text);
+                saveDraft(text);
+              }}
               onFinal={(text) => (state && !state.streaming && asked ? followUp(text) : startOver(text))}
             />
             <button
@@ -811,8 +842,8 @@ export default function AskWireModal({
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
                   <p className="font-data text-[11px] text-[var(--foreground-subtle)]">
                     {state.mode === 'llm'
-                      ? `Written by ${state.model ?? 'a language model'} from the stories above. Check it against them.`
-                      : 'Assembled directly from the stories above — no model involved.'}
+                      ? `Synthesised by ${formatModelName(state.model)} from the stories above. Check against the linked reporting.`
+                      : 'Assembled directly from the stories above without a language model.'}
                     {state.cached && ' · answered from cache'}
                   </p>
                   <div className="flex items-center gap-2">
@@ -862,7 +893,7 @@ export default function AskWireModal({
                     aria-label="Follow-up question"
                     // 16px on phones: iOS zooms the page into any input set
                     // smaller, which throws the whole sheet off-screen.
-                    className="min-w-0 flex-1 rounded-[var(--radius-pill)] bg-[var(--surface)] px-4 py-2.5 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none sm:bg-transparent sm:px-0 sm:py-0 sm:text-[15px]"
+                    className="min-w-0 flex-1 rounded-[var(--radius-pill)] bg-[var(--surface)] px-4 py-2.5 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:outline-none sm:bg-transparent sm:px-0 sm:py-0 sm:text-[15px]"
                   />
                   <VoiceInput onTranscript={setFollowQuery} onFinal={followUp} />
                   <button

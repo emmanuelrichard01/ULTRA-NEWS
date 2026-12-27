@@ -18,9 +18,11 @@ export default function CitedText({
   hrefFor: (n: number) => string | null;
   titleFor?: (n: number) => string | undefined;
 }) {
+  const normalized = text.replace(/\s*(\[\d+(?:\s*,\s*\d+)*\])\s*([,.;:!?])/g, '$1$2');
+
   return (
     <>
-      {text.split(/(\*\*[^*]+\*\*|\[\d+(?:\s*,\s*\d+)*\])/g).map((part, i) => {
+      {normalized.split(/(\*\*[^*]+\*\*|\[\d+(?:\s*,\s*\d+)*\])/g).map((part, i) => {
         if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
           return <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong>;
         }

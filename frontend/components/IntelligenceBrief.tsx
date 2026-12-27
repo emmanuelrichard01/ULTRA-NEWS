@@ -1,5 +1,6 @@
 import ListenButton from './story/ListenButton';
 import SuggestedQuestions from './story/SuggestedQuestions';
+import { formatModelName } from '@/lib/text';
 import type { AISummary } from '@/lib/types';
 
 /**
@@ -91,24 +92,21 @@ export default function IntelligenceBrief({
 
       {/* The consensus in the serif, scaled to its length: a two-sentence model
           lead reads as a pull-quote, a long extractive excerpt steps down so it
-          does not become a wall of display type. Formerly set against a rule
-          down the left and the serif
-          at reading size. It is the one paragraph on the page a reader should
-          take away, so it is typeset like one. */}
+          does not become a wall of display type. */}
       <p className={`measure font-display text-balance text-[var(--foreground)] ${consensus_lead.length > 200 ? "text-display-sm" : "text-display-md"}`}>
         {consensus_lead}
       </p>
 
       <p className="font-data mt-3 text-[11px] text-[var(--foreground-subtle)]">
         {isModelWritten
-          ? `Written by ${model} from ${sourceCount} ${sourceCount === 1 ? 'article' : 'articles'} by ${independentCount} independent ${independentCount === 1 ? 'outlet' : 'outlets'}. Not human-edited — check it against the sources below.`
-          : `Taken from the earliest report. No summary has been generated for this story yet.`}
+          ? `Synthesised by ${formatModelName(model)} from ${sourceCount} ${sourceCount === 1 ? 'article' : 'articles'} across ${independentCount} independent ${independentCount === 1 ? 'outlet' : 'outlets'}. Not human-edited. Check against the sources below.`
+          : 'Taken from the earliest report. No summary has been generated for this story yet.'}
       </p>
 
       {/* Conflicts first — the most valuable thing here, and the easiest to miss
           if buried under a list of things everyone agrees on. */}
       {hasDiscrepancies && (
-        <div className="mt-6 rounded-[var(--radius-card)] border border-[var(--accent-secondary)]/25 bg-[var(--accent-secondary)]/8 p-4">
+        <div className="mt-6 border-l-2 border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/[0.07] py-3.5 pl-4 pr-4">
           <h3 className="text-label mb-2 text-[var(--accent-secondary)]">
             Where outlets disagree
           </h3>
@@ -124,7 +122,7 @@ export default function IntelligenceBrief({
       )}
 
       {openQuestions.length > 0 && (
-        <div className="mt-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="mt-4 border-l-2 border-[var(--border-strong)] bg-[var(--surface)] py-3.5 pl-4 pr-4">
           <h3 className="text-label mb-2 text-[var(--foreground-muted)]">Still unanswered</h3>
           <ul className="text-body-sm space-y-1.5 text-[var(--foreground)]">
             {openQuestions.map((item, i) => (
@@ -138,7 +136,7 @@ export default function IntelligenceBrief({
       )}
 
       {primary_alignment && (
-        <div className="mt-4 rounded-[var(--radius-card)] border border-[var(--accent)]/20 bg-[var(--accent)]/6 p-4">
+        <div className="mt-4 border-l-2 border-[var(--accent)] bg-[var(--accent)]/[0.06] py-3.5 pl-4 pr-4">
           <h3 className="text-label mb-1.5 text-[var(--accent)]">
             Against primary sources
           </h3>

@@ -72,12 +72,12 @@ function formatSpan(minutes: number): string {
 function interpret(outletCount: number, spanMinutes: number): string {
   if (outletCount < 2) return 'Only one newsroom has published so far.';
   if (spanMinutes < 30) {
-    return `All ${outletCount} newsrooms published within ${formatSpan(spanMinutes)} — a burst this tight is consistent with shared wire copy rather than separate reporting.`;
+    return `All ${outletCount} newsrooms published within ${formatSpan(spanMinutes)}. A burst this tight is consistent with shared wire copy rather than separate reporting.`;
   }
   if (spanMinutes < 180) {
-    return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)} — a fast pickup, typical of a developing story on the wires.`;
+    return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)}, a fast pickup typical of a developing story on the wires.`;
   }
-  return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)} — a spread this wide suggests newsrooms picking the story up separately.`;
+  return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)}. A spread this wide suggests newsrooms picking the story up separately.`;
 }
 
 export default function CoverageCadence({ articles }: CoverageCadenceProps) {
@@ -286,6 +286,7 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
                 tabIndex={0}
                 role="button"
                 aria-label={`${s.outlet}, newsroom ${s.count} of ${maxCount}, published ${s.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}`}
+                onClick={() => setHovered((curr) => (curr === i ? null : i))}
                 onMouseEnter={() => setHovered(i)}
                 onMouseLeave={() => setHovered(null)}
                 onFocus={() => setHovered(i)}
@@ -341,14 +342,14 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
               <span className="font-data font-semibold">{active.outlet}</span>
               <span className="text-[var(--foreground-subtle)]">
                 {' '}
-                — newsroom {active.count} of {maxCount},{' '}
+                · newsroom {active.count} of {maxCount},{' '}
                 {active.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}
               </span>
             </span>
           ) : (
             <span className="text-body-sm text-[var(--foreground-subtle)]">
-              Each step is one newsroom publishing for the first time. Hover a
-              point for the outlet and time.
+              Each step is one newsroom publishing for the first time. Select or
+              hover a point for the outlet and time.
             </span>
           )}
         </figcaption>

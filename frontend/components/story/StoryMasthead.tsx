@@ -38,6 +38,22 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
     story.articles.filter((a) => a.video_url).map((a) => a.source.publisher ?? a.source.name)
   ).size;
 
+  // Compute syndication counts directly from the ledger's articles so the
+  // masthead statement never contradicts the badges rendered in Every source.
+  const syndicatedArticles = story.articles.filter((a) => a.is_syndicated);
+  const originalPublishers = new Set(
+    story.articles
+      .filter((a) => !a.is_syndicated)
+      .map((a) => a.source.publisher ?? a.source.name)
+  );
+  const originalCount =
+    story.articles.length > 0
+      ? originalPublishers.size
+      : (story.original_reporting_count ?? outlets);
+  const reprintOnlyOutlets = Math.max(0, outlets - originalCount);
+  const syndicatedCount = syndicatedArticles.length;
+  const showSyndication = reprintOnlyOutlets > 0 || syndicatedCount > 0;
+
   return (
     <header className="border-b border-[var(--border)] pb-10">
       {/* Back link sits above everything — an escape hatch you find before you
@@ -112,31 +128,24 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
 
           {/* Article count stated only when it differs from the outlet count,
               so "9 articles" can never be misread as 9 confirmations. Original
-              reporting vs wire reprints is shown whenever syndication is
-              detected so ten reprints of one wire never look like ten
-              independent investigations. */}
+              reporting vs wire reprints matches the SourceLedger badges below. */}
           <p className="font-data mt-3 text-[11px] text-[var(--foreground-subtle)]">
             {brokenBy && <>First reported by {brokenBy.name}</>}
-            {story.original_reporting_count !== undefined &&
-              story.original_reporting_count < outlets && (
-                <>
-                  {brokenBy && ' · '}
-                  <span className="text-[var(--foreground-muted)]">
-                    {story.original_reporting_count} original{' '}
-                    {story.original_reporting_count === 1 ? 'report' : 'reports'},{' '}
-                    {outlets - story.original_reporting_count}{' '}
-                    {outlets - story.original_reporting_count === 1
-                      ? 'wire reprint'
-                      : 'wire reprints'}
-                  </span>
-                </>
-              )}
+            {showSyndication && (
+              <>
+                {brokenBy && ' · '}
+                <span className="text-[var(--foreground-muted)]">
+                  {originalCount} original{' '}
+                  {originalCount === 1 ? 'newsroom' : 'newsrooms'}
+                  {syndicatedCount > 0
+                    ? `, ${syndicatedCount} wire ${syndicatedCount === 1 ? 'reprint' : 'reprints'}`
+                    : `, ${reprintOnlyOutlets} wire ${reprintOnlyOutlets === 1 ? 'reprint' : 'reprints'}`}
+                </span>
+              </>
+            )}
             {story.source_count > outlets && (
               <>
-                {(brokenBy ||
-                  (story.original_reporting_count !== undefined &&
-                    story.original_reporting_count < outlets)) &&
-                  ' · '}
+                {(brokenBy || showSyndication) && ' · '}
                 {story.source_count} articles in total
               </>
             )}
@@ -160,7 +169,7 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
               alt=""
               priority
               showFallbackText={false}
-              className="absolute inset-0 h-full w-full object-cover"
+              className="absolute inset-0 h-full w-full object-cover object-[50%_20%]"
             />
           </div>
           <figcaption className="font-data mt-2.5 text-[11px] text-[var(--foreground-subtle)]">

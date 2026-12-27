@@ -194,7 +194,7 @@ export default function StoryCard({
             margin, where the eye already is. */}
         {imageUrl && showImage && (
           <div className="media-frame order-last aspect-square w-20 shrink-0 self-start sm:order-first sm:aspect-[4/3] sm:w-44">
-            <NewsImage src={imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <NewsImage src={imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_22%]" />
           </div>
         )}
 

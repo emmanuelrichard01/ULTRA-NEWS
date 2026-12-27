@@ -71,11 +71,18 @@ export function cleanExcerpt(excerpt: string | undefined, title: string): string
     .replace(/&hellip;/g, '…')
     .replace(/&mdash;/g, '—')
     .replace(/&ndash;/g, '–')
+    // Strip Phys.org date/feature banners and GIST prompt strings leaked in RSS feeds.
+    .replace(/^[A-Z][a-z]+\s+\d{1,2},\s+\d{4}\s+(?:feature|report|news)\s+/i, '')
+    .replace(/\bGet Instant Summarized Text\s*\(GIST\)\.?\s*/gi, '')
+    // Strip ABC News "In short:" lead-in when followed by prose.
+    .replace(/^In short:\s*/i, '')
     // A sentence running straight into the next with no space ("2026Just two
     // years after…") is an artefact of stripped markup, not the publisher's
     // prose.
     .replace(/([a-z0-9])([A-Z][a-z])/g, '$1 $2')
     .replace(/\s+/g, ' ')
+    // Strip stray leading punctuation left behind by stripped bylines or datelines.
+    .replace(/^[\s.,;:\-–—|•]+/, '')
     .trim();
 
   // Showing nothing is better than showing the publisher's bot wall under a
@@ -90,10 +97,35 @@ export function cleanExcerpt(excerpt: string | undefined, title: string): string
       /^[A-Z][A-Za-z.\s]{0,30},?\s*[A-Z][a-z]{2}\s+\d{1,2}\s*[-–—]\s*/,
       ''
     );
-    out = out.replace(/^[\s—–\-:,.]+/, '');
+    out = out.replace(/^In short:\s*/i, '');
+    out = out.replace(/^[\s—–\-:,.|•]+/, '');
   }
 
   // If the trim left nothing meaningful, showing a fragment is worse than
   // showing no standfirst at all.
   return out.length < 40 ? '' : out;
+}
+
+/**
+ * Format raw provider/model identifiers (e.g. "openai/gpt-oss-120b") into
+ * clean editorial attribution strings while keeping model identity transparent.
+ */
+export function formatModelName(model?: string | null): string {
+  if (!model) return 'a language model';
+  const raw = model.trim();
+  const slug = raw.includes('/') ? raw.slice(raw.lastIndexOf('/') + 1) : raw;
+  const known: Record<string, string> = {
+    'gpt-oss-120b': 'GPT-OSS 120B',
+    'gpt-oss-20b': 'GPT-OSS 20B',
+    'llama-3.3-70b-versatile': 'Llama 3.3 70B',
+    'llama-3.1-8b-instant': 'Llama 3.1 8B',
+    'gemini-2.0-flash': 'Gemini 2.0 Flash',
+    'gemini-2.5-flash': 'Gemini 2.5 Flash',
+  };
+  if (known[slug.toLowerCase()]) return known[slug.toLowerCase()];
+  return slug
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b(gpt|oss|llm)\b/gi, (m) => m.toUpperCase())
+    .replace(/\b(\d+)b\b/gi, (_, n: string) => `${n}B`)
+    .replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }

@@ -83,7 +83,7 @@ export default function TopicBrowser({
             role="tablist"
             aria-label="Topics"
             aria-orientation="vertical"
-            className="pb-scrollbar -mx-4 mt-8 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:block lg:overflow-visible lg:px-0"
+            className="pb-scrollbar -mx-4 mt-8 flex gap-1.5 overflow-x-auto px-4 pr-10 [mask-image:linear-gradient(to_right,#000_86%,transparent)] lg:mx-0 lg:block lg:overflow-visible lg:px-0 lg:[mask-image:none]"
           >
             {TOPICS.map((t) => {
               const selected = t.slug === active;
@@ -97,10 +97,10 @@ export default function TopicBrowser({
                   onClick={() => setActive(t.slug)}
                   onMouseEnter={() => prefetch(t.slug)}
                   onFocus={() => prefetch(t.slug)}
-                  className={`topic-row font-display shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] border px-3.5 py-1.5 text-[18px] leading-tight lg:block lg:w-full lg:rounded-none lg:border-0 lg:border-b lg:border-[var(--border)] lg:px-0 lg:py-3 lg:text-left lg:text-[26px] ${
+                  className={`topic-row font-display shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] border px-3.5 py-1.5 text-[18px] leading-tight lg:block lg:w-full lg:rounded-none lg:border-0 lg:border-b lg:border-[var(--border)] lg:py-3 lg:pr-0 lg:text-left lg:text-[26px] ${
                     selected
-                      ? 'border-[var(--foreground)] text-[var(--foreground)]'
-                      : 'border-[var(--border)] text-[var(--foreground-subtle)] hover:text-[var(--foreground-muted)]'
+                      ? 'border-[var(--foreground)] text-[var(--foreground)] lg:pl-[1.55em]'
+                      : 'border-[var(--border)] text-[var(--foreground-subtle)] hover:text-[var(--foreground-muted)] lg:pl-0'
                   }`}
                 >
                   {t.displayName}
@@ -133,7 +133,7 @@ export default function TopicBrowser({
                 <StoryTile
                   key={story.slug}
                   story={story}
-                  aspect={i === 0 ? 'aspect-[4/3]' : 'aspect-[16/10]'}
+                  aspect="aspect-[16/10]"
                   showExcerpt={i < 2}
                 />
               ))}

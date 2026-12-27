@@ -113,60 +113,63 @@ export default function LiveTicker({ stories }: { stories: StoryDetail[] }) {
   return (
     <section
       aria-label="Latest on the wire"
-      className="wire-strip mb-8 flex items-stretch overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-sm)]"
+      className="wire-strip relative mb-8 overflow-hidden border-y border-[var(--border)] bg-[var(--surface-elevated)]/70"
     >
-      {/* The desk */}
-      <div className="flex shrink-0 flex-col justify-center border-r border-[var(--border)] px-4 py-2.5 sm:px-5">
-        <p className="flex items-baseline gap-2">
-          <span className="font-display text-[19px] leading-none text-[var(--foreground)]">The wire</span>
-          <span className="font-data hidden text-[11px] tabular-nums text-[var(--foreground-subtle)] sm:inline" suppressHydrationWarning>
-            {now !== null
-              ? new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-              : ''}
-          </span>
-        </p>
-        <p className="font-data mt-1 hidden whitespace-nowrap text-[10px] uppercase tracking-[0.06em] text-[var(--foreground-subtle)] md:block">
-          <span className="text-[var(--verified-teal)]">{confirmed} confirmed</span>
-          <span aria-hidden="true"> · </span>
-          {single} single-source
-        </p>
-      </div>
+      <div className="prism-hairline absolute inset-x-0 top-0" aria-hidden="true" />
+      <div className="flex items-stretch">
+        {/* The desk */}
+        <div className="flex shrink-0 flex-col justify-center border-r border-[var(--border)] py-2.5 pr-4 sm:pr-5">
+          <p className="flex items-baseline gap-2">
+            <span className="font-display text-[19px] leading-none text-[var(--foreground)]">The wire</span>
+            <span className="font-data hidden text-[11px] tabular-nums text-[var(--foreground-subtle)] sm:inline" suppressHydrationWarning>
+              {now !== null
+                ? new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : ''}
+            </span>
+          </p>
+          <p className="font-data mt-1 hidden whitespace-nowrap text-[10px] uppercase tracking-[0.06em] text-[var(--foreground-subtle)] md:block">
+            <span className="text-[var(--verified-teal)]">{confirmed} confirmed</span>
+            <span aria-hidden="true"> · </span>
+            {single} single-source
+          </p>
+        </div>
 
-      {/* The strip */}
-      <div className="ticker-mask pb-scrollbar min-w-0 flex-1 overflow-x-auto motion-safe:overflow-hidden">
-        <ul
-          className="wire-list animate-marquee flex h-full w-max items-center py-3"
-          // Inline, so it outranks the animation shorthand on .animate-marquee,
-          // which would otherwise reset play-state to running.
-          style={{
-            animationDuration: `${items.length * SECONDS_PER_ITEM}s`,
-            ...(paused ? { animationPlayState: 'paused' } : {}),
-          }}
+        {/* The strip */}
+        <div className="ticker-mask pb-scrollbar min-w-0 flex-1 overflow-x-auto motion-safe:overflow-hidden">
+          <ul
+            className="wire-list animate-marquee flex h-full w-max items-center px-6 py-3"
+            // Inline, so it outranks the animation shorthand on .animate-marquee,
+            // which would otherwise reset play-state to running.
+            style={{
+              animationDuration: `${items.length * SECONDS_PER_ITEM}s`,
+              ...(paused ? { animationPlayState: 'paused' } : {}),
+            }}
+          >
+            {run(0)}
+            {run(1)}
+          </ul>
+        </div>
+
+        {/* Control */}
+        <button
+          type="button"
+          onClick={() => setPaused((p) => !p)}
+          aria-pressed={paused}
+          aria-label={paused ? 'Resume the wire' : 'Pause the wire'}
+          className="hidden min-w-11 shrink-0 items-center justify-center border-l border-[var(--border)] px-3 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] motion-safe:flex"
         >
-          {run(0)}
-          {run(1)}
-        </ul>
+          {paused ? (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" />
+            </svg>
+          ) : (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="5" y="4" width="4.5" height="16" rx="1" />
+              <rect x="14.5" y="4" width="4.5" height="16" rx="1" />
+            </svg>
+          )}
+        </button>
       </div>
-
-      {/* Control */}
-      <button
-        type="button"
-        onClick={() => setPaused((p) => !p)}
-        aria-pressed={paused}
-        aria-label={paused ? 'Resume the wire' : 'Pause the wire'}
-        className="hidden shrink-0 items-center justify-center border-l border-[var(--border)] px-4 text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] motion-safe:flex"
-      >
-        {paused ? (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" />
-          </svg>
-        ) : (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <rect x="5" y="4" width="4.5" height="16" rx="1" />
-            <rect x="14.5" y="4" width="4.5" height="16" rx="1" />
-          </svg>
-        )}
-      </button>
     </section>
   );
 }

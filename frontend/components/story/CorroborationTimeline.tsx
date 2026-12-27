@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { formatDistanceToNow, differenceInMinutes } from 'date-fns';
 
 import { groupByOutlet, mergedFeedCount } from '@/lib/outlets';
+import { cleanExcerpt } from '@/lib/text';
 import type { StoryArticle } from '@/lib/types';
 
 /**
@@ -155,11 +156,14 @@ export default function CorroborationTimeline({ articles }: CorroborationTimelin
                 </a>
               </h3>
 
-              {article.excerpt && (
-                <p className="text-body-sm measure mt-1.5 line-clamp-2 text-[var(--foreground-muted)]">
-                  {article.excerpt}
-                </p>
-              )}
+              {(() => {
+                const snippet = cleanExcerpt(article.excerpt, article.title);
+                return snippet ? (
+                  <p className="text-body-sm measure mt-1.5 line-clamp-2 text-[var(--foreground-muted)]">
+                    {snippet}
+                  </p>
+                ) : null;
+              })()}
             </li>
           );
         })}
