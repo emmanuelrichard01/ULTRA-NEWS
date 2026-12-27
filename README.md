@@ -17,7 +17,7 @@
 | :--- | :--- | :--- | :--- |
 | **Event Clustering (62-pair eval)** | F1 `0.609` · Precision `0.875` · FMR `6.2%` | **F1 `0.909` · Precision `1.000` · FMR `0.0%`** | `make eval` (CI-enforced gate) |
 | **Syndication Awareness** | All outlets counted equally | Separates **original reporting** vs AP/Reuters/AFP/NAN wire reprints | [`core/syndication.py`](backend/core/syndication.py) |
-| **Primary-Source Grounding** | `0` primary feeds | **7 official Tier-0 feeds** (Fed, SEC, ECB, BoE, UK Gov, UN Press, WHO) | [`core/source_registry.py`](backend/core/source_registry.py) |
+| **Primary-Source Grounding** | `0` primary feeds | **7 official Tier-0 feeds** (Fed, SEC, ECB, BoE, BIS, UK Gov, WHO) | [`core/source_registry.py`](backend/core/source_registry.py) |
 | **AI Agent Access (MCP)** | None | **Live Streamable HTTP** (`/api/v1/mcp`) + stdio bridge (`5` tools, `2` resources) | `curl https://ultra-news-emc.koyeb.app/api/v1/mcp` |
 | **Personal Intelligence** | Static edition RSS only | **OPML 2.0 presets**, custom Watchlist RSS, Telegram/Slack/Discord alerts | [`presets/`](presets/) · [`core/alerts.py`](backend/core/alerts.py) |
 | **Production Test & Ops Rigor** | 180 tests · `locmem` split-brain | **254+ Postgres+pgvector tests** · `CorpusState` + `BriefingSnapshot` · **$0/mo** | `make test` · [`docs/engineering/`](docs/engineering/) |
