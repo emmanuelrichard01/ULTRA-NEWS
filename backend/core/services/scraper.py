@@ -39,6 +39,12 @@ DEEP_FETCH_CONCURRENCY = 8
 # suddenly publishes 200 items should not monopolise the worker.
 MAX_DEEP_FETCH_PER_RUN = 25
 
+# Cap parsed entries per feed to the newest N items before diffing against the
+# database. Some primary-source feeds (e.g. OpenAI News, DeepMind, Hugging Face)
+# expose multi-year archives of 100-1,500 items; without this cap, successive
+# runs would walk backwards through years of old posts.
+MAX_FEED_ENTRIES = 40
+
 # Refuse to buffer enormous responses into memory.
 MAX_ARTICLE_BYTES = 4 * 1024 * 1024
 
@@ -354,6 +360,9 @@ class RSSScraper(BaseScraper):
         # `skip_urls` is either a set, or a lookup called with this feed's URLs
         # only — resolved AFTER the conditional GET, so a 304 costs nothing.
         entries = [e for e in entries if not is_commerce(e['url'], e.get('title', ''))]
+        if len(entries) > MAX_FEED_ENTRIES:
+            entries.sort(key=lambda e: e['published_date'], reverse=True)
+            entries = entries[:MAX_FEED_ENTRIES]
         candidate_urls = [e['url'] for e in entries if e['url']]
         if callable(skip_urls):
             skip_urls = skip_urls(candidate_urls) if candidate_urls else set()

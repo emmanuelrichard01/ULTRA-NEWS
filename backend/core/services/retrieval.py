@@ -23,10 +23,12 @@ similarity, corroboration and recency together.
 """
 import logging
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Optional
 
+from django.db.models import Q
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,11 @@ logger = logging.getLogger(__name__)
 # Articles pulled from the vector index before grouping. Wide enough that a
 # heavily-covered event can't crowd out every other story in the shortlist.
 ARTICLE_FANOUT = 40
+
+# Articles pulled from the Postgres GIN full-text index when a text query is
+# supplied. Catches exact proper nouns, product versions ("Opus 5.6", "GPT-6"),
+# and rare names that dense embeddings alone blur into neighbouring concepts.
+LEXICAL_FANOUT = 30
 
 # Stories handed to the model as grounding context.
 STORY_CONTEXT_LIMIT = 4
@@ -55,12 +62,103 @@ SCOPED_RELATED = 2
 # Recency half-life. A story twice this old contributes a quarter of the boost.
 RECENCY_HALF_LIFE_HOURS = 36.0
 
-# Weights for the rerank. Similarity dominates — corroboration and recency break
-# ties among things that are already relevant, rather than dragging in
-# well-corroborated stories that don't answer the question.
+# Weights for the rerank. Calibrated for BAAI/bge-small-en-v1.5's narrow
+# [0.45, 0.85] cosine cone: lexical entity overlap dominates exact matches while
+# corroboration and recency break ties without letting unrelated high-count
+# stories bury an exact match.
 W_SIMILARITY = 1.0
-W_CORROBORATION = 0.15
-W_RECENCY = 0.20
+W_LEXICAL = 0.45
+W_CORROBORATION = 0.08
+W_RECENCY = 0.08
+
+# Dense-only relevance floor when a specific query has zero lexical hits.
+# Empirically, unrelated headlines on bge-small-en-v1.5 cluster in [0.40, 0.56].
+MIN_DENSE_SIMILARITY = 0.57
+
+_STOPWORDS = frozenset({
+    "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "but",
+    "by", "can", "could", "did", "do", "does", "for", "from", "get", "got",
+    "had", "has", "have", "he", "her", "here", "him", "his", "how", "i", "if",
+    "in", "into", "is", "it", "its", "just", "me", "more", "most", "my", "no",
+    "not", "of", "on", "or", "our", "out", "over", "say", "says", "said",
+    "she", "should", "so", "some", "still", "tell", "than", "that", "the",
+    "their", "them", "then", "there", "these", "they", "this", "those", "to",
+    "too", "up", "us", "very", "was", "we", "were", "what", "whats", "when",
+    "where", "which", "who", "why", "will", "with", "would", "you", "your",
+    "about", "around",
+})
+
+# Words that ask about the wire itself rather than a named topic/entity.
+_META_BRIEFING_WORDS = frozenset({
+    "today", "tonight", "now", "right", "latest", "recent", "currently",
+    "happened", "happening", "going", "breaking", "news", "story", "stories",
+    "headline", "headlines", "wire", "briefing", "update", "updates", "top",
+    "biggest", "major", "main", "several", "many", "multiple", "independent",
+    "outlet", "outlets", "source", "sources", "newsroom", "newsrooms",
+    "confirm", "confirmed", "corroborated", "unconfirmed", "developing",
+    "single", "alone", "coverage", "report", "reported", "reporting",
+})
+
+_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:[.\-'][A-Za-z0-9]+)*")
+
+
+def extract_query_terms(query: str) -> list[str]:
+    """Return meaningful search tokens, preserving version strings like '5.6'."""
+    if not query:
+        return []
+    seen: set[str] = set()
+    terms: list[str] = []
+    for match in _TOKEN_RE.findall(query):
+        low = match.lower().strip(".-'")
+        if len(low) < 2 or low in _STOPWORDS:
+            continue
+        if low not in seen:
+            seen.add(low)
+            terms.append(low)
+    return terms
+
+
+def _is_meta_briefing_query(terms: list[str]) -> bool:
+    """True when the reader asks for a general wire summary rather than a topic."""
+    if not terms:
+        return False
+    return all(t in _META_BRIEFING_WORDS for t in terms)
+
+
+def _cosine(a, b) -> float:
+    if a is None or b is None:
+        return 0.0
+    import numpy as np
+
+    va = np.asarray(a, dtype=float)
+    vb = np.asarray(b, dtype=float)
+    denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
+    return float(va @ vb / denom) if denom else 0.0
+
+
+def _term_present(term: str, text_lower: str) -> bool:
+    """Boundary-aware substring check that handles version tokens like '5.6'."""
+    pattern = r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])"
+    return bool(re.search(pattern, text_lower))
+
+
+def _lexical_overlap(terms: list[str], title: str, headlines: list[tuple[str, str]], excerpts: list[tuple[str, str]]) -> float:
+    """
+    Fraction of specific query terms matched in the story, weighting title and
+    headline matches above excerpt-only matches.
+    """
+    specific = [t for t in terms if t not in _META_BRIEFING_WORDS]
+    if not specific:
+        return 0.0
+    head_text = " ".join([title, *(h for _, h in headlines)]).lower()
+    body_text = " ".join(e for _, e in excerpts).lower()
+    score = 0.0
+    for term in specific:
+        if _term_present(term, head_text):
+            score += 1.0
+        elif _term_present(term, body_text):
+            score += 0.65
+    return min(1.0, score / len(specific))
 
 
 @dataclass
@@ -106,51 +204,209 @@ def _corroboration_weight(independent_count: int) -> float:
     return math.log1p(max(independent_count, 0)) / math.log(10)
 
 
-def retrieve_stories(query_vector, limit: int = STORY_CONTEXT_LIMIT) -> list[RetrievedStory]:
+def _retrieve_meta_briefing(terms: list[str], limit: int) -> list[RetrievedStory]:
+    """
+    Ground broad meta-questions ("What happened today that several outlets
+    confirm?", "What is still unconfirmed?") in today's actual top wire stories
+    instead of letting low-similarity vector noise pick arbitrary articles.
+    """
+    from core.models import Article, Source, Story
+
+    cutoff = timezone.now() - timedelta(hours=36)
+    asks_unconfirmed = "unconfirmed" in terms or "single" in terms or "alone" in terms
+
+    qs = Story.objects.filter(first_seen_at__gte=cutoff)
+    if asks_unconfirmed:
+        # Pair the biggest corroborated story with the oldest unconfirmed ones
+        # so questions like "What is still unconfirmed about the biggest story?"
+        # have real context for both.
+        top = list(qs.order_by("-independent_count", "-first_seen_at")[:max(1, limit // 2)])
+        single = list(
+            qs.filter(independent_count=1).order_by("first_seen_at")[: max(1, limit - len(top))]
+        )
+        selected_stories = top + [s for s in single if s.id not in {t.id for t in top}]
+    else:
+        selected_stories = list(
+            qs.filter(independent_count__gte=2).order_by("-independent_count", "-first_seen_at")[:limit]
+        )
+        if len(selected_stories) < limit:
+            seen_ids = {s.id for s in selected_stories}
+            extras = list(
+                qs.exclude(id__in=seen_ids).order_by("-independent_count", "-first_seen_at")[: limit - len(selected_stories)]
+            )
+            selected_stories.extend(extras)
+
+    if not selected_stories:
+        selected_stories = list(Story.objects.order_by("-independent_count", "-first_seen_at")[:limit])
+
+    results: list[RetrievedStory] = []
+    for rank, story in enumerate(selected_stories[:limit]):
+        bucket = {'headlines': [], 'excerpts': [], 'image_url': None}
+        articles = (
+            Article.objects.filter(story=story, source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+            .select_related('source')
+            .order_by('published_date', 'id')[: HEADLINES_PER_STORY * 2]
+        )
+        for article in articles:
+            _collect(bucket, article, HEADLINES_PER_STORY)
+        results.append(RetrievedStory(
+            story_id=story.id,
+            slug=story.slug,
+            title=story.title,
+            summary=story.summary or "",
+            independent_count=story.independent_count,
+            first_seen_at=story.first_seen_at,
+            similarity=1.0,
+            score=float(limit - rank),
+            headlines=bucket['headlines'],
+            excerpts=bucket['excerpts'],
+            image_url=bucket['image_url'],
+        ))
+    return results
+
+
+def _fetch_lexical_candidates(terms: list[str], base_qs) -> tuple[list, bool]:
+    """
+    Pull articles matching specific query terms via Postgres GIN full-text
+    search plus exact title matching for version tokens (e.g. '5.6').
+    Returns (articles, is_strict) where is_strict is True when all specific
+    terms matched together (AND) rather than falling back to OR.
+    """
+    from django.contrib.postgres.search import SearchQuery, SearchRank
+    from django.db.models import F
+
+    specific = [t for t in terms if t not in _META_BRIEFING_WORDS]
+    if not specific:
+        return [], False
+
+    def _run(query_str: str, *, require_all: bool) -> list:
+        sq = SearchQuery(query_str, config="english", search_type="websearch")
+        title_q = Q()
+        for term in specific[:5]:
+            if require_all:
+                title_q &= Q(title__icontains=term)
+            else:
+                title_q |= Q(title__icontains=term)
+        try:
+            return list(
+                base_qs.filter(Q(search_vector=sq) | title_q)
+                .annotate(_lex_rank=SearchRank(F("search_vector"), sq))
+                .select_related("story", "source")
+                .order_by("-_lex_rank", "-published_date")[:LEXICAL_FANOUT]
+            )
+        except Exception as exc:
+            logger.debug("Lexical retrieval fallback to title icontains: %s", exc)
+            return list(
+                base_qs.filter(title_q)
+                .select_related("story", "source")
+                .order_by("-published_date")[:LEXICAL_FANOUT]
+            )
+
+    strict = _run(" ".join(specific[:6]), require_all=True)
+    if strict or len(specific) <= 1:
+        return strict, bool(strict)
+    return _run(" OR ".join(specific[:6]), require_all=False), False
+
+
+def retrieve_stories(
+    query_vector,
+    limit: int = STORY_CONTEXT_LIMIT,
+    *,
+    query: str = "",
+) -> list[RetrievedStory]:
     """
     Find the stories most worth grounding an answer in.
 
-    Over-fetches articles, groups them into their story clusters, then reranks on
-    similarity, corroboration and recency.
+    Runs hybrid retrieval when `query` is provided: combines dense vector search
+    (pgvector) with Postgres GIN full-text + title matching so exact proper
+    nouns and version identifiers ("Claude", "Opus 5.6", "Gemini") are never
+    buried by semantic neighbours, and drops unrelated low-similarity noise.
     """
     from pgvector.django import CosineDistance
 
     from core.models import Article, Source
 
-    candidates = list(
-        Article.objects.filter(
-            embedding__isnull=False,
-            story__isnull=False,
-            source__trust_tier=Source.TrustTier.AUTO_PUBLISH,
-        )
+    terms = extract_query_terms(query)
+    if _is_meta_briefing_query(terms):
+        return _retrieve_meta_briefing(terms, limit)
+
+    base_qs = Article.objects.filter(
+        story__isnull=False,
+        source__trust_tier=Source.TrustTier.AUTO_PUBLISH,
+    )
+
+    dense_candidates = list(
+        base_qs.filter(embedding__isnull=False)
         .annotate(_distance=CosineDistance('embedding', query_vector))
         .select_related('story', 'source')
         .order_by('_distance')[:ARTICLE_FANOUT]
     )
 
-    if not candidates:
+    lexical_candidates, lexical_strict = (
+        _fetch_lexical_candidates(terms, base_qs) if terms else ([], False)
+    )
+
+    if not dense_candidates and not lexical_candidates:
         return []
 
     grouped: dict[int, dict] = {}
-    for article in candidates:
-        story = article.story
-        similarity = 1.0 - float(article._distance)
 
+    def _add_candidate(
+        article,
+        similarity: float,
+        *,
+        fts_matched: bool = False,
+        fts_strict: bool = False,
+    ) -> None:
+        story = article.story
         bucket = grouped.setdefault(story.id, {
             'story': story,
             'similarity': similarity,   # best-matching article represents the story
             'headlines': [],
             'excerpts': [],
             'image_url': None,
+            'seen_article_ids': set(),
+            'fts_matched': False,
+            'fts_strict': False,
         })
         bucket['similarity'] = max(bucket['similarity'], similarity)
-        _collect(bucket, article, HEADLINES_PER_STORY)
+        if fts_matched:
+            bucket['fts_matched'] = True
+        if fts_strict:
+            bucket['fts_strict'] = True
+        if article.id not in bucket['seen_article_ids']:
+            bucket['seen_article_ids'].add(article.id)
+            _collect(bucket, article, HEADLINES_PER_STORY)
+
+    for article in dense_candidates:
+        _add_candidate(article, 1.0 - float(article._distance))
+
+    for article in lexical_candidates:
+        sim = _cosine(query_vector, getattr(article, 'embedding', None))
+        _add_candidate(article, sim, fts_matched=True, fts_strict=lexical_strict)
+
+    has_specific_terms = bool([t for t in terms if t not in _META_BRIEFING_WORDS])
 
     retrieved = []
     for bucket in grouped.values():
         story = bucket['story']
+        lex = (
+            _lexical_overlap(terms, story.title, bucket['headlines'], bucket['excerpts'])
+            if has_specific_terms else 0.0
+        )
+        if bucket['fts_matched']:
+            # Credit Postgres English-stemmed / body FTS hits even when the exact
+            # unstemmed token is outside the title/280-char excerpt window.
+            lex = max(lex, 0.55 if bucket['fts_strict'] else 0.25)
+
+        # Drop completely unrelated noise when the reader asked about a named
+        # entity/topic and neither lexical terms nor semantic similarity match.
+        if has_specific_terms and lex == 0.0 and bucket['similarity'] < MIN_DENSE_SIMILARITY:
+            continue
+
         score = (
             W_SIMILARITY * bucket['similarity']
+            + W_LEXICAL * lex
             + W_CORROBORATION * _corroboration_weight(story.independent_count)
             + W_RECENCY * _recency_weight(story.first_seen_at)
         )
@@ -196,7 +452,7 @@ def _trim(text: str, limit: int) -> str:
     return cut.rstrip(",;:—-") + "…"
 
 
-def retrieve_for_story(story_slug: str, query_vector) -> list[RetrievedStory]:
+def retrieve_for_story(story_slug: str, query_vector, *, query: str = "") -> list[RetrievedStory]:
     """
     Grounding for a question asked FROM a story page.
 
@@ -240,7 +496,7 @@ def retrieve_for_story(story_slug: str, query_vector) -> list[RetrievedStory]:
     )
 
     neighbours = [
-        s for s in retrieve_stories(query_vector, limit=SCOPED_RELATED + 1)
+        s for s in retrieve_stories(query_vector, limit=SCOPED_RELATED + 1, query=query)
         if s.story_id != story.id
     ][:SCOPED_RELATED]
     return [scoped, *neighbours]

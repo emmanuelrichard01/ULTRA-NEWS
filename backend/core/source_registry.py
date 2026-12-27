@@ -246,6 +246,15 @@ SOURCES = [
         "region": "americas",
     },
     {
+        "name": "TechCrunch AI",
+        "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+        "publisher_domain": "techcrunch.com",
+        "scraper_type": "rss",
+        "source_type": "news",
+        "tier": 3,
+        "region": "americas",
+    },
+    {
         "name": "Ars Technica",
         "url": "https://arstechnica.com/feed/",
         "scraper_type": "rss",
@@ -482,6 +491,30 @@ SOURCES = [
         "source_type": "primary",
         "tier": 0,
         "region": "global",
+    },
+    {
+        "name": "Google DeepMind",
+        "url": "https://deepmind.google/blog/rss.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "global",
+    },
+    {
+        "name": "Hugging Face Blog",
+        "url": "https://huggingface.co/blog/feed.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "global",
+    },
+    {
+        "name": "OpenAI News",
+        "url": "https://openai.com/news/rss.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "americas",
     },
 ]
 

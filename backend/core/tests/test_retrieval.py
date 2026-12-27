@@ -133,6 +133,143 @@ def test_context_states_corroboration_level(embed):
     assert "not independently confirmed" in context
 
 
+@pytest.mark.django_db
+def test_hybrid_retrieval_ranks_exact_entity_above_unrelated_high_corroboration(embed):
+    """
+    A single-outlet story naming "Claude" must outrank a heavily corroborated
+    unrelated story (regression for pure-dense retrieval returning de Gaulle
+    ahead of Anthropic/Claude reporting).
+    """
+    from core.services.retrieval import retrieve_stories
+
+    _story_with_articles(
+        embed,
+        "de-gaulle",
+        "France designates Charles de Gaulle home a historic monument",
+        [f"wire{i}" for i in range(9)],
+    )
+    _story_with_articles(
+        embed,
+        "claude-licence",
+        "No Claude licence: Anthropic tightens enterprise terms",
+        ["techcrunch"],
+    )
+
+    results = retrieve_stories(embed("Claude"), limit=3, query="Claude")
+    assert results, "expected Claude story to be retrieved"
+    assert results[0].slug == "claude-licence", (
+        f"unrelated corroborated story outranked exact entity match: "
+        f"{[(r.slug, round(r.score, 3)) for r in results]}"
+    )
+
+
+@pytest.mark.django_db
+def test_hybrid_retrieval_drops_unrelated_noise_below_relevance_floor(embed):
+    """An entity absent from the wire should return [] rather than low-similarity noise."""
+    from core.services.retrieval import retrieve_stories
+
+    _story_with_articles(
+        embed,
+        "gemini-crypto",
+        "Google says Gemini cryptography safeguards catch new bugs",
+        ["techcrunch", "verge"],
+    )
+    _story_with_articles(
+        embed,
+        "africa-infra",
+        "Africa digital infrastructure investment expands in Q4",
+        ["reuters"],
+    )
+
+    results = retrieve_stories(
+        embed("purple unicorn zx999"),
+        limit=4,
+        query="purple unicorn zx999",
+    )
+    assert results == [], f"unrelated noise leaked past relevance floor: {[r.slug for r in results]}"
+
+
+@pytest.mark.django_db
+def test_hybrid_retrieval_matches_version_string_via_lexical_retrieval(embed):
+    """Version tokens like '5.6' must survive tokenisation and surface exact matches."""
+    from core.services.retrieval import retrieve_stories
+
+    _story_with_articles(
+        embed,
+        "opus-56",
+        "Anthropic releases Claude Opus 5.6 with expanded coding benchmarks",
+        ["techcrunch"],
+    )
+    _story_with_articles(
+        embed,
+        "macro-rates",
+        "European central bank signals cautious rate path",
+        ["reuters", "bbc", "ft", "ap"],
+    )
+
+    results = retrieve_stories(embed("how about Opus 5.6"), limit=3, query="how about Opus 5.6")
+    assert results and results[0].slug == "opus-56"
+
+
+@pytest.mark.django_db
+def test_meta_briefing_query_grounds_in_top_corroborated_today_stories(embed):
+    """
+    Broad meta-questions like the default Ask suggestion chip have no topic
+    nouns; they must retrieve today's top corroborated stories directly.
+    """
+    from core.services.retrieval import retrieve_stories
+
+    _story_with_articles(embed, "single-story", "Local festival opens downtown", ["local"])
+    _story_with_articles(
+        embed,
+        "top-corroborated",
+        "G7 finance ministers agree on joint sanctions package",
+        ["reuters", "ap", "bbc", "ft", "nyt"],
+    )
+
+    q = "What happened today that several outlets confirm?"
+    results = retrieve_stories(embed(q), limit=2, query=q)
+    assert results and results[0].slug == "top-corroborated"
+
+
+@pytest.mark.django_db
+def test_list_stories_filters_by_q_parameter(embed):
+    """GET /api/v1/stories?q=... must filter by full-text and title rather than ignoring q."""
+    from ninja.testing import TestClient
+
+    from api.api import api
+
+    _story_with_articles(
+        embed,
+        "claude-api",
+        "Anthropic updates Claude developer pricing",
+        ["techcrunch"],
+    )
+    _story_with_articles(
+        embed,
+        "shipping-lanes",
+        "Red Sea shipping volumes recover slowly",
+        ["reuters"],
+    )
+
+    client = TestClient(api)
+    resp = client.get("/stories?q=Claude")
+    assert resp.status_code == 200
+    assert [s["slug"] for s in resp.json()["items"]] == ["claude-api"]
+    assert resp.json()["count"] == 1
+
+    # Cache keys must stay isolated across distinct ?q= values and unfiltered calls.
+    empty = client.get("/stories?q=nonexistent-token-xyz")
+    assert empty.status_code == 200
+    assert empty.json()["items"] == []
+    assert empty.json()["count"] == 0
+
+    all_stories = client.get("/stories")
+    assert all_stories.status_code == 200
+    assert {s["slug"] for s in all_stories.json()["items"]} == {"claude-api", "shipping-lanes"}
+
+
+
 # ==========================================================================
 # Semantic answer cache
 # ==========================================================================
