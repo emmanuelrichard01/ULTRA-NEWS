@@ -529,11 +529,12 @@ class MCPServer:
                 return self._error(req_id, -32602, f"Unknown tool: {name}")
             try:
                 payload = handler(arguments)
+                is_err = isinstance(payload, dict) and set(payload.keys()) == {"error"}
                 return self._ok(req_id, {
                     "content": [
                         {"type": "text", "text": json.dumps(payload, indent=2, default=str)}
                     ],
-                    "isError": False,
+                    "isError": is_err,
                 })
             except Exception as e:
                 logger.exception("MCP tool %s failed", name)

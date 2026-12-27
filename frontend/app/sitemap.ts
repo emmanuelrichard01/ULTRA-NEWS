@@ -21,6 +21,15 @@ import { CATEGORY_MAP } from '@/lib/types';
 // Regenerated on the same interval as the feed it describes.
 export const revalidate = 3600;
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
 
@@ -85,8 +94,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         changeFrequency: 'daily' as const,
         // Weighted by evidence: corroborated first, lone reports last.
         priority: story.independent_count >= 3 ? 0.8 : story.independent_count === 2 ? 0.6 : 0.4,
-        // Image sitemap entries: the lead photograph, as publishers expose it.
-        ...(story.image_url ? { images: [story.image_url] } : {}),
+        // Image sitemap entries: XML-escape `&` etc. because Next.js emits
+        // `images` entries verbatim inside <image:loc>...</image:loc>.
+        ...(story.image_url ? { images: [escapeXml(story.image_url)] } : {}),
       }));
   } catch {
     // A sitemap missing its stories is worth serving; a 500 is not. fetchStories

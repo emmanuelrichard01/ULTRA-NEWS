@@ -86,8 +86,10 @@ class BaseStoryFeed(Feed):
     def item_description(self, item: Story) -> str:
         # Corroboration leads. A subscriber scanning titles in a reader should
         # not have to open the item to learn how well-supported it is.
+        from core.services.scraper import is_interstitial_text
+
         parts = [_corroboration_sentence(item)]
-        if item.summary:
+        if item.summary and not is_interstitial_text(item.summary):
             parts.append(item.summary)
         return " ".join(parts)
 

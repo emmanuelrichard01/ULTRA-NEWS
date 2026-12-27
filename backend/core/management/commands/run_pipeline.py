@@ -115,11 +115,20 @@ class Command(BaseCommand):
                 self._recover_capacity()
 
         self.stdout.write("Clustering…")
+        from core.models import Article
         from core.tasks import cluster_pending_articles
-        # Returns a human-readable summary string, not a count.
-        clustered = cluster_pending_articles(
-            deadline_seconds=options['cluster_seconds']
-        )
+
+        # Drain across multiple 500-article batches while time budget remains so
+        # a post-outage backlog reaches today's newest articles in a single run.
+        cluster_deadline = time.monotonic() + options['cluster_seconds']
+        clustered = "Clustered 0 articles"
+        for _ in range(20):
+            remaining = int(cluster_deadline - time.monotonic())
+            if remaining <= 10:
+                break
+            clustered = cluster_pending_articles(deadline_seconds=remaining)
+            if not Article.objects.filter(story__isnull=True).exists():
+                break
 
         self.stdout.write("Refreshing momentum…")
         from core.momentum import refresh_momentum

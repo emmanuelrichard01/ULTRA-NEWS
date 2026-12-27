@@ -187,6 +187,9 @@ FRONTEND_URLS = os.environ.get('FRONTEND_URL', 'http://localhost:3000').split(',
 CORS_ALLOWED_ORIGINS = FRONTEND_URLS
 CSRF_TRUSTED_ORIGINS = FRONTEND_URLS
 CORS_ALLOW_CREDENTIALS = True
+# Let the public read-only Streamable HTTP MCP endpoint (/api/v1/mcp) handle
+# its own wildcard CORS preflights for browser-based MCP inspectors/clients.
+CORS_URLS_REGEX = r"^/(?!api/v1/mcp$).*$"
 
 # Security & Proxy Settings
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
