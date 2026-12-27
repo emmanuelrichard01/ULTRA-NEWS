@@ -120,11 +120,44 @@ _BOILERPLATE_PATTERNS = [
     re.compile(r"\b(published|last updated|updated|first published)\b[:\s]*"
                r"[A-Z][a-z]+ \d{1,2},? \d{4}[^.]*", re.I),
     re.compile(r"\bwhat you need to know\b[:\s]*", re.I),
-    # Consent/embed interstitials that trafilatura pulls in with the body.
+    # Consent/embed/video-blocker interstitials that trafilatura pulls in with the body.
     re.compile(r"\bto display this content[^.]*", re.I),
+    re.compile(
+        r"\bone of your browser extensions seems to be blocking[^.]*\.?"
+        r"(?:\s*to watch this content[^.]*\.?)?",
+        re.I,
+    ),
     re.compile(r"\b(share this article|sign up|subscribe to|read more|advertisement)\b[^.]*", re.I),
     re.compile(r"\bby\s+[A-Z][a-z]+ [A-Z][a-z]+,?\s+(BBC|CNN|Reuters|AP)\b[^.]*", re.I),
 ]
+
+# Full-page bot challenges, JS-disabled walls, and WAF error pages returned with
+# HTTP 200 OK (observed in production on DataDome/Cloudflare-gated publishers
+# such as Le Monde). Deep-fetched text matching these is rejected so the clean
+# RSS summary is preserved instead of poisoning the story's excerpt and summary.
+_INTERSTITIAL_PATTERNS = [
+    re.compile(r"\bjavascript is disabled in your browser\b", re.I),
+    re.compile(r"\bplease enable javascript\b", re.I),
+    re.compile(r"\benable javascript and cookies\b", re.I),
+    re.compile(r"\ba required part of this site couldn['’]?t load\b", re.I),
+    re.compile(r"\bchecking your browser before accessing\b", re.I),
+    re.compile(r"\battention required!?\s*\|\s*cloudflare\b", re.I),
+    re.compile(r"\bpardon our interruption\b", re.I),
+    re.compile(r"\bverify you are human\b", re.I),
+    re.compile(r"\bplease verify (?:that )?you are not a robot\b", re.I),
+    re.compile(r"\baccess to this page has been denied\b", re.I),
+    re.compile(r"\bunusual traffic from your computer network\b", re.I),
+    re.compile(r"\bone of your browser extensions seems to be blocking the video player\b", re.I),
+]
+
+
+def is_interstitial_text(text: str) -> bool:
+    """True when extracted text looks like a JS/bot challenge rather than reporting."""
+    if not text:
+        return False
+    # Check the opening window where bot/WAF interstitials always appear.
+    lead = text[:600]
+    return any(p.search(lead) for p in _INTERSTITIAL_PATTERNS)
 
 
 # Furniture phrases that show up welded to the preceding word in text stored
@@ -531,7 +564,9 @@ class RSSScraper(BaseScraper):
             full_text = trafilatura.extract(
                 downloaded, include_comments=False, include_tables=False
             )
-            if full_text and len(full_text) > len(entry['summary']):
+            if full_text and is_interstitial_text(full_text):
+                logger.debug("Rejected bot/JS interstitial page for %s", entry['url'][:80])
+            elif full_text and len(full_text) > len(entry['summary']):
                 entry['content'] = "".join(
                     f"<p>{nh3.clean(line, tags=set())}</p>"
                     for line in full_text.split('\n')

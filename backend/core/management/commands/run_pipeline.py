@@ -71,16 +71,17 @@ class Command(BaseCommand):
         source_ids = []
 
         if not options['skip_ingest']:
-            # Self-seed an empty database. Without this a fresh deployment runs
-            # green while doing nothing: ingestion iterates active sources, and
-            # with none registered it succeeds having fetched zero feeds, which
-            # is indistinguishable from working. Seeding is idempotent, so the
-            # check costs one COUNT on every subsequent run.
-            if not Source.objects.exists():
-                from core.seeding import seed_database
-                self.stdout.write("No sources registered — seeding the registry…")
-                summary = seed_database()
-                self.stdout.write(f"  seeded {len(summary['sources'])} sources")
+            # Self-seed an empty database OR apply source_registry.py updates
+            # once after a deploy (tracked by a hash in CorpusState so ordinary
+            # runs never reset circuit-broken feeds or OPML imports).
+            from core.seeding import sync_registry_if_changed
+
+            summary = sync_registry_if_changed()
+            if summary is not None:
+                self.stdout.write(
+                    f"Synced source registry ({len(summary['sources'])} sources, "
+                    f"{summary['deactivated_count']} deactivated)"
+                )
 
             # Feeds the circuit breaker switched off because OUR database was
             # failing are restored before anything else. Cheap: one query

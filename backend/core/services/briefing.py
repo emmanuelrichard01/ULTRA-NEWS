@@ -92,28 +92,49 @@ def _story_payload(stories) -> list[dict]:
         .order_by('story_id', 'published_date', 'id')
         .values('story_id', 'title', 'excerpt', 'image_url', 'source__name')
     )
+    from core.services.scraper import is_interstitial_text
+
     extra: dict[int, dict] = {}
     for row in rows:
-        card = extra.setdefault(row['story_id'], {'outlets': [], 'image_url': None, 'headlines': []})
+        card = extra.setdefault(
+            row['story_id'],
+            {'outlets': [], 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+        )
         if card['image_url'] is None and row['image_url']:
             card['image_url'] = row['image_url']
+        excerpt = " ".join((row['excerpt'] or "").split())[:240]
+        if not card['clean_excerpt'] and excerpt and not is_interstitial_text(excerpt):
+            card['clean_excerpt'] = excerpt
         name = row['source__name']
         if name not in card['outlets']:
             card['outlets'].append(name)
             if len(card['headlines']) < 3:
-                excerpt = " ".join((row['excerpt'] or "").split())[:240]
-                card['headlines'].append((name, row['title'], excerpt))
+                safe_excerpt = "" if is_interstitial_text(excerpt) else excerpt
+                card['headlines'].append((name, row['title'], safe_excerpt))
 
     payload = []
     for n, story in enumerate(stories, start=1):
-        card = extra.get(story.id, {'outlets': [], 'image_url': None, 'headlines': []})
+        card = extra.get(
+            story.id,
+            {'outlets': [], 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+        )
+        raw_summary = story.summary or ""
+        safe_summary = (
+            card['clean_excerpt']
+            if (not raw_summary or is_interstitial_text(raw_summary))
+            else raw_summary
+        )
         payload.append({
             "n": n,
             "id": story.id,
             "slug": story.slug,
             "title": story.title,
-            "summary": story.summary or "",
+            "summary": safe_summary,
             "independent_count": story.independent_count,
+            "original_reporting_count": min(
+                getattr(story, "original_reporting_count", story.independent_count),
+                story.independent_count,
+            ),
             "recent_outlets": story.momentum_outlets,
             "first_seen_at": story.first_seen_at.isoformat(),
             "last_updated_at": story.last_updated_at.isoformat(),

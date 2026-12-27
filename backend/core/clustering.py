@@ -524,12 +524,23 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 )
                 _update_centroid(best_match, article)
 
-                # Narrow write: a bare save() clobbered every column, racing with
-                # the synthesis task's concurrent update of ai_summary/status.
-                best_match.save(update_fields=[
+                from core.services.scraper import is_interstitial_text
+
+                update_fields = [
                     'source_count', 'independent_count', 'original_reporting_count',
                     'velocity_score', 'status', 'embedding', 'last_updated_at',
-                ])
+                ]
+                if (
+                    (not best_match.summary or is_interstitial_text(best_match.summary))
+                    and article.excerpt
+                    and not is_interstitial_text(article.excerpt)
+                ):
+                    best_match.summary = article.excerpt
+                    update_fields.append('summary')
+
+                # Narrow write: a bare save() clobbered every column, racing with
+                # the synthesis task's concurrent update of ai_summary/status.
+                best_match.save(update_fields=update_fields)
                 best_match.update_primary_source()
                 refresh_story_topics(best_match)
 

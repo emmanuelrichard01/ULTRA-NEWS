@@ -208,3 +208,53 @@ def test_source_registry_integrity_and_primary_sources():
 
     for s in SOURCES:
         assert s["region"] in REGION_LABELS, f"Unmapped region {s['region']} for {s['name']}"
+
+
+def test_interstitial_detection_and_video_blocker_stripping():
+    from core.services.scraper import generate_excerpt, is_interstitial_text
+
+    # Exact Le Monde DataDome interstitial observed in production.
+    lemonde_wall = (
+        "JavaScript is disabled in your browser. Please enable JavaScript to proceed. "
+        "A required part of this site couldn't load."
+    )
+    assert is_interstitial_text(lemonde_wall) is True
+    assert is_interstitial_text("Thousands of protesters gathered in Tel Aviv on Saturday.") is False
+
+    # France 24 video-player blocker stripped while retaining actual reporting.
+    france24_text = (
+        "One of your browser extensions seems to be blocking the video player from loading. "
+        "To watch this content, you may need to disable it on this site. "
+        "Israelis rallied in Tel Aviv on Saturday over the new coalition."
+    )
+    excerpt = generate_excerpt(france24_text)
+    assert "browser extensions" not in excerpt.lower()
+    assert "Israelis rallied in Tel Aviv" in excerpt
+
+
+@pytest.mark.django_db
+def test_sync_registry_if_changed_runs_once_and_preserves_circuit_breaker():
+    from core.seeding import sync_registry_if_changed
+
+    # First sync seeds the full registry.
+    first = sync_registry_if_changed()
+    assert first is not None
+    assert first["status"] == "completed"
+
+    # Simulate a circuit-broken source and a user-imported OPML feed.
+    first_source = Source.objects.filter(is_active=True).first()
+    first_source.is_active = False
+    first_source.save(update_fields=["is_active"])
+    custom = Source.objects.create(
+        name="My Custom OPML Feed",
+        url="https://custom.example.org/rss.xml",
+        is_active=True,
+    )
+
+    # Subsequent call sees the same registry fingerprint and is a no-op.
+    assert sync_registry_if_changed() is None
+    first_source.refresh_from_db()
+    custom.refresh_from_db()
+    assert first_source.is_active is False
+    assert custom.is_active is True
+

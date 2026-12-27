@@ -396,6 +396,7 @@ SOURCES = [
         "source_type": "news",
         "tier": 3,
         "region": "europe",
+        "skip_deep_fetch": True,
     },
     {
         "name": "Politico",
