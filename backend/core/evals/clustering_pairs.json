@@ -1,0 +1,436 @@
+[
+  {
+    "id": "wire_brazil_visa",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "US revokes visa of Brazilian ambassador amid deepening diplomatic spat",
+    "b": "White House revokes visa of Brazil's ambassador to US"
+  },
+  {
+    "id": "wire_channel_migrants",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "More Than 170 Migrants Rescued From Burning Boat in English Channel",
+    "b": "More than 170 migrants rescued after boat catches fire in Channel"
+  },
+  {
+    "id": "wire_moscow_drone",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "Ukraine drone strikes kill five near Moscow, Russia says",
+    "b": "Ukraine hits more Wildberries sites as strike kills five in Moscow region"
+  },
+  {
+    "id": "wire_serbia_factory_blast",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "Powerful explosion rips through explosives factory in Serbia, injuring dozens",
+    "b": "Serbia seeks cause of blasts at explosives plant as residents sift rubble"
+  },
+  {
+    "id": "wire_fed_cut_25bps",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "Federal Reserve cuts interest rates by 25 basis points amid cooling inflation",
+    "b": "US Fed lowers benchmark interest rate by 25 bps as inflation eases"
+  },
+  {
+    "id": "wire_who_mpox_emergency",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "WHO declares global health emergency over mpox outbreak in central Africa",
+    "b": "World Health Organization declares mpox outbreak a global public health emergency"
+  },
+  {
+    "id": "wire_uk_steel_rescue",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "UK government announces 500 million pound rescue package for British steelworks",
+    "b": "Britain unveils £500m support package to save domestic steel plant"
+  },
+  {
+    "id": "wire_sudan_displacement",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "UN warns escalating fighting in Sudan forces 40,000 civilians to flee Darfur",
+    "b": "Escalating violence in Darfur displaces 40,000 people, United Nations says"
+  },
+  {
+    "id": "wire_japan_quake_tsunami",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "Magnitude 6.8 earthquake strikes off northern Japan, triggering tsunami advisory",
+    "b": "6.8-magnitude quake hits northern Japan coast as officials issue tsunami alert"
+  },
+  {
+    "id": "wire_nvidia_earnings_beat",
+    "category": "wire_syndication",
+    "same_event": true,
+    "a": "Nvidia reports $35 billion quarterly revenue as AI chip demand surges",
+    "b": "Nvidia beats forecasts with $35bn quarterly sales driven by AI chips"
+  },
+  {
+    "id": "para_cbn_apex_bank",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "CBN Retains Benchmark Interest Rate at 27.25% Amid Inflation Concerns",
+    "b": "Apex Bank Keeps Monetary Policy Rate Unchanged at 27.25 Percent"
+  },
+  {
+    "id": "para_openai_altman",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "OpenAI Unveils New Flagship AI System Globally",
+    "b": "Sam Altman Announces Next-Generation AI Model Release"
+  },
+  {
+    "id": "para_fed_powell_hold",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Federal Reserve holds benchmark rate steady at 4.25% for third meeting",
+    "b": "Jerome Powell keeps borrowing costs unchanged at 4.25 percent"
+  },
+  {
+    "id": "para_ecb_lagarde_cut",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "European Central Bank slashes deposit rate by 25 bps to support eurozone growth",
+    "b": "Christine Lagarde leads ECB in 25 basis points rate cut across euro area"
+  },
+  {
+    "id": "para_boe_bailey_hold",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Bank of England leaves interest rates unchanged at 4.5% in split vote",
+    "b": "Andrew Bailey keeps UK borrowing rate on hold at 4.5 percent"
+  },
+  {
+    "id": "para_eu_google_antitrust",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "European Union fines Alphabet $2.4 billion in landmark antitrust ruling",
+    "b": "Brussels hits Google with $2.4bn competition penalty over search dominance"
+  },
+  {
+    "id": "para_meta_newscorp_deal",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Meta signs $50 million annual AI content licensing agreement with News Corp",
+    "b": "Mark Zuckerberg's company inks $50m a year journalism deal with News Corp"
+  },
+  {
+    "id": "para_uk_downing_tariffs",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "United Kingdom imposes retaliatory 15% tariffs on US aluminum imports",
+    "b": "Downing Street announces 15 percent levy on American aluminum shipments"
+  },
+  {
+    "id": "para_anthropic_amodei_launch",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Anthropic launches next-generation Claude reasoning model for enterprise developers",
+    "b": "Dario Amodei unveils new flagship AI model aimed at software engineering teams"
+  },
+  {
+    "id": "para_nnpc_refinery_restart",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "NNPCL restarts Port Harcourt refinery with 60,000 barrels daily crude processing",
+    "b": "Nigerian National Petroleum resumes 60,000 bpd operations at Port Harcourt plant"
+  },
+  {
+    "id": "para_sec_crypto_charges",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "US SEC charges crypto broker executives over $120 million investor fraud",
+    "b": "Securities and Exchange Commission sues digital asset firm leaders in $120m fraud case"
+  },
+  {
+    "id": "para_us_china_chips",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "United States tightens export restrictions on advanced AI chips to China",
+    "b": "Washington expands curbs blocking high-end AI semiconductors to Beijing"
+  },
+  {
+    "id": "para_imf_nigeria_growth",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "IMF revises Nigeria 2026 economic growth forecast upward to 3.4%",
+    "b": "International Monetary Fund lifts Abuja GDP projection to 3.4 percent"
+  },
+  {
+    "id": "para_opec_supply_hold",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "OPEC+ agrees to keep oil output curbs unchanged through June",
+    "b": "Oil cartel holds crude production cuts steady until mid-year"
+  },
+  {
+    "id": "para_apple_cook_device",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Apple unveils thinner iPhone lineup with custom modem chip",
+    "b": "Tim Cook debuts redesigned flagship smartphone powered by in-house modem"
+  },
+  {
+    "id": "para_israel_gaza_ceasefire",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Israel and Hamas agree to 42-day ceasefire and hostage release deal in Gaza",
+    "b": "Tel Aviv approves six-week Gaza truce after mediators broker 42-day halt"
+  },
+  {
+    "id": "para_tesla_musk_robotaxi",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Tesla launches paid autonomous robotaxi rides in Austin",
+    "b": "Elon Musk rolls out commercial driverless taxi service in Texas capital"
+  },
+  {
+    "id": "para_ukraine_kyiv_ceasefire",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Ukraine and Russia begin direct ceasefire talks in Istanbul",
+    "b": "Kyiv and Moscow envoys open face-to-face truce negotiations in Turkey"
+  },
+  {
+    "id": "para_microsoft_nadella_cloud",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Microsoft commits $10 billion to build European sovereign AI data centers",
+    "b": "Satya Nadella announces $10bn cloud infrastructure expansion across Europe"
+  },
+  {
+    "id": "para_google_deepmind_protein",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Google DeepMind releases open-weights AlphaFold upgrade for drug discovery",
+    "b": "Alphabet AI lab unveils next-generation protein modeling system for researchers"
+  },
+  {
+    "id": "neg_nigeria_navy_prod_regression",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Naval operations can help Nigeria achieve 2mn barrels daily crude oil output",
+    "b": "Why US warships operate in Nigerian waters – Navy"
+  },
+  {
+    "id": "neg_separate_drone_incidents",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Ukraine drone strikes kill five near Moscow, Russia says",
+    "b": "Drone Explodes on Russian Beach, Killing 7, Officials Say"
+  },
+  {
+    "id": "neg_canada_us_diplomacy",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "U.S. State Department to close consulate in Winnipeg, sources say",
+    "b": "Canada cuts its UN peacekeeping forces as it tilts to Europe and Indo-Pacific"
+  },
+  {
+    "id": "neg_ai_opinion_pieces",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "When China's open-source AI is a trap",
+    "b": "Sovereign AI, independent of America and China, is a pipe dream"
+  },
+  {
+    "id": "neg_unrelated_commentary",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "Donald Trump could be the man to save Cuba",
+    "b": "Why strongmen are wrong to loathe Europe"
+  },
+  {
+    "id": "neg_cbn_rate_vs_appointment",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "CBN Retains Benchmark Interest Rate at 27.25% Amid Inflation Concerns",
+    "b": "Central Bank Appoints New Deputy Governor for Financial Stability"
+  },
+  {
+    "id": "neg_openai_launch_vs_lawsuit",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "OpenAI Unveils New Flagship AI System Globally",
+    "b": "OpenAI Faces Copyright Lawsuit from Publishing Consortium"
+  },
+  {
+    "id": "neg_fed_hold_vs_hike",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Federal Reserve holds benchmark rate steady at 4.25% amid tariff uncertainty",
+    "b": "Federal Reserve raises interest rates by 25 bps to curb resurgent inflation"
+  },
+  {
+    "id": "neg_fed_rate_vs_resignation",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Federal Reserve cuts interest rates by 25 basis points as hiring slows",
+    "b": "Federal Reserve vice chair announces resignation from central bank board"
+  },
+  {
+    "id": "neg_apple_launch_vs_antitrust",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Apple unveils new MacBook Pro lineup with M5 silicon chips",
+    "b": "Apple sued by US Justice Department over App Store monopoly practices"
+  },
+  {
+    "id": "neg_meta_deal_vs_fine",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Meta acquires wearable AI hardware startup for $1.2 billion",
+    "b": "Meta fined €800 million by EU regulators over targeted advertising rules"
+  },
+  {
+    "id": "neg_nvidia_earnings_vs_probe",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Nvidia launches Blackwell Ultra server rack for hyperscale AI clouds",
+    "b": "Nvidia faces French antitrust investigation over GPU software lock-in"
+  },
+  {
+    "id": "neg_ecb_cut_vs_digital_euro",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "European Central Bank cuts deposit rate by 25 bps as inflation cools",
+    "b": "European Central Bank outlines offline privacy design for digital euro pilot"
+  },
+  {
+    "id": "neg_google_launch_vs_layoffs",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Google launches Gemini workspace assistant across enterprise email suite",
+    "b": "Google cuts 1,200 jobs in cloud sales reorganization, memo shows"
+  },
+  {
+    "id": "neg_tesla_delivery_vs_recall",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Tesla delivers 480,000 vehicles in fourth quarter, beating estimates",
+    "b": "Tesla recalls 200,000 Model Y vehicles over rearview camera software bug"
+  },
+  {
+    "id": "neg_ukraine_talks_vs_power_strike",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Ukraine and Russia hold prisoner swap talks in Abu Dhabi",
+    "b": "Russian missile strikes knock out power grid across western Ukraine"
+  },
+  {
+    "id": "neg_gaza_aid_vs_lebanon_strike",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "UN delivers 120 food aid trucks to northern Gaza crossing",
+    "b": "Israeli airstrikes target Hezbollah rocket depots in southern Lebanon"
+  },
+  {
+    "id": "neg_china_ev_tariff_vs_taiwan_drill",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "EU finalizes 35% tariffs on Chinese electric vehicle imports",
+    "b": "China stages naval and air encirclement drills around Taiwan strait"
+  },
+  {
+    "id": "neg_nigeria_inflation_vs_grid",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Nigeria annual inflation eases to 24.5% in November, statistics bureau says",
+    "b": "Nigeria national power grid collapses for fourth time this year"
+  },
+  {
+    "id": "neg_nigeria_tax_vs_fintech",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Nigerian senate passes sweeping VAT and corporate tax reform bill",
+    "b": "Lagos fintech startup raises $30 million Series B for cross-border payments"
+  },
+  {
+    "id": "neg_uk_nhs_vs_migration",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "UK government pledges £3 billion to cut hospital waiting lists across NHS",
+    "b": "Britain signs border security pact with Germany to curb channel crossings"
+  },
+  {
+    "id": "neg_climate_cop_vs_wildfire",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "UN climate summit deadlocked over $300 billion developing-nation finance pact",
+    "b": "Fast-moving wildfire forces 15,000 residents to evacuate southern California"
+  },
+  {
+    "id": "neg_explainer_vs_breaking_rates",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "Why central banks struggle to tame services inflation in emerging markets",
+    "b": "CBN Retains Benchmark Interest Rate at 27.25% Amid Inflation Concerns"
+  },
+  {
+    "id": "neg_explainer_vs_breaking_ai",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "How AI coding agents are reshaping junior software engineering interviews",
+    "b": "Anthropic launches next-generation Claude reasoning model for enterprise developers"
+  },
+  {
+    "id": "neg_explainer_vs_breaking_oil",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "Analysis: Why OPEC cohesion is fracturing heading into 2027",
+    "b": "OPEC+ agrees to keep oil output curbs unchanged through June"
+  },
+  {
+    "id": "neg_numeric_two_earthquakes",
+    "category": "numeric_contradiction",
+    "same_event": false,
+    "a": "Magnitude 6.8 earthquake shakes northern Japan coast, tsunami alert lifted",
+    "b": "Magnitude 5.4 earthquake rattles central Chile near Santiago, no injuries"
+  },
+  {
+    "id": "neg_numeric_two_fines",
+    "category": "numeric_contradiction",
+    "same_event": false,
+    "a": "US SEC fines regional investment bank $18 million over recordkeeping failures",
+    "b": "US SEC charges crypto broker executives over $120 million investor fraud"
+  },
+  {
+    "id": "neg_numeric_two_layoffs",
+    "category": "numeric_contradiction",
+    "same_event": false,
+    "a": "Amazon cuts 900 jobs in robotics hardware division",
+    "b": "Microsoft trims 2,500 roles across gaming and Xbox studios"
+  },
+  {
+    "id": "neg_numeric_two_crashes",
+    "category": "numeric_contradiction",
+    "same_event": false,
+    "a": "Passenger train derailment in northern Spain injures 24 commuters",
+    "b": "Cargo plane skids off runway in Nairobi airport, halting flights"
+  },
+  {
+    "id": "neg_who_malaria_vs_mpox",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "WHO approves second-generation malaria vaccine for wider African rollout",
+    "b": "WHO declares global health emergency over mpox outbreak in central Africa"
+  },
+  {
+    "id": "neg_fed_hold_vs_hike_high_cos",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "Federal Reserve holds interest rate steady at 4.25 percent",
+    "b": "Federal Reserve raises interest rate to 4.50 percent"
+  },
+  {
+    "id": "neg_cbn_hold_vs_cut_high_cos",
+    "category": "actor_collision",
+    "same_event": false,
+    "a": "CBN holds benchmark interest rate steady at 27.25%",
+    "b": "CBN cuts benchmark interest rate to 26.25%"
+  }
+]

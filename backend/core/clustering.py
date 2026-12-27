@@ -238,8 +238,9 @@ def _candidate_stories(article: Article, use_ann: bool):
         return (
             qs.filter(embedding__isnull=False)
             .annotate(_distance=CosineDistance('embedding', article.embedding))
-            .only('id', 'title', 'slug', 'first_seen_at', 'source_count',
-                  'independent_count', 'synthesis_status', 'synthesis_source_count',
+            .only('id', 'title', 'slug', 'summary', 'first_seen_at', 'source_count',
+                  'independent_count', 'original_reporting_count', 'synthesis_status',
+                  'synthesis_source_count', 'synthesis_independent_count', 'synthesized_at',
                   'status', 'embedding')
             .order_by('_distance')[:ANN_CANDIDATE_LIMIT]
         )
@@ -451,8 +452,14 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
 
         best_match = None
         best_score = 0.0
-        threshold = EMBEDDING_MATCH_THRESHOLD if use_ann else TOKEN_MATCH_THRESHOLD
         window = timedelta(hours=72)
+
+        if use_ann:
+            from core.event_verifier import (
+                GRAY_ZONE_FLOOR,
+                VERIFIED_SCORE_THRESHOLD,
+                verify_event_match,
+            )
 
         for story in candidate_stories:
             if use_ann:
@@ -460,14 +467,25 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 # recomputing the same number in Python.
                 if abs(article.published_date - story.first_seen_at) > window:
                     continue
-                score = 1.0 - float(story._distance)
+                raw_cosine = 1.0 - float(story._distance)
+                if raw_cosine < GRAY_ZONE_FLOOR:
+                    # Candidates arrive nearest-first, so cosine decreases
+                    # monotonically — nothing after this can enter the gray zone.
+                    break
+                verdict = verify_event_match(
+                    article.title,
+                    story.title,
+                    raw_cosine,
+                    excerpt_a=article.excerpt or "",
+                    excerpt_b=getattr(story, "summary", "") or "",
+                )
+                if not verdict.matched:
+                    continue
+                score = verdict.adjusted_score
+                threshold = VERIFIED_SCORE_THRESHOLD
             else:
                 score = scorer.similarity(article, story)
-
-            if use_ann and score < threshold:
-                # Candidates arrive nearest-first, so similarity decreases
-                # monotonically — nothing after this can clear the threshold.
-                break
+                threshold = TOKEN_MATCH_THRESHOLD
 
             if score > best_score and score >= threshold:
                 best_score = score
@@ -491,8 +509,12 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 previous_status = best_match.status
 
                 source_count, independent_count, primary_found = _recount_cluster(best_match)
+                from core.syndication import refresh_cluster_syndication
+
+                original_reporting_count = refresh_cluster_syndication(best_match)
                 best_match.source_count = source_count
                 best_match.independent_count = independent_count
+                best_match.original_reporting_count = original_reporting_count
                 best_match.velocity_score = compute_velocity(
                     independent_count, best_match.first_seen_at
                 )
@@ -505,8 +527,8 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 # Narrow write: a bare save() clobbered every column, racing with
                 # the synthesis task's concurrent update of ai_summary/status.
                 best_match.save(update_fields=[
-                    'source_count', 'independent_count', 'velocity_score',
-                    'status', 'embedding', 'last_updated_at',
+                    'source_count', 'independent_count', 'original_reporting_count',
+                    'velocity_score', 'status', 'embedding', 'last_updated_at',
                 ])
                 best_match.update_primary_source()
                 refresh_story_topics(best_match)
@@ -559,13 +581,22 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 first_seen_at=article.published_date,
                 source_count=1,
                 independent_count=1,
+                original_reporting_count=1,
                 status=status,
                 velocity_score=0.0,
                 embedding=article.embedding,
             )
+            from core.syndication import detect_wire_credit
+
             article.story = story
             article.is_primary_source = True  # Sole article in a new cluster.
-            article.save(update_fields=['story', 'embedding', 'is_primary_source'])
+            article.wire_credit = detect_wire_credit(
+                article.title, article.excerpt, article.content,
+            )
+            article.is_syndicated = False
+            article.save(update_fields=[
+                'story', 'embedding', 'is_primary_source', 'wire_credit', 'is_syndicated',
+            ])
             refresh_story_topics(story)
 
             return story
