@@ -105,3 +105,30 @@ def test_62_pair_clustering_benchmark_guards():
     assert s2["f1"] >= 0.85, f"F1 dropped to {s2['f1']}"
     assert s2["f1"] > s1["f1"], "Two-stage verifier must strictly beat Stage-1 baseline F1"
     assert len(report["regressed_by_stage2"]) == 0
+
+
+def test_dec_28_production_non_latin_unk_collapse_false_merge_is_blocked():
+    """
+    Observed live in Dec 28, 2026 pipeline run: English-only bge-small-en-v1.5
+    mapped Devanagari headlines to [UNK], producing 0.967 cosine between a
+    cricket chant in Pune and Jammu & Kashmir snowfall. Must NEVER auto-merge.
+    """
+    from core.services.scraper import is_non_latin_script
+
+    cricket = "पुणे में आमने-सामने आए गौतम गंभीर और फैन्स, 'कोहली-कोहली' की गूंज"
+    snowfall = "जम्मू-कश्मीर में 35 साल की सबसे भारी बर्फबारी, अब तक 11 की मौत"
+    mixed_hindi = "Vande Bharat Become Devdoot: बर्फबारी में फंसे थे 11000 यात्री, फिर 'देवदूत' बनी वंदे"
+
+    assert is_non_latin_script(cricket) is True
+    assert is_non_latin_script(snowfall) is True
+    assert is_non_latin_script(mixed_hindi) is True
+
+    # European accented Latin names and English headlines quoting one foreign word must pass.
+    assert is_non_latin_script("Macron meets Erdoğan in Zürich over €100m café deal") is False
+    assert is_non_latin_script("Some Chinese developers adopt ‘No Claude’ licence (無Claude)") is False
+
+    verdict = verify_event_match(cricket, snowfall, cosine_sim=0.967)
+    assert verdict.matched is False
+    assert verdict.stage == "non_latin_guard"
+    assert "non_latin_unk_collapse_guard" in verdict.reasons
+
