@@ -154,6 +154,7 @@ class GeminiTTSProvider:
         )
         self.default_voice = voice or GEMINI_TTS_DEFAULT_VOICE
         self._client = None
+        self._exhausted_models: set[str] = set()
 
     def _get_client(self):
         if self._client is None:
@@ -193,6 +194,8 @@ class GeminiTTSProvider:
         client = self._get_client()
         last_err: Optional[Exception] = None
         for model_id in self._models:
+            if model_id in self._exhausted_models:
+                continue
             try:
                 resp = client.models.generate_content(
                     model=model_id,
@@ -233,7 +236,10 @@ class GeminiTTSProvider:
                 )
             except Exception as exc:  # noqa: BLE001 - walk fallback chain cleanly
                 last_err = exc
-                logger.warning("Gemini TTS model %s failed: %s", model_id, str(exc)[:180])
+                err_text = str(exc)
+                if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
+                    self._exhausted_models.add(model_id)
+                logger.warning("Gemini TTS model %s failed: %s", model_id, err_text[:180])
                 continue
 
         raise TTSUnavailable(f"All Gemini TTS models failed: {last_err}")
@@ -342,18 +348,20 @@ def _kokoro_available() -> bool:
         return False
 
 
-def get_tts_provider() -> Optional[TTSProvider]:
+def get_tts_providers() -> list[TTSProvider]:
     """
-    Resolve the configured TTS provider from Django settings.
+    Resolve the ordered TTS fallback chain from Django settings.
 
-    - `TTS_PROVIDER=none`   → disabled (returns None)
-    - `TTS_PROVIDER=gemini` → Gemini Flash TTS (requires GEMINI_API_KEY or TTS_API_KEY)
-    - `TTS_PROVIDER=kokoro` → open-weight Kokoro-82M ONNX (CPU, $0)
-    - `TTS_PROVIDER=auto`   → Gemini when key is present, else Kokoro if installed, else None
+    - `TTS_PROVIDER=none`   → `[]` (disabled)
+    - `TTS_PROVIDER=gemini` → `[GeminiTTSProvider]` if API key is present
+    - `TTS_PROVIDER=kokoro` → `[KokoroTTSProvider]` if `kokoro-onnx` is installed
+    - `TTS_PROVIDER=auto`   → `[GeminiTTSProvider, KokoroTTSProvider]` (whichever are available),
+      enabling whole-briefing failover from Gemini to $0 Kokoro-82M when daily
+      free-tier quota is exhausted so one consistent voice narrates every briefing.
     """
     mode = (getattr(settings, "TTS_PROVIDER", "auto") or "auto").strip().lower()
     if mode in ("none", "off", "disabled"):
-        return None
+        return []
 
     api_key = (
         getattr(settings, "GEMINI_API_KEY", "")
@@ -366,18 +374,28 @@ def get_tts_provider() -> Optional[TTSProvider]:
     if mode == "gemini":
         if not api_key:
             logger.info("TTS_PROVIDER=gemini requested without GEMINI_API_KEY; skipping audio.")
-            return None
-        return GeminiTTSProvider(api_key, model=model, voice=voice)
+            return []
+        return [GeminiTTSProvider(api_key, model=model, voice=voice)]
 
     if mode == "kokoro":
         if not _kokoro_available():
             logger.info("TTS_PROVIDER=kokoro requested but kokoro-onnx is not installed.")
-            return None
-        return KokoroTTSProvider(voice=voice)
+            return []
+        return [KokoroTTSProvider(voice=voice)]
 
-    # Default `auto` mode
+    # Default `auto` mode: Gemini primary with $0 Kokoro-82M fallback.
+    chain: list[TTSProvider] = []
     if api_key:
-        return GeminiTTSProvider(api_key, model=model, voice=voice)
+        chain.append(GeminiTTSProvider(api_key, model=model, voice=voice))
     if _kokoro_available():
-        return KokoroTTSProvider(voice=voice)
-    return None
+        # Kokoro expects its own voice IDs (`bm_george`, `af_heart`); only pass
+        # TTS_VOICE if it matches Kokoro's naming prefix.
+        kokoro_voice = voice if voice.startswith(("af_", "am_", "bf_", "bm_")) else ""
+        chain.append(KokoroTTSProvider(voice=kokoro_voice))
+    return chain
+
+
+def get_tts_provider() -> Optional[TTSProvider]:
+    """Return the highest-priority configured TTS provider, or None."""
+    providers = get_tts_providers()
+    return providers[0] if providers else None

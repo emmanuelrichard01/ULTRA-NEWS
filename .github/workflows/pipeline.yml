@@ -61,10 +61,11 @@ jobs:
       # pipeline still succeeds.
       LLM_PROVIDER: ${{ secrets.LLM_API_KEY && 'groq' || 'none' }}
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-      # Neural broadcast audio briefing: uses Gemini Flash TTS when GEMINI_API_KEY
-      # is configured, or falls back to $0 open-weight Kokoro-82M ONNX on keyless
-      # self-hosted forks. Uploaded once per snapshot to Cloudflare R2 CDN.
-      TTS_PROVIDER: ${{ secrets.GEMINI_API_KEY && 'gemini' || 'kokoro' }}
+      # Neural broadcast audio briefing: `auto` uses Gemini 3.8 Flash TTS when
+      # GEMINI_API_KEY is configured and fails over automatically at the whole-
+      # briefing level to $0 Apache-2.0 Kokoro-82M ONNX if Gemini hits free-tier
+      # quota (or on keyless forks). Uploaded once per snapshot to Cloudflare R2.
+      TTS_PROVIDER: auto
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       AUDIO_STORAGE_URL: ${{ secrets.AUDIO_STORAGE_URL }}
       AUDIO_UPLOAD_TOKEN: ${{ secrets.AUDIO_UPLOAD_TOKEN }}
@@ -96,10 +97,11 @@ jobs:
         if: ${{ env.AUDIO_STORAGE_URL != '' }}
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
-      # Keyless self-hosted forks without GEMINI_API_KEY still get $0 open-weight
-      # neural briefing audio via Kokoro-82M ONNX when audio storage is configured.
-      - name: Install Kokoro-82M ONNX fallback (keyless TTS)
-        if: ${{ env.TTS_PROVIDER == 'kokoro' && env.AUDIO_STORAGE_URL != '' }}
+      # Keep open-weight Kokoro-82M ONNX installed whenever audio storage is
+      # configured so both keyless forks and Gemini Free Tier quota spillovers
+      # fall back cleanly to $0 studio-grade CPU neural audio.
+      - name: Install Kokoro-82M ONNX neural fallback
+        if: ${{ env.AUDIO_STORAGE_URL != '' }}
         run: pip install --quiet kokoro-onnx
 
       # Idempotent and cheap. On the free path there is no release phase to hang
@@ -120,7 +122,7 @@ jobs:
       - name: Ingest, cluster, refresh momentum
         # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
         # default of 10 would spend 12 minutes of a 25-minute budget on it.
-        run: python manage.py run_pipeline --workers 8 --synthesize 4
+        run: python manage.py run_pipeline --workers 8 --synthesize 4 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}

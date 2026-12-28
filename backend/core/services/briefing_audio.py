@@ -34,7 +34,7 @@ from core.services.tts import (
     TARGET_SAMPLE_WIDTH,
     TTSProvider,
     TTSUnavailable,
-    get_tts_provider,
+    get_tts_providers,
 )
 
 logger = logging.getLogger(__name__)
@@ -520,12 +520,20 @@ def ensure_briefing_audio(
     if existing_audio and existing_audio.get("url") and not force:
         return existing_audio
 
-    tts = get_tts_provider() if provider == "default" else provider
+    if provider == "default":
+        providers = get_tts_providers()
+    elif isinstance(provider, (list, tuple)):
+        providers = [p for p in provider if p is not None]
+    elif provider is None:
+        providers = []
+    else:
+        providers = [provider]
+
     store = get_audio_storage() if storage == "default" else storage
-    if tts is None or store is None:
+    if not providers or store is None:
         logger.info(
             "Briefing audio skipped (tts=%s, storage=%s).",
-            getattr(tts, "name", None),
+            [getattr(p, "name", None) for p in providers],
             "configured" if store else "unconfigured",
         )
         return None
@@ -534,7 +542,21 @@ def ensure_briefing_audio(
     if not segments:
         return None
 
-    mastered = synthesize_briefing_segments(segments, tts)
+    mastered: Optional[MasteredBriefingAudio] = None
+    last_err: Optional[Exception] = None
+    for candidate in providers:
+        try:
+            mastered = synthesize_briefing_segments(segments, candidate)
+            break
+        except TTSUnavailable as exc:
+            last_err = exc
+            logger.warning(
+                "TTS provider %s failed for briefing (%s); trying next fallback.",
+                getattr(candidate, "name", type(candidate).__name__),
+                str(exc)[:160],
+            )
+    if mastered is None:
+        raise last_err or TTSUnavailable("All configured TTS providers failed")
 
     # Identify the snapshot key for immutable object naming + DB persistence.
     snapshot = BriefingSnapshot.objects.order_by("-created_at").first()

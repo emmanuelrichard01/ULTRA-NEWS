@@ -336,9 +336,16 @@ class BriefingPodcastFeed(Feed):
         return f"{_site_url()}/briefing"
 
     def items(self):
+        from datetime import timedelta
+
+        from django.conf import settings
+        from django.utils import timezone
+
         from core.models import BriefingSnapshot
 
-        snapshots = BriefingSnapshot.objects.order_by("-created_at")[:30]
+        retention_hours = int(getattr(settings, "AUDIO_RETENTION_HOURS", 48) or 48)
+        cutoff = timezone.now() - timedelta(hours=retention_hours)
+        snapshots = BriefingSnapshot.objects.filter(created_at__gte=cutoff).order_by("-created_at")[:30]
         episodes = []
         seen_urls: set[str] = set()
         for snap in snapshots:
