@@ -1524,3 +1524,189 @@ def seed_db(request):
     except Exception as e:
         logger.error("seed-db failed: %s", e)
         return {"status": "error", "error": str(e)}
+
+
+# ==========================================================================
+# Admin Editorial Review & Appeal Endpoints (Blueprint §15.1F — AdminApiKey)
+# ==========================================================================
+
+class SplitStoryRequest(Schema):
+    article_ids: List[int]
+    new_title: Optional[str] = Field(None, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+class MergeStoriesRequest(Schema):
+    source_slug: str = Field(..., max_length=500)
+    target_slug: str = Field(..., max_length=500)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+class SourceOverrideRequest(Schema):
+    parent_organization: Optional[str] = Field(None, max_length=160)
+    region: Optional[str] = Field(None, max_length=32)
+    country: Optional[str] = Field(None, max_length=64)
+    source_role: Optional[str] = Field(None, max_length=32)
+    source_type: Optional[str] = Field(None, max_length=20)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _recompute_story_stats(story: Story) -> None:
+    """Recompute counts, tier, primary source, syndication, and claim ledger after editorial edit."""
+    from core.clustering import compute_velocity
+    from core.services.evidence import sync_story_claims
+    from core.syndication import refresh_cluster_syndication
+
+    articles = list(story.articles.select_related("source").order_by("published_date", "id"))
+    if not articles:
+        return
+    story.source_count = len(articles)
+    story.independent_count = len({a.source.independence_key for a in articles})
+    story.first_seen_at = articles[0].published_date
+    story.status = (
+        Story.Status.CORROBORATED
+        if story.independent_count >= 3
+        else (Story.Status.DEVELOPING if story.independent_count == 2 else Story.Status.WIRE)
+    )
+    story.velocity_score = compute_velocity(story.independent_count, story.first_seen_at)
+    story.save(
+        update_fields=[
+            "source_count",
+            "independent_count",
+            "first_seen_at",
+            "status",
+            "velocity_score",
+            "last_updated_at",
+        ]
+    )
+    story.update_primary_source()
+    refresh_cluster_syndication(story)
+    sync_story_claims(story)
+
+
+@api.post("/admin/stories/{story_slug}/split", auth=AdminApiKey(), response=dict)
+def admin_split_story(request, story_slug: str, payload: SplitStoryRequest):
+    """Editorial override: split mis-clustered articles into a distinct Story cluster."""
+    import uuid
+
+    from django.db import transaction
+    from django.utils.text import slugify
+
+    from core.invalidation import invalidate_story
+
+    story = get_object_or_404(Story, slug=story_slug)
+    to_move = list(
+        story.articles.filter(id__in=payload.article_ids)
+        .select_related("source")
+        .order_by("published_date", "id")
+    )
+    if not to_move:
+        raise HttpError(400, "No matching articles found in this story.")
+    if len(to_move) >= story.articles.count():
+        raise HttpError(400, "Cannot split all articles out of a story; leave at least one.")
+
+    with transaction.atomic():
+        lead = to_move[0]
+        title = (payload.new_title or lead.title)[:500]
+        base_slug = slugify(title)[:180] or f"story-{uuid.uuid4().hex[:8]}"
+        new_slug = f"{base_slug}-{uuid.uuid4().hex[:6]}"
+        new_story = Story.objects.create(
+            title=title,
+            slug=new_slug,
+            summary=lead.excerpt or title,
+            first_seen_at=lead.published_date,
+        )
+        Article.objects.filter(id__in=[a.id for a in to_move]).update(story=new_story)
+        _recompute_story_stats(story)
+        _recompute_story_stats(new_story)
+
+    invalidate_story(story.slug)
+    invalidate_story(new_story.slug)
+    logger.info(
+        "EDITORIAL_AUDIT split story=%s -> new_story=%s moved=%d reason=%s",
+        story.slug, new_story.slug, len(to_move), payload.reason,
+    )
+    return {
+        "action": "split",
+        "original_story_slug": story.slug,
+        "new_story_slug": new_story.slug,
+        "moved_article_ids": [a.id for a in to_move],
+        "reason": payload.reason,
+    }
+
+
+@api.post("/admin/stories/merge", auth=AdminApiKey(), response=dict)
+def admin_merge_stories(request, payload: MergeStoriesRequest):
+    """Editorial override: merge two clusters covering the same real-world event."""
+    from django.db import transaction
+
+    from core.invalidation import invalidate_story
+
+    if payload.source_slug == payload.target_slug:
+        raise HttpError(400, "source_slug and target_slug must differ.")
+
+    source_story = get_object_or_404(Story, slug=payload.source_slug)
+    target_story = get_object_or_404(Story, slug=payload.target_slug)
+
+    with transaction.atomic():
+        moved = source_story.articles.update(story=target_story)
+        source_story.delete()
+        _recompute_story_stats(target_story)
+
+    invalidate_story(payload.source_slug)
+    invalidate_story(target_story.slug)
+    logger.info(
+        "EDITORIAL_AUDIT merge source=%s -> target=%s moved=%d reason=%s",
+        payload.source_slug, target_story.slug, moved, payload.reason,
+    )
+    return {
+        "action": "merge",
+        "merged_from_slug": payload.source_slug,
+        "target_story_slug": target_story.slug,
+        "moved_articles": moved,
+        "target_independent_count": target_story.independent_count,
+        "reason": payload.reason,
+    }
+
+
+@api.post("/admin/sources/{domain}/override", auth=AdminApiKey(), response=dict)
+def admin_override_source(request, domain: str, payload: SourceOverrideRequest):
+    """Editorial override: update verified publisher ownership, region, country, or role."""
+    clean = (domain or "").strip().lower()[:255]
+    qs = Source.objects.filter(publisher_domain__iexact=clean)
+    if not qs.exists():
+        raise HttpError(404, f"No sources found for publisher domain '{clean}'.")
+
+    updates: dict = {}
+    if payload.parent_organization is not None:
+        updates["parent_organization"] = payload.parent_organization.strip()
+    if payload.region is not None:
+        updates["region"] = payload.region.strip().lower()
+    if payload.country is not None:
+        updates["country"] = payload.country.strip()
+    if payload.source_role is not None:
+        valid_roles = {c[0] for c in Source.SourceRole.choices}
+        if payload.source_role not in valid_roles:
+            raise HttpError(400, f"Invalid source_role. Choose from: {sorted(valid_roles)}")
+        updates["source_role"] = payload.source_role
+    if payload.source_type is not None:
+        valid_types = {c[0] for c in Source.SourceType.choices}
+        if payload.source_type not in valid_types:
+            raise HttpError(400, f"Invalid source_type. Choose from: {sorted(valid_types)}")
+        updates["source_type"] = payload.source_type
+
+    if not updates:
+        raise HttpError(400, "Provide at least one metadata field to update.")
+
+    updated_count = qs.update(**updates)
+    logger.info(
+        "EDITORIAL_AUDIT source_override domain=%s feeds=%d updates=%s reason=%s",
+        clean, updated_count, updates, payload.reason,
+    )
+    return {
+        "action": "source_override",
+        "publisher_domain": clean,
+        "updated_feeds": updated_count,
+        "updates": updates,
+        "reason": payload.reason,
+    }

@@ -707,3 +707,60 @@ def test_ensure_story_audio_synthesizes_caches_and_reuses_idempotently(rich_evid
     assert calls["tts"] == tts_count_after_first
     assert len(calls["uploads"]) == 1
 
+
+@pytest.mark.django_db
+def test_backfill_evidence_v5_and_admin_editorial_overrides(client, settings, rich_evidence_corpus):
+    from django.core.management import call_command
+
+    settings.ADMIN_API_KEY = "test-editorial-secret"
+    story = rich_evidence_corpus["story"]
+    art_reprint = rich_evidence_corpus["articles"]["reprint"]
+
+    # Blank canonical_url to verify backfill_evidence_v5 repairs it
+    Article.objects.filter(pk=art_reprint.pk).update(canonical_url="")
+    call_command("backfill_evidence_v5", "--days", "7", "--max-stories", "10", "--skip-seed")
+    art_reprint.refresh_from_db()
+    assert art_reprint.canonical_url == "https://lagoswire.example/nigeria-cbn-275"
+
+    # Unauthenticated editorial request must be rejected (401)
+    unauth = client.post(
+        f"/api/v1/admin/stories/{story.slug}/split",
+        data=json.dumps({"article_ids": [art_reprint.id], "reason": "Unauthorized attempt"}),
+        content_type="application/json",
+    )
+    assert unauth.status_code == 401
+
+    # Authenticated split -> moves reprint into a separate cluster cleanly
+    split_resp = client.post(
+        f"/api/v1/admin/stories/{story.slug}/split",
+        data=json.dumps({"article_ids": [art_reprint.id], "reason": "Separate unrelated piece"}),
+        content_type="application/json",
+        HTTP_X_ADMIN_KEY="test-editorial-secret",
+    )
+    assert split_resp.status_code == 200
+    new_slug = split_resp.json()["new_story_slug"]
+    assert Story.objects.filter(slug=new_slug).exists()
+
+    # Authenticated merge -> brings it back into the parent cluster
+    merge_resp = client.post(
+        "/api/v1/admin/stories/merge",
+        data=json.dumps({"source_slug": new_slug, "target_slug": story.slug, "reason": "Confirmed same event"}),
+        content_type="application/json",
+        HTTP_X_ADMIN_KEY="test-editorial-secret",
+    )
+    assert merge_resp.status_code == 200
+    assert not Story.objects.filter(slug=new_slug).exists()
+
+    # Authenticated source ownership override
+    override_resp = client.post(
+        "/api/v1/admin/sources/premiumtimesng.com/override",
+        data=json.dumps({"parent_organization": "Premium Times Group", "reason": "Verified corporate registry"}),
+        content_type="application/json",
+        HTTP_X_ADMIN_KEY="test-editorial-secret",
+    )
+    assert override_resp.status_code == 200
+    pt = rich_evidence_corpus["sources"]["pt"]
+    pt.refresh_from_db()
+    assert pt.parent_organization == "Premium Times Group"
+
+

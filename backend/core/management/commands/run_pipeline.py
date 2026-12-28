@@ -53,6 +53,11 @@ class Command(BaseCommand):
             help='Skip briefing audio synthesis during run_pipeline (useful when '
                  'a dedicated generate_briefing_audio --force step runs right after).',
         )
+        parser.add_argument(
+            '--story-audio', type=int, default=3, metavar='N',
+            help='Pre-generate cached studio MP3s for up to N top corroborated briefing stories '
+                 'using the configured TTS provider chain (0 disables).',
+        )
 
     def handle(self, *args, **options):
         from django.conf import settings
@@ -155,6 +160,15 @@ class Command(BaseCommand):
                     audio_note = f", briefing audio ready ({audio['duration_sec']:.0f}s)"
             except Exception as e:  # noqa: BLE001 - audio failure must never break ingestion
                 self.stderr.write(f"  briefing audio skipped: {str(e)[:140]}")
+
+        # Pre-generate studio MP3s for top corroborated briefing stories using
+        # the runner's TTS chain (Gemini -> $0 Kokoro-82M) so readers clicking
+        # "Listen to brief" on top story pages get instant cached R2 playback.
+        story_audio_cap = max(0, int(options.get('story_audio') or 0))
+        if briefing and story_audio_cap > 0 and not options.get('skip_audio'):
+            story_audio_ready = self._warm_story_audio(briefing, story_audio_cap)
+            if story_audio_ready:
+                audio_note += f", {story_audio_ready} story briefs voiced"
 
         elapsed = time.monotonic() - started
         self.stdout.write(self.style.SUCCESS(
@@ -261,6 +275,46 @@ class Command(BaseCommand):
                 self.stderr.write(f"  story {story.slug}: {str(e)[:120]}")
 
         return written
+
+    def _warm_story_audio(self, briefing: dict, limit: int) -> int:
+        """
+        Pre-generate cached R2 studio MP3s for top corroborated stories from the
+        current briefing so story-page 'Listen to brief' clicks stream instantly.
+
+        Prefers Apache-2.0 Kokoro-82M ($0 unlimited CPU on CI runners) ahead of
+        rate-limited hosted TTS so hourly briefing quota is never cannibalised.
+        """
+        from core.models import Story
+        from core.services.briefing_audio import ensure_story_audio
+        from core.services.tts import KokoroTTSProvider, get_tts_providers
+
+        slugs = [item["slug"] for item in (briefing.get("items") or []) if item.get("slug")][:limit]
+        if not slugs:
+            return 0
+
+        providers = []
+        kokoro = KokoroTTSProvider()
+        if kokoro.is_available():
+            providers.append(kokoro)
+        for p in get_tts_providers():
+            if not any(getattr(x, "name", None) == getattr(p, "name", None) for x in providers):
+                providers.append(p)
+        if not providers:
+            return 0
+
+        voiced = 0
+        stories_by_slug = {s.slug: s for s in Story.objects.filter(slug__in=slugs)}
+        for slug in slugs:
+            story = stories_by_slug.get(slug)
+            if not story:
+                continue
+            try:
+                audio = ensure_story_audio(story, provider=providers)
+                if audio and audio.get("url"):
+                    voiced += 1
+            except Exception as exc:  # noqa: BLE001
+                self.stderr.write(f"  story audio skipped for {slug}: {str(exc)[:120]}")
+        return voiced
 
     _capacity_error = None
 
