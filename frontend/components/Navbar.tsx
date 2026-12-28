@@ -8,6 +8,7 @@ import BrandMark from './BrandMark';
 import { ThemeToggle } from './ThemeToggle';
 import { AskSparkle } from './AskTrigger';
 import { useAsk } from './AskProvider';
+import { GlassSlidingLens, useGlassPointer } from './LiquidGlass';
 import { EDITIONS, editionHref } from '@/lib/editions';
 import { CATEGORY_MAP, topicHue } from '@/lib/types';
 
@@ -53,6 +54,7 @@ export default function Navbar() {
   const { open: openAsk } = useAsk();
   const mastheadRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLUListElement>(null);
+  const glassPointer = useGlassPointer<HTMLButtonElement>();
 
   // On a phone the section bar is wider than the screen, so the active item can
   // start off to the right — on /sports the reader could not see where they
@@ -122,12 +124,13 @@ export default function Navbar() {
             <span className="sm:hidden"><BrandMark size={20} /></span>
           </Link>
 
-          <div className="flex items-center justify-end gap-1.5">
+          <div className="flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => openAsk()}
+              {...glassPointer}
               aria-label="Ask the wire room"
-              className="pill pill-solid group hidden sm:inline-flex"
+              className="pill pill-solid group hidden shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_6px_20px_-6px_rgb(14_13_12/0.35)] sm:inline-flex"
             >
               <AskSparkle className="shrink-0 transition-transform duration-500 group-hover:rotate-[18deg]" />
               Ask the wire
@@ -144,7 +147,7 @@ export default function Navbar() {
       <nav
         aria-label="Sections"
         data-stuck={stuck}
-        className="group/bar sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/92 backdrop-blur-xl transition-shadow duration-300 supports-[backdrop-filter]:bg-[var(--background)]/82 data-[stuck=true]:shadow-[0_1px_12px_rgb(14_13_12/0.06)]"
+        className="glass-dock group/bar sticky top-0 z-50"
       >
         <div className="mx-auto flex h-[var(--header-h)] max-w-[var(--page-max)] items-center gap-1.5 px-4 sm:gap-2 sm:px-6">
           {/* Compact mark. Collapsed to zero width at rest so it takes no room
@@ -163,8 +166,9 @@ export default function Navbar() {
               well before the menu button instead of clipping mid-letter. */}
           <ul
             ref={barRef}
-            className="pb-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,#000_74%,transparent_98%)] sm:pr-0 sm:[mask-image:none]"
+            className="pb-scrollbar relative flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,#000_74%,transparent_98%)] sm:pr-0 sm:[mask-image:none]"
           >
+            <GlassSlidingLens containerRef={barRef} activeKey={pathname} variant="nav" />
             {EDITIONS.map((edition) => (
               <BarLink
                 key={edition.slug || 'wire'}
@@ -196,21 +200,23 @@ export default function Navbar() {
             <button
               type="button"
               onClick={() => openAsk()}
+              {...glassPointer}
               aria-label="Ask the wire room"
-              className="ai-border hidden h-8 items-center gap-1.5 rounded-[var(--radius-pill)] bg-[var(--surface)] px-2.5 text-[var(--foreground)] transition-all duration-300 ease-[var(--ease-out)] sm:flex sm:pointer-events-none sm:translate-x-2 sm:opacity-0 sm:group-data-[stuck=true]/bar:pointer-events-auto sm:group-data-[stuck=true]/bar:translate-x-0 sm:group-data-[stuck=true]/bar:opacity-100"
+              className="glass-control ai-border hidden h-8 items-center gap-1.5 rounded-[var(--radius-pill)] px-3 text-[var(--foreground)] transition-all duration-300 ease-[var(--ease-out)] sm:flex sm:pointer-events-none sm:translate-x-2 sm:opacity-0 sm:group-data-[stuck=true]/bar:pointer-events-auto sm:group-data-[stuck=true]/bar:translate-x-0 sm:group-data-[stuck=true]/bar:opacity-100"
               tabIndex={stuck ? 0 : -1}
             >
               <AskSparkle className="shrink-0 text-[var(--accent)]" />
-              <span className="text-[13px]">Ask</span>
+              <span className="text-[13px] font-medium">Ask</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsOpen(!isOpen)}
+              {...glassPointer}
               aria-expanded={isOpen}
               aria-controls="mobile-menu"
               aria-label={isOpen ? 'Close menu' : 'Open menu'}
-              className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-[var(--foreground)] transition-colors hover:bg-[var(--surface)] lg:hidden"
+              className="glass-control -mr-1 flex h-11 w-11 items-center justify-center rounded-full text-[var(--foreground)] lg:hidden"
             >
               <div className="flex h-3.5 w-[18px] flex-col justify-between">
                 <span className={`h-[1.5px] w-full origin-left bg-current transition-transform duration-300 ${isOpen ? 'translate-x-px rotate-45' : ''}`} />
@@ -232,7 +238,7 @@ export default function Navbar() {
         <div
           id="mobile-menu"
           hidden={!isOpen}
-          className="animate-fade-in absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] overflow-y-auto border-t border-[var(--border)] bg-[var(--background)] px-4 py-6 sm:px-6 lg:hidden"
+          className="glass-dialog animate-fade-in absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] overflow-y-auto border-t border-[var(--glass-border)] px-4 py-6 sm:px-6 lg:hidden"
         >
           <p className="eyebrow mb-3">Editions</p>
           <ul className="space-y-1">
@@ -258,7 +264,7 @@ export default function Navbar() {
 
           <Link
             href="/briefing"
-            className="mt-5 flex items-center justify-between rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4"
+            className="glass-card mt-5 flex items-center justify-between rounded-[20px] p-4"
           >
             <span>
               <span className="font-display block text-[26px] leading-tight text-[var(--foreground)]">The Briefing</span>
@@ -309,17 +315,17 @@ function BarLink({
   href: string;
   active: boolean;
   strong?: boolean;
-  /** A beat's identity hue, for its underline. */
+  /** A beat's identity hue, for its accent indicator. */
   hue?: string;
   children: React.ReactNode;
 }) {
   return (
-    <li className="shrink-0">
+    <li className="relative z-[1] shrink-0">
       <Link
         href={href}
         aria-current={active ? 'page' : undefined}
         style={hue ? ({ '--bar-hue': hue } as React.CSSProperties) : undefined}
-        className={`relative flex h-[var(--header-h)] items-center whitespace-nowrap px-2.5 text-[13px] transition-colors after:absolute after:inset-x-2.5 after:bottom-[-1px] after:h-[2px] after:origin-left after:rounded-full after:bg-[var(--bar-hue,var(--foreground))] after:transition-transform after:duration-300 after:ease-[var(--ease-out)] ${
+        className={`relative flex h-[var(--header-h)] items-center whitespace-nowrap px-3 text-[13px] transition-colors after:absolute after:inset-x-3.5 after:bottom-[6px] after:h-[2px] after:origin-center after:rounded-full after:bg-[var(--bar-hue,var(--foreground))] after:transition-transform after:duration-300 after:ease-[var(--ease-out)] ${
           active
             ? 'text-[var(--foreground)] after:scale-x-100'
             : 'text-[var(--foreground-muted)] after:scale-x-0 hover:text-[var(--foreground)] hover:after:scale-x-50'

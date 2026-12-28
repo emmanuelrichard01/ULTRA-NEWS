@@ -654,7 +654,7 @@ export default function AskWireModal({
         aria-modal="true"
         aria-labelledby="ask-title"
         style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
-        className="ai-border animate-sheet-up sm:animate-fade-in-up flex h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[24px] bg-[var(--background)] shadow-[var(--shadow-lg)] transition-transform duration-300 ease-[var(--ease-out)] sm:h-auto sm:max-h-[84vh] sm:rounded-[20px]"
+        className="glass-dialog ai-border animate-sheet-up sm:animate-fade-in-up flex h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] transition-transform duration-300 ease-[var(--ease-out)] sm:h-auto sm:max-h-[84vh] sm:rounded-[28px]"
       >
         {/* Grab handle — mobile only. Drag down to dismiss. */}
         <div
@@ -842,7 +842,7 @@ export default function AskWireModal({
                           onMouseEnter={() => setActiveCite(c.n)}
                           onMouseLeave={() => setActiveCite(null)}
                           data-active={activeCite === c.n}
-                          className="group card-lift flex h-full gap-3 rounded-[var(--radius-chip)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3 data-[active=true]:border-[var(--accent)] data-[active=true]:shadow-[var(--shadow-md)]"
+                          className="glass-card group flex h-full gap-3 rounded-[14px] p-3 data-[active=true]:border-[var(--accent)] data-[active=true]:shadow-[var(--shadow-md)]"
                         >
                           <span className="cite-chip !mx-0 mt-0.5 shrink-0" data-active={activeCite === c.n}>
                             {c.n}
@@ -901,7 +901,7 @@ export default function AskWireModal({
                   <button
                     type="button"
                     onClick={copyAnswer}
-                    className="pill pill-outline !py-1.5 text-[12px]"
+                    className="glass-control pill !py-1.5 !px-3 text-[12px] text-[var(--foreground)]"
                   >
                     {copied ? (
                       <>
@@ -929,7 +929,7 @@ export default function AskWireModal({
                     e.preventDefault();
                     followUp(followQuery);
                   }}
-                  className="sticky bottom-0 -mx-4 flex items-center gap-1.5 border-t border-[var(--border)] bg-[var(--background)]/95 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 backdrop-blur sm:static sm:mx-0 sm:rounded-[var(--radius-pill)] sm:border sm:border-[var(--border-strong)] sm:bg-[var(--surface-elevated)] sm:py-1.5 sm:pl-4 sm:pr-1.5 sm:transition-colors sm:focus-within:border-[var(--foreground)]"
+                  className="sticky bottom-0 -mx-4 flex items-center gap-1.5 border-t border-[var(--glass-border)] bg-[var(--glass-bg-strong)] px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 backdrop-blur-xl sm:static sm:mx-0 sm:rounded-[var(--radius-pill)] sm:border sm:border-[var(--glass-border-strong)] sm:bg-[var(--glass-control-bg)] sm:py-1.5 sm:pl-4 sm:pr-1.5 sm:shadow-[inset_0_1px_0_var(--glass-specular),var(--glass-shadow-control)] sm:transition-colors sm:focus-within:border-[var(--foreground)]"
                 >
                   <input
                     type="text"
@@ -967,7 +967,7 @@ export default function AskWireModal({
                   ['Cites', 'Every claim links to the story it came from.'],
                   ['Qualifies', 'Says so when a claim rests on one unconfirmed outlet.'],
                 ].map(([title, body], i) => (
-                  <li key={title} className="rounded-[var(--radius-chip)] bg-[var(--surface)] p-3">
+                  <li key={title} className="glass-card rounded-[16px] p-3.5">
                     <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
                       {String(i + 1).padStart(2, '0')}
                     </span>
@@ -987,7 +987,7 @@ export default function AskWireModal({
                         setQuery(suggestion);
                         ask(suggestion, scope);
                       }}
-                      className="pill pill-outline group !py-2 text-[13px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                      className="glass-control pill group !px-3.5 !py-2 text-[13px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
                     >
                       {suggestion}
                       <ArrowRight className="nudge-arrow" />
@@ -1027,7 +1027,7 @@ export default function AskWireModal({
 
         {/* --------------------------------------------------- footer */}
         <div
-          className={`items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-[max(env(safe-area-inset-bottom),0.625rem)] pt-2.5 text-[11px] text-[var(--foreground-subtle)] sm:flex sm:px-5 sm:pb-2.5 ${
+          className={`items-center justify-between gap-3 border-t border-[var(--glass-border)] bg-[var(--glass-track-bg)] px-4 pb-[max(env(safe-area-inset-bottom),0.625rem)] pt-2.5 text-[11px] text-[var(--foreground-subtle)] sm:flex sm:px-5 sm:pb-2.5 ${
             state && !state.streaming && state.answer ? 'hidden' : 'flex'
           }`}
         >

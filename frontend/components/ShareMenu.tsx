@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { CheckIcon, DownloadIcon, LinkIcon, ShareIcon } from './icons';
+import { useGlassPointer } from './LiquidGlass';
 import { SHARE_TARGETS, shareHref, shareText, taggedUrl, type SharePayload } from '@/lib/share';
 
 /**
@@ -50,6 +51,7 @@ export default function ShareMenu({
   const wrapRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const glassPointer = useGlassPointer<HTMLButtonElement>();
 
   const payload = (): SharePayload => ({
     url: new URL(path, window.location.origin).toString(),
@@ -106,14 +108,15 @@ export default function ShareMenu({
     variant === 'solid'
       ? 'pill pill-solid'
       : variant === 'compact'
-      ? 'flex h-8 items-center gap-1.5 rounded-[var(--radius-pill)] px-2.5 text-[12px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]'
-      : 'pill pill-outline !py-2 text-[13px]';
+      ? 'glass-control flex h-8 items-center gap-1.5 rounded-[var(--radius-pill)] px-2.5 text-[12px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+      : 'glass-control pill !py-2 !px-3.5 text-[13px] text-[var(--foreground)]';
 
   return (
     <span ref={wrapRef} className={`relative inline-flex ${className}`}>
       <button
         type="button"
         onClick={onTrigger}
+        {...glassPointer}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -131,7 +134,7 @@ export default function ShareMenu({
           id={menuId}
           role="menu"
           aria-label="Share"
-          className={`animate-fade-in-up absolute top-full z-50 mt-2 w-[19rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-lg)] ${
+          className={`glass-surface animate-fade-in-up absolute top-full z-50 mt-2 w-[19rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[20px] ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >

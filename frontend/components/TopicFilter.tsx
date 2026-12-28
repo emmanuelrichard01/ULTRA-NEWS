@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { useGlassPointer } from './LiquidGlass';
 import { CATEGORY_MAP } from '@/lib/types';
 
 /**
@@ -39,6 +40,7 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const glassPointer = useGlassPointer<HTMLButtonElement>();
 
   const activeName = active
     ? CATEGORY_MAP[active]?.displayName ?? active
@@ -72,13 +74,14 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
       <button
         type="button"
         onClick={() => setIsOpen((v) => !v)}
+        {...glassPointer}
         aria-expanded={isOpen}
         aria-controls={menuId}
         aria-haspopup="menu"
-        className={`text-body-sm flex items-center gap-2 rounded-[var(--radius-card)] border px-3 py-2 transition-colors ${
+        className={`glass-control text-body-sm flex items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 ${
           active
-            ? 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground)]'
-            : 'border-[var(--border)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+            ? 'text-[var(--foreground)]'
+            : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
         }`}
       >
         <span className="text-[var(--foreground-subtle)]">Topic</span>
@@ -102,7 +105,7 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
         <div
           id={menuId}
           role="menu"
-          className="animate-fade-in-up absolute right-0 z-30 mt-2 w-56 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-1.5 shadow-[var(--shadow-lg)]"
+          className="glass-surface animate-fade-in-up absolute right-0 z-30 mt-2 w-56 rounded-[20px] p-1.5"
         >
           <MenuItem
             label="All topics"

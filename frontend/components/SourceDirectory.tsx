@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
+import { GlassSlidingLens } from './LiquidGlass';
 import type { SourceInfo } from '@/lib/types';
 import { ArrowDown } from '@/components/icons';
 
@@ -64,7 +65,7 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
   return (
     <div>
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <label className="flex w-full items-center gap-2.5 rounded-[var(--radius-pill)] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-4 py-2.5 transition-colors focus-within:border-[var(--foreground)] lg:max-w-xs">
+        <label className="glass-control flex w-full items-center gap-2.5 rounded-[var(--radius-pill)] px-4 py-2.5 focus-within:border-[var(--foreground)] lg:max-w-xs">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0 text-[var(--foreground-subtle)]">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
@@ -193,21 +194,25 @@ function FilterGroup<T extends string | number>({
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
 }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+
   return (
     <div
+      ref={trackRef}
       role="group"
       aria-label={label}
-      className="flex flex-wrap gap-1.5 rounded-[var(--radius-card)] bg-[var(--surface)] p-1 sm:rounded-[var(--radius-pill)]"
+      className="glass-track flex flex-wrap gap-1.5 rounded-[var(--radius-card)] p-1 sm:rounded-[var(--radius-pill)]"
     >
+      <GlassSlidingLens containerRef={trackRef} activeKey={String(value)} variant="pill" />
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
-          className={`shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1.5 text-[12px] transition-all duration-200 ${
+          className={`relative z-[1] shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1.5 text-[12px] transition-colors duration-200 ${
             o.value === value
-              ? 'bg-[var(--inverse)] text-[var(--inverse-foreground)]'
+              ? 'font-medium text-[var(--inverse-foreground)]'
               : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
           }`}
         >
