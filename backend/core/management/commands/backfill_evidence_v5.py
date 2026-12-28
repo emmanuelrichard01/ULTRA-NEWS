@@ -56,9 +56,13 @@ class Command(BaseCommand):
 
         if not options["skip_seed"]:
             summary = seed_database()
+            source_entries = summary.get("sources", [])
+            created = sum(1 for entry in source_entries if str(entry).endswith(": Created"))
+            existing = len(source_entries) - created
+            deactivated = summary.get("deactivated_count", 0)
             self.stdout.write(
-                f"1. Source registry synced: {len(summary['sources'])} sources "
-                f"({summary['created_count']} created, {summary['updated_count']} updated)."
+                f"1. Source registry synced: {len(source_entries)} sources "
+                f"({created} created, {existing} existing, {deactivated} deactivated)."
             )
 
         # 2. Backfill canonical_url in bounded batches on recent articles.

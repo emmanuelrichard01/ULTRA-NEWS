@@ -764,3 +764,14 @@ def test_backfill_evidence_v5_and_admin_editorial_overrides(client, settings, ri
     assert pt.parent_organization == "Premium Times Group"
 
 
+@pytest.mark.django_db
+def test_backfill_evidence_v5_with_seed():
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    out = StringIO()
+    call_command("backfill_evidence_v5", "--days", "1", "--max-stories", "5", stdout=out)
+    rendered = out.getvalue()
+    assert "Source registry synced:" in rendered
+    assert "Trust graph" in rendered
