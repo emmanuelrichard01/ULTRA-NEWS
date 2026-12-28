@@ -29,16 +29,13 @@ TARGET_CHANNELS = 1
 TARGET_SAMPLE_WIDTH = 2  # 16-bit signed little-endian PCM
 
 DEFAULT_ANCHOR_STYLE = (
-    "Speak as a calm, authoritative international newsroom anchor (BBC World Service "
-    "and NPR Morning Edition register): crisp diction, warm measured cadence, natural "
-    "sentence phrasing, slight downward inflection at the end of facts, never rushed "
-    "or theatrical."
+    "calm, warm, authoritative broadcast news anchor; crisp diction, measured cadence, "
+    "natural phrasing"
 )
 
 GEMINI_TTS_DEFAULT_MODELS = (
     "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
-    "gemini-2.5-flash-preview-tts",
 )
 GEMINI_TTS_DEFAULT_VOICE = "Charon"
 
@@ -184,9 +181,14 @@ class GeminiTTSProvider:
 
         chosen_voice = voice or self.default_voice
         direction = (style or DEFAULT_ANCHOR_STYLE).strip()
-        # Prompt framing tells Gemini TTS *how* to read the exact transcript
-        # without ever reading the stage direction aloud.
-        prompt = f"{direction}\n\nRead the following broadcast copy verbatim:\n{cleaned}"
+        # Gemini 3.8 TTS treats `parts[].text` strictly as a verbatim transcript:
+        # putting directions in `text` causes the model to speak them aloud.
+        # Sustained delivery styling MUST live in `speech_metadata.style`.
+        part = types.Part(
+            text=cleaned,
+            speech_metadata=types.SpeechMetadata(style=direction) if direction else None,
+        )
+        contents = types.Content(role="user", parts=[part])
 
         client = self._get_client()
         last_err: Optional[Exception] = None
@@ -194,15 +196,11 @@ class GeminiTTSProvider:
             try:
                 resp = client.models.generate_content(
                     model=model_id,
-                    contents=prompt,
+                    contents=contents,
                     config=types.GenerateContentConfig(
                         response_modalities=["AUDIO"],
                         speech_config=types.SpeechConfig(
-                            voice_config=types.VoiceConfig(
-                                prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                                    voice_name=chosen_voice,
-                                )
-                            )
+                            voice_config=types.VoiceConfig(voice=chosen_voice)
                         ),
                     ),
                 )

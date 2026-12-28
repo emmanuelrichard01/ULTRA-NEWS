@@ -184,6 +184,57 @@ def test_abstention_caches_no_distractor_citations_and_partial_cites_filter():
     assert [c["slug"] for c in hit_partial["citations"]] == ["story-2"]
 
 
+def test_unicode_lenticular_citations_normalize_across_split_chunks_and_cache():
+    """Models like gpt-oss-120b emit 【1】 / ［1, 2］; streaming must emit [1] and cache citations."""
+    from core.services import answer_cache
+
+    stories = [_story(1, 3), _story(2, 1)]
+    provider = MagicMock()
+    provider.stream.return_value = LLMStream(
+        "openai/gpt-oss-120b",
+        iter([
+            "Anthropic launched Opus 5.6 ",
+            "\u3010",
+            "1",
+            "\u3011",
+            " with coding upgrades ",
+            "\uff3b1, 2\uff3d",
+            " and \u3010Note\u3011 untouched.",
+        ]),
+    )
+    vec = [0.5 if i % 3 == 0 else -0.2 for i in range(384)]
+    events = _collect(ask_service.llm_events(provider, "how about Opus 5.6", vec, stories))
+
+    streamed_text = "".join(
+        e["text"] for e in events if isinstance(e, dict) and e["type"] == "chunk"
+    )
+    assert streamed_text == (
+        "Anthropic launched Opus 5.6 [1] with coding upgrades [1, 2] and \u3010Note\u3011 untouched."
+    )
+
+    hit = answer_cache.lookup(vec)
+    assert hit is not None
+    assert hit["answer"] == streamed_text
+    assert [c["slug"] for c in hit["citations"]] == ["story-1", "story-2"]
+    assert "Reuters" in hit["context_sources"]
+
+
+def test_answer_cache_skips_malformed_entry_with_citations_in_text_but_empty_metadata():
+    """Cached entries containing [1] or 【1】 in text with citations=[] must miss and regenerate."""
+    from core.services import answer_cache
+
+    vec = [0.25 if i % 4 == 0 else 0.75 for i in range(384)]
+    answer_cache.store(
+        "how about Opus 5.6",
+        vec,
+        "Anthropic unveiled Claude Opus 5.6 \u30101\u3011.",
+        [],
+        "llm",
+        citations=[],
+    )
+    assert answer_cache.lookup(vec) is None
+
+
 # ==========================================================================
 # Brief validation
 # ==========================================================================

@@ -49,7 +49,7 @@ TRAILING_PAD_SEC = 0.25
 MP3_BITRATE = "64k"
 
 # --- Spoken-text normalization patterns -----------------------------------
-_CITATION_RE = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
+_CITATION_RE = re.compile(r"\s*[\[\u3010\uff3b]\s*\d+(?:\s*,\s*\d+)*\s*[\]\u3011\uff3d]")
 _MARKDOWN_RE = re.compile(r"[*_`#]+")
 _URL_RE = re.compile(r"https?://\S+")
 _CURRENCY_MAG_RE = re.compile(

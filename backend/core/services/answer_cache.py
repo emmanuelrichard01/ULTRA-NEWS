@@ -21,11 +21,14 @@ Two conditions must both hold for a hit:
 """
 import contextlib
 import logging
+import re
 import time
 
 from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
+
+_CITE_MARKER_RE = re.compile(r"[\[\u3010\uff3b]\s*\d+(?:\s*,\s*\d+)*\s*[\]\u3011\uff3d]")
 
 # Cosine similarity above which two questions are treated as the same question.
 # Deliberately strict: "Ukraine ceasefire talks" and "Ukraine drone strikes" sit
@@ -158,6 +161,8 @@ def lookup(query_vector: list[float], scope: str = "") -> dict | None:
         if entry.get("scope", "") != scope:
             continue
         if now - entry.get("stored_at", 0) > ANSWER_TTL_SECONDS:
+            continue
+        if not entry.get("citations") and _CITE_MARKER_RE.search(entry.get("answer") or ""):
             continue
         similarity = _cosine(query_vector, entry["vector"])
         if similarity >= SEMANTIC_HIT_THRESHOLD and similarity > best_similarity:

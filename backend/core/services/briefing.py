@@ -166,13 +166,16 @@ def _context(items: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
-_CITE = re.compile(r"\[(\d+)\]")
+_CITE = re.compile(r"[\[\u3010\uff3b]\s*(\d+)\s*[\]\u3011\uff3d]")
 _PLAYLIST_JUNK = re.compile(r"\bUP NEXT\b|^\s*\d{1,2}:\d{2}\b")
 
 
 def _strip_bad_citations(text: str, valid: set[int]) -> str:
-    """Remove [n] markers that point at no story, rather than render dead links."""
-    return _CITE.sub(lambda m: m.group(0) if int(m.group(1)) in valid else "", text).strip()
+    """Normalise [n]/【n】 markers to ASCII [n] and remove ones pointing at no story."""
+    return _CITE.sub(
+        lambda m: f"[{m.group(1)}]" if int(m.group(1)) in valid else "",
+        text,
+    ).strip()
 
 
 def validate_briefing(parsed: dict, items: list[dict]) -> tuple[str, dict[int, str]]:
