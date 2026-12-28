@@ -198,6 +198,13 @@ _COMMON_CAPS = {
     "News", "Global", "World", "National", "International", "Central", "Bank",
     "Monetary", "Policy", "Rate", "Rates", "Interest", "Benchmark", "Inflation",
     "System", "Model", "Release", "Generation", "Concerns", "Unchanged", "Steady",
+    "Earthquake", "Earthquakes", "Flood", "Floods", "Wildfire", "Wildfires",
+    "Storm", "Hurricane", "Cyclone", "Typhoon", "Explosion", "Blast", "Fire",
+    "Crash", "Shooting", "Attack", "Attacks", "Strike", "Strikes", "Protest",
+    "Protests", "Police", "Court", "Parliament", "Government", "President",
+    "Minister", "Authorities", "Military", "Troops", "Lawmakers", "Investors",
+    "Markets", "Shares", "Stocks", "Prices", "Economy", "Election", "Elections",
+    "Voters", "Summit", "Talks", "Dead", "Killed", "Dozens", "Hundreds",
 }
 
 

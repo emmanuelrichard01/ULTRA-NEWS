@@ -320,13 +320,27 @@ export async function fetchSources(): Promise<SourceInfo[]> {
 // Briefing
 // ==========================================================================
 
+export interface FetchBriefingOptions {
+  region?: string;
+  topic?: string;
+  hours?: number;
+}
+
 /**
  * Today's corroborated stories, digested. The backend caches it per hour and
  * per story set, so a five-minute revalidation here is a cache read upstream.
  */
-export async function fetchBriefing(): Promise<Briefing | null> {
+export async function fetchBriefing(
+  options: FetchBriefingOptions = {}
+): Promise<Briefing | null> {
   try {
-    const res = await fetch(`${API_URL}/api/v1/briefing`, {
+    const params = new URLSearchParams();
+    if (options.region && options.region !== 'global') params.set('region', options.region);
+    if (options.topic) params.set('topic', options.topic);
+    if (options.hours) params.set('hours', String(options.hours));
+    const qs = params.toString();
+    const url = `${API_URL}/api/v1/briefing${qs ? `?${qs}` : ''}`;
+    const res = await fetch(url, {
       headers: serverHeaders(),
       next: { revalidate: 300, tags: ['briefing'] },
     });

@@ -1,55 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { pickBestEnglishVoice, splitSpeechChunks } from '@/lib/speech';
 
 /**
- * Listen — read text aloud with the browser's own speech synthesis.
+ * ListenButton — enhanced client-side spoken playback for short answers
+ * (e.g. Ask the Wire Room) and fallback controls.
  *
- * No audio files, no TTS vendor, nothing leaves the device. The text passed
- * in is the text on the page, caveats included.
- *
- * Read as a queue of sentences, not one utterance, because of two Chrome
- * defects that made the first version silently fail:
- *
- *   - Chrome's online voices stop partway through a long utterance with no
- *     event at all — a brief is far past the limit. Short utterances never
- *     reach it.
- *   - speak() in the same tick as cancel() is sometimes dropped. The queue
- *     starts on the next tick after a cancel.
- *
- * Sentence boundaries also give honest progress (sentence n of m), where
- * `onboundary` fires inconsistently across engines and voices.
+ * Uses shared broadcast text normalization (`$4.2B`, `%`, acronyms, stripped
+ * citations) + ranked natural/neural platform voice selection + speed toggle.
  */
 
 const subscribe = () => () => {};
 const hasSpeech = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+const SPEEDS = [1, 1.25, 1.5] as const;
 
-/** Prefer a natural-sounding English voice when the platform offers one. */
-function pickVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices();
-  return (
-    voices.find((v) => /en[-_](GB|US)/i.test(v.lang) && /natural|neural|premium|enhanced/i.test(v.name)) ??
-    voices.find((v) => /en[-_](GB|US)/i.test(v.lang) && v.localService) ??
-    voices.find((v) => v.lang.startsWith('en'))
-  );
-}
-
-/** Sentences, with long ones split at a comma or space so none runs past ~220 chars. */
-export function toChunks(text: string): string[] {
-  const sentences = text.replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) ?? [];
-  const chunks: string[] = [];
-  for (const raw of sentences) {
-    let s = raw.trim();
-    while (s.length > 220) {
-      const cut = Math.max(s.lastIndexOf(', ', 220), s.lastIndexOf(' ', 220));
-      const at = cut > 80 ? cut + 1 : 220;
-      chunks.push(s.slice(0, at).trim());
-      s = s.slice(at).trim();
-    }
-    if (s) chunks.push(s);
-  }
-  return chunks;
-}
+export { splitSpeechChunks as toChunks };
 
 export default function ListenButton({
   text,
@@ -63,17 +29,18 @@ export default function ListenButton({
   const supported = useSyncExternalStore(subscribe, hasSpeech, () => false);
   const [state, setState] = useState<'idle' | 'playing' | 'paused'>('idle');
   const [progress, setProgress] = useState(0);
-  // Incremented on every start/stop, so callbacks from an abandoned run
-  // (cancel() fires onend/onerror on the utterance it kills) are ignored.
+  const [speedIdx, setSpeedIdx] = useState(0);
   const runRef = useRef(0);
+  const rateRef = useRef<number>(SPEEDS[0]);
+
+  useEffect(() => {
+    rateRef.current = SPEEDS[speedIdx];
+  }, [speedIdx]);
 
   useEffect(() => {
     if (!hasSpeech()) return;
-    // Voices load asynchronously in Chrome; touching the list starts that.
     window.speechSynthesis.getVoices();
     return () => {
-      // The LATEST run counter is the point: bumping it invalidates any queued
-      // sentence callbacks from the run that is being torn down.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       runRef.current++;
       window.speechSynthesis.cancel();
@@ -89,13 +56,14 @@ export default function ListenButton({
     setProgress(0);
   };
 
-  const start = () => {
+  const start = (rateOverride?: number) => {
     const synth = window.speechSynthesis;
-    const chunks = toChunks(text);
+    const chunks = splitSpeechChunks(text);
     if (chunks.length === 0) return;
     const run = ++runRef.current;
     synth.cancel();
-    const voice = pickVoice();
+    const voice = pickBestEnglishVoice();
+    const rate = rateOverride ?? rateRef.current;
 
     const speakAt = (i: number) => {
       if (run !== runRef.current) return;
@@ -107,14 +75,13 @@ export default function ListenButton({
       const u = new SpeechSynthesisUtterance(chunks[i]);
       if (voice) u.voice = voice;
       u.lang = voice?.lang ?? 'en-GB';
-      u.rate = 1.02;
+      u.rate = rate;
       u.onend = () => {
         if (run !== runRef.current) return;
         setProgress((i + 1) / chunks.length);
-        speakAt(i + 1);
+        setTimeout(() => speakAt(i + 1), 110);
       };
       u.onerror = (e) => {
-        // "interrupted"/"canceled" are our own stop(); anything else ends the run.
         if (run !== runRef.current || e.error === 'interrupted' || e.error === 'canceled') return;
         setState('idle');
         setProgress(0);
@@ -124,7 +91,6 @@ export default function ListenButton({
 
     setState('playing');
     setProgress(0);
-    // Next tick, not now: speak() straight after cancel() is dropped by Chrome.
     setTimeout(() => speakAt(0), 60);
   };
 
@@ -140,6 +106,15 @@ export default function ListenButton({
     }
   };
 
+  const cycleSpeed = () => {
+    const next = (speedIdx + 1) % SPEEDS.length;
+    setSpeedIdx(next);
+    rateRef.current = SPEEDS[next];
+    if (state === 'playing') {
+      start(SPEEDS[next]);
+    }
+  };
+
   return (
     <span className={`inline-flex items-center gap-1 ${className}`}>
       <button
@@ -148,7 +123,6 @@ export default function ListenButton({
         aria-pressed={state === 'playing'}
         className="pill pill-outline group relative overflow-hidden !py-2 text-[13px]"
       >
-        {/* Progress fills the pill from the left, sentence by sentence. */}
         <span
           aria-hidden="true"
           className="absolute inset-y-0 left-0 bg-[var(--accent)]/10 transition-[width] duration-500"
@@ -160,8 +134,8 @@ export default function ListenButton({
               {[0, 1, 2].map((i) => (
                 <span
                   key={i}
-                  className="w-[2.5px] origin-bottom rounded-full bg-[var(--accent)] motion-safe:animate-[eq_900ms_ease-in-out_infinite]"
-                  style={{ height: '100%', animationDelay: `${i * 150}ms` }}
+                  className="w-[2px] rounded-full bg-[var(--accent)] animate-pulse"
+                  style={{ height: `${8 + ((i * 3) % 6)}px`, animationDelay: `${i * 140}ms` }}
                 />
               ))}
             </span>
@@ -170,20 +144,32 @@ export default function ListenButton({
               <path d="M8 5v14l11-7z" />
             </svg>
           )}
-          {state === 'idle' ? label : state === 'playing' ? 'Pause' : 'Resume'}
+          <span>{state === 'playing' ? 'Pause' : state === 'paused' ? 'Resume' : label}</span>
         </span>
       </button>
+
       {state !== 'idle' && (
-        <button
-          type="button"
-          onClick={stop}
-          aria-label="Stop reading"
-          className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--foreground-subtle)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
-        >
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <rect x="5" y="5" width="14" height="14" rx="2" />
-          </svg>
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={cycleSpeed}
+            title="Playback speed"
+            className="font-data rounded-full border border-[var(--border)] px-2 py-1.5 text-[11px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+          >
+            {SPEEDS[speedIdx]}×
+          </button>
+          <button
+            type="button"
+            onClick={stop}
+            aria-label="Stop listening"
+            title="Stop"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+              <rect x="2" y="2" width="8" height="8" rx="1" />
+            </svg>
+          </button>
+        </>
       )}
     </span>
   );

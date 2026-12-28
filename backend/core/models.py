@@ -67,6 +67,14 @@ class Source(models.Model):
         NEWS = 'news', 'News Outlet'
         PRIMARY = 'primary', 'Primary Source (Gov/Corporate)'
 
+    class SourceRole(models.TextChoices):
+        WIRE_SERVICE = 'wire_service', 'Wire Service'
+        MAJOR_NEWSROOM = 'major_newsroom', 'Major Newsroom'
+        SPECIALIST = 'specialist', 'Specialist Publication'
+        REGIONAL_NEWSROOM = 'regional_newsroom', 'Regional Newsroom'
+        PRIMARY_INSTITUTION = 'primary_institution', 'Primary Institution'
+        AGGREGATOR = 'aggregator', 'Aggregator'
+
     class TrustTier(models.TextChoices):
         AUTO_PUBLISH = 'auto_publish', 'Auto Publish'
         REVIEW_QUEUE = 'review_queue', 'Review Queue'
@@ -79,6 +87,28 @@ class Source(models.Model):
             "Registrable domain identifying the publisher. Multiple feeds from one "
             "newsroom share a domain and count as a SINGLE independent source."
         ),
+    )
+    region = models.CharField(
+        max_length=32, blank=True, default='global', db_index=True,
+        help_text="Primary editorial coverage region (global, africa, europe, americas, asia, middle-east, oceania).",
+    )
+    country = models.CharField(
+        max_length=64, blank=True, default='',
+        help_text="Country of editorial headquarters (ISO alpha-2 or country name).",
+    )
+    language = models.CharField(
+        max_length=16, blank=True, default='en',
+        help_text="BCP 47 primary feed language tag.",
+    )
+    parent_organization = models.CharField(
+        max_length=160, blank=True, default='',
+        help_text="Verified parent media organisation or institution where known.",
+    )
+    source_role = models.CharField(
+        max_length=32,
+        choices=SourceRole.choices,
+        default=SourceRole.MAJOR_NEWSROOM,
+        help_text="Editorial role separating wire services, original newsrooms, and official primary sources.",
     )
     scraper_type = models.CharField(max_length=50, default='rss')
     source_type = models.CharField(
@@ -128,13 +158,17 @@ class Source(models.Model):
     # markedly better manners toward the outlets we depend on.
     etag = models.CharField(max_length=300, blank=True)
     last_modified = models.CharField(max_length=120, blank=True)
-    
-    # V3 Phase 3: Trust Graph Metrics
+
+    # V3/V5 Trust Graph Metrics (strictly separated from ingestion health)
     articles_broken_first = models.PositiveIntegerField(
         default=0, help_text="Number of times this source was the primary (earliest) article in a Corroborated story."
     )
     corroboration_rate = models.FloatField(
         default=0.0, help_text="Percentage of this source's articles that reach the Corroborated tier."
+    )
+    original_reporting_rate = models.FloatField(
+        default=100.0,
+        help_text="Percentage of this source's clustered articles classified as original (non-syndicated) reporting.",
     )
 
     def save(self, *args, **kwargs):
@@ -335,6 +369,14 @@ class Article(models.Model):
     slug = models.SlugField(max_length=500, unique=True, blank=True)
     source = models.ForeignKey(Source, on_delete=models.CASCADE, related_name='articles')
     url = models.URLField(max_length=1000, unique=True)
+    canonical_url = models.URLField(
+        max_length=1000, blank=True, default='', db_index=True,
+        help_text="Deterministic canonical URL with tracking parameters stripped for deduplication.",
+    )
+    author = models.CharField(
+        max_length=255, blank=True, default='',
+        help_text="Publisher-declared byline or correspondent name, when present.",
+    )
     image_url = models.URLField(max_length=1000, blank=True, null=True)
     # Where the publisher's video for this article lives, when it has one:
     # og:video, a video enclosure, an official embed, or the article page itself
@@ -363,6 +405,10 @@ class Article(models.Model):
         help_text="SHA-256 hash of normalized content for deduplication.",
     )
     published_date = models.DateTimeField()
+    source_updated_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="Publisher-declared last-modified / update timestamp when distinct from published_date.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     categories = models.ManyToManyField(Category, related_name='articles', blank=True)
     # V3: Story clustering
@@ -383,6 +429,14 @@ class Article(models.Model):
     wire_credit = models.CharField(
         max_length=64, blank=True, default="",
         help_text="Detected upstream wire agency (e.g. 'AP', 'Reuters', 'AFP', 'NAN') when explicitly credited.",
+    )
+    independence_group_id = models.CharField(
+        max_length=64, blank=True, default="", db_index=True,
+        help_text="Reporting-origin group linking syndicated reprints or shared parent-org reports so they count once.",
+    )
+    version_count = models.PositiveSmallIntegerField(
+        default=1,
+        help_text="Number of captured revisions for this article (1 = initial capture; >1 = updated/corrected).",
     )
     # V3: Full-text search with stored vector + GIN index
     search_vector = SearchVectorField(null=True)
@@ -414,7 +468,7 @@ class Article(models.Model):
 
     def save(self, *args, **kwargs):
         """
-        Guarantee a unique slug.
+        Guarantee a unique slug and canonical URL.
 
         `slug` is unique *and* blank=True with no default, so every write path
         that didn't hand-roll a slug produced '' — and the second such row hit a
@@ -422,11 +476,18 @@ class Article(models.Model):
         shell, fixtures and tests to trip over it. Generating here makes the
         invariant hold no matter who writes the row.
         """
+        update_fields = kwargs.get('update_fields')
         if not self.slug:
             self.slug = self._build_unique_slug()
-            update_fields = kwargs.get('update_fields')
             if update_fields is not None and 'slug' not in update_fields:
-                kwargs['update_fields'] = list(update_fields) + ['slug']
+                update_fields = list(update_fields) + ['slug']
+                kwargs['update_fields'] = update_fields
+        if not self.canonical_url and self.url:
+            from core.url_safety import canonicalize_url
+
+            self.canonical_url = canonicalize_url(self.url)[:1000]
+            if update_fields is not None and 'canonical_url' not in update_fields:
+                kwargs['update_fields'] = list(update_fields) + ['canonical_url']
         super().save(*args, **kwargs)
 
     def _build_unique_slug(self) -> str:
@@ -541,4 +602,178 @@ class AlertDelivery(models.Model):
 
     def __str__(self):
         return f"AlertDelivery({self.rule_name} -> {self.channel}: {self.story_id})"
+
+
+class ArticleVersion(models.Model):
+    """
+    Compact immutable revision snapshot for an Article.
+
+    Preserves prior headlines, excerpts, and explicit correction/retraction
+    notes without storing megabytes of raw HTML (sized for Neon's 512 MB cap).
+    Never silently overwrites a corrected article.
+    """
+    class VersionReason(models.TextChoices):
+        INITIAL = 'initial', 'Initial Capture'
+        TITLE_UPDATE = 'title_update', 'Headline Revision'
+        MATERIAL_EDIT = 'material_edit', 'Material Edit'
+        CORRECTION = 'correction', 'Explicit Correction'
+        RETRACTION = 'retraction', 'Retraction'
+
+    article = models.ForeignKey(Article, on_delete=models.CASCADE, related_name='versions')
+    version_number = models.PositiveSmallIntegerField(default=1)
+    title = models.CharField(max_length=500)
+    excerpt = models.TextField(blank=True)
+    content_hash = models.CharField(max_length=64, blank=True, default='')
+    captured_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    source_updated_at = models.DateTimeField(null=True, blank=True)
+    version_reason = models.CharField(
+        max_length=24,
+        choices=VersionReason.choices,
+        default=VersionReason.INITIAL,
+        db_index=True,
+    )
+    correction_note = models.CharField(max_length=400, blank=True, default='')
+
+    class Meta:
+        ordering = ['-captured_at', '-version_number']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['article', 'version_number'],
+                name='uniq_article_version_number',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['version_reason', '-captured_at'], name='artver_reason_captured_idx'),
+        ]
+
+    def __str__(self):
+        return f"ArticleVersion({self.article_id} v{self.version_number} {self.version_reason})"
+
+
+class StoryClaim(models.Model):
+    """
+    Atomic, independently evaluable factual claim inside a Story cluster.
+
+    Separates broad story status from claim-level verification so a story can
+    carry corroborated core facts alongside disputed figures or attributed-only
+    official assertions.
+    """
+    class ClaimType(models.TextChoices):
+        FACT = 'fact', 'Factual Proposition'
+        ATTRIBUTION = 'attribution', 'Attributed Statement'
+        FIGURE = 'figure', 'Quantitative Figure'
+        TIMELINE = 'timeline', 'Timeline Event'
+        DISCREPANCY = 'discrepancy', 'Disputed Detail'
+
+    class LegacyStatus(models.TextChoices):
+        CORROBORATED = 'corroborated', 'Corroborated'
+        DEVELOPING = 'developing', 'Developing'
+        SINGLE_SOURCE = 'single_source_unconfirmed', 'Single Source Unconfirmed'
+        NOT_SEEN = 'not_seen_on_wire', 'Not Seen on Wire'
+
+    class ExpandedStatus(models.TextChoices):
+        CORROBORATED = 'corroborated', 'Corroborated'
+        DEVELOPING = 'developing', 'Developing'
+        SINGLE_SOURCE = 'single_source_unconfirmed', 'Single Source Unconfirmed'
+        NOT_SEEN = 'not_seen_on_wire', 'Not Seen on Wire'
+        DISPUTED = 'disputed', 'Disputed'
+        UNSUPPORTED = 'unsupported', 'Unsupported'
+        CONTRADICTED = 'contradicted', 'Contradicted'
+        PARTIALLY_SUPPORTED = 'partially_supported', 'Partially Supported'
+
+    class EvidenceStrength(models.TextChoices):
+        HIGH = 'high', 'High'
+        MODERATE = 'moderate', 'Moderate'
+        LIMITED = 'limited', 'Limited'
+        INSUFFICIENT = 'insufficient', 'Insufficient'
+
+    story = models.ForeignKey(Story, on_delete=models.CASCADE, related_name='claims')
+    claim_hash = models.CharField(max_length=32)
+    claim_text = models.CharField(max_length=500)
+    claim_type = models.CharField(
+        max_length=24, choices=ClaimType.choices, default=ClaimType.FACT
+    )
+    status = models.CharField(
+        max_length=32, choices=LegacyStatus.choices, default=LegacyStatus.SINGLE_SOURCE
+    )
+    expanded_status = models.CharField(
+        max_length=32, choices=ExpandedStatus.choices, default=ExpandedStatus.SINGLE_SOURCE
+    )
+    evidence_strength = models.CharField(
+        max_length=16, choices=EvidenceStrength.choices, default=EvidenceStrength.LIMITED
+    )
+    independence_group_count = models.PositiveSmallIntegerField(default=1)
+    primary_source_only = models.BooleanField(
+        default=False,
+        help_text="True when supporting evidence traces only to official/primary assertions without independent reporting.",
+    )
+    sensitive_category = models.CharField(
+        max_length=48, blank=True, default='',
+        help_text="High-impact claim category (casualties, military_attribution, election, legal_allegation, public_health, market_moving).",
+    )
+    methodology_version = models.CharField(max_length=32, default='evidence-graph-v1')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-independence_group_count', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['story', 'claim_hash'],
+                name='uniq_story_claim_hash',
+            ),
+        ]
+
+    def __str__(self):
+        return f"StoryClaim({self.story_id}: {self.claim_text[:60]})"
+
+
+class ClaimEvidence(models.Model):
+    """
+    Traceable link from an Article to a StoryClaim with explicit stance,
+    directness, evidence class, and reporting-origin independence group.
+    """
+    class Stance(models.TextChoices):
+        SUPPORTS = 'supports', 'Supports'
+        CONTRADICTS = 'contradicts', 'Contradicts'
+        MENTIONS = 'mentions', 'Mentions'
+        ATTRIBUTES = 'attributes', 'Attributes'
+        CONTEXTUALISES = 'contextualises', 'Contextualises'
+        UNCLEAR = 'unclear', 'Unclear'
+
+    class Directness(models.TextChoices):
+        DIRECT = 'direct', 'Direct'
+        REPORTED = 'reported', 'Reported'
+        INFERRED = 'inferred', 'Inferred'
+
+    class EvidenceClass(models.TextChoices):
+        PRIMARY = 'primary', 'Primary Document'
+        FIRSTHAND = 'firsthand_reporting', 'Firsthand Reporting'
+        SECONDARY = 'secondary_reporting', 'Secondary Reporting'
+        WIRE_REPRINT = 'wire_reprint', 'Wire Reprint'
+        OFFICIAL_STATEMENT = 'official_statement', 'Official Statement'
+        EXPERT_ANALYSIS = 'expert_analysis', 'Expert Analysis'
+
+    claim = models.ForeignKey(StoryClaim, on_delete=models.CASCADE, related_name='evidence_links')
+    article = models.ForeignKey(Article, on_delete=models.CASCADE, related_name='claim_evidence_links')
+    stance = models.CharField(max_length=20, choices=Stance.choices, default=Stance.SUPPORTS)
+    directness = models.CharField(max_length=16, choices=Directness.choices, default=Directness.REPORTED)
+    evidence_class = models.CharField(
+        max_length=24, choices=EvidenceClass.choices, default=EvidenceClass.SECONDARY
+    )
+    independence_group_id = models.CharField(max_length=64, blank=True, default='')
+    span_excerpt = models.CharField(max_length=400, blank=True, default='')
+    rationale = models.CharField(max_length=260, blank=True, default='')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['claim', 'article'],
+                name='uniq_claim_article_evidence',
+            ),
+        ]
+
+    def __str__(self):
+        return f"ClaimEvidence(claim={self.claim_id}, art={self.article_id}, {self.stance})"
+
 

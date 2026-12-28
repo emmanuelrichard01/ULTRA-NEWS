@@ -25,6 +25,11 @@ on:
         required: false
         default: false
         type: boolean
+      backfill_evidence:
+        description: 'Run idempotent v5 evidence backfill (canonical URLs, independence groups, claim ledger, source metadata)'
+        required: false
+        default: false
+        type: boolean
 
 # A run that overruns its slot must not race the next one: two clusterers
 # embedding the same pending articles would create duplicate stories.
@@ -110,6 +115,10 @@ jobs:
       - name: Apply migrations
         run: python manage.py migrate --noinput
 
+      - name: Backfill v5 evidence graph & source metadata (on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_evidence == true }}
+        run: python manage.py backfill_evidence_v5 --days 7 --max-stories 100
+
       # Optional date-window backfill (triggered via workflow_dispatch with
       # backfill_days > 0) to recover stories from missed CI days via archive
       # pagination before normal ingestion.
@@ -122,7 +131,7 @@ jobs:
       - name: Ingest, cluster, refresh momentum
         # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
         # default of 10 would spend 12 minutes of a 25-minute budget on it.
-        run: python manage.py run_pipeline --workers 8 --synthesize 4 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
+        run: python manage.py run_pipeline --workers 8 --synthesize 4 --story-audio 3 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}

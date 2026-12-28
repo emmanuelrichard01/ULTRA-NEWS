@@ -25,8 +25,15 @@ import type { StoryArticle } from '@/lib/types';
  * the first report and their own headline. The elapsed gaps are the analysis.
  */
 
+interface EventTimelineEntry {
+  when: string;
+  event: string;
+  source: string;
+}
+
 interface CorroborationTimelineProps {
   articles: StoryArticle[];
+  eventTimeline?: EventTimelineEntry[];
 }
 
 function formatLag(minutes: number): string {
@@ -39,20 +46,17 @@ function formatLag(minutes: number): string {
   return `+${days}d ${hours % 24}h`;
 }
 
-export default function CorroborationTimeline({ articles }: CorroborationTimelineProps) {
+export default function CorroborationTimeline({
+  articles,
+  eventTimeline = [],
+}: CorroborationTimelineProps) {
   const [expanded, setExpanded] = useState(false);
+  const [viewMode, setViewMode] = useState<'publication' | 'event'>('publication');
 
-  /*
-    Grouped by PUBLISHER, not by feed name.
-
-    This filtered on `source.name`, which counted "BBC News" and "BBC World" as
-    two independent confirmations of the same story. The heading then reported
-    17 outlets directly beneath a masthead reading "Corroborated by 16" — the
-    backend having grouped correctly on publisher domain. See lib/outlets.ts.
-  */
   const outlets = groupByOutlet(articles);
   if (outlets.length === 0) return null;
 
+  const hasEvents = eventTimeline.length > 0;
   const mergedFeeds = mergedFeedCount(outlets);
   const origin = outlets[0].firstPublishedAt;
   const visible = expanded ? outlets : outlets.slice(0, 6);
@@ -60,35 +64,90 @@ export default function CorroborationTimeline({ articles }: CorroborationTimelin
 
   return (
     <section aria-labelledby="timeline-heading" className="border-t border-[var(--border)] py-12">
-      <p className="eyebrow mb-3">Evidence · publication order</p>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="eyebrow">
+          Evidence · {viewMode === 'publication' ? 'publication order' : 'reported event time'}
+        </p>
+        {hasEvents && (
+          <div className="inline-flex rounded-full border border-[var(--border)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('publication')}
+              aria-pressed={viewMode === 'publication'}
+              className={`font-data rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+                viewMode === 'publication'
+                  ? 'bg-[var(--foreground)] text-[var(--background)]'
+                  : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              Publication time
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('event')}
+              aria-pressed={viewMode === 'event'}
+              className={`font-data rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+                viewMode === 'event'
+                  ? 'bg-[var(--foreground)] text-[var(--background)]'
+                  : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              Event time ({eventTimeline.length})
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="timeline-heading" className="text-display-lg font-display text-[var(--foreground)]">
-          How this was corroborated
+          {viewMode === 'publication' ? 'How this was corroborated' : 'Event chronology'}
         </h2>
         <span className="font-data text-[12px] text-[var(--foreground-subtle)]">
           {outlets.length} independent {outlets.length === 1 ? 'newsroom' : 'newsrooms'}
         </span>
       </div>
       <p className="text-body-sm measure mb-8 mt-1.5 text-[var(--foreground-muted)]">
-        Each newsroom the first time it published, in order, with the time
-        elapsed since the story broke.
-        {/*
-          Stated rather than hidden. Merging two feeds into one row is the
-          product's central rule enforcing itself, and showing the reader it
-          happened is more convincing than a count that silently already
-          accounts for it.
-        */}
-        {mergedFeeds > 0 && (
+        {viewMode === 'publication' ? (
           <>
-            {' '}
-            <span className="text-[var(--foreground-subtle)]">
-              {mergedFeeds === 1
-                ? 'One feed is merged into its newsroom below — a newsroom cannot corroborate itself.'
-                : `${mergedFeeds} feeds are merged into their newsrooms below — a newsroom cannot corroborate itself.`}
-            </span>
+            Each newsroom the first time it published, in order, with the time elapsed since the story broke.
+            {mergedFeeds > 0 && (
+              <>
+                {' '}
+                <span className="text-[var(--foreground-subtle)]">
+                  {mergedFeeds === 1
+                    ? 'One feed is merged into its newsroom below — a newsroom cannot corroborate itself.'
+                    : `${mergedFeeds} feeds are merged into their newsrooms below — a newsroom cannot corroborate itself.`}
+                </span>
+              </>
+            )}
           </>
+        ) : (
+          'When real-world developments occurred according to dated reporting, kept separate from article publication timestamps.'
         )}
       </p>
+
+      {viewMode === 'event' && hasEvents ? (
+        <ol className="relative space-y-5 border-l border-[var(--border)] pl-6">
+          {eventTimeline.map((ev, idx) => (
+            <li key={idx} className="relative">
+              <span
+                className="absolute -left-[29px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--accent)] bg-[var(--background)]"
+                aria-hidden="true"
+              />
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-data text-[12px] font-semibold text-[var(--foreground)]">
+                  {ev.when}
+                </span>
+                <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+                  per {ev.source}
+                </span>
+              </div>
+              <p className="text-body-sm mt-1 text-[var(--foreground-muted)]">{ev.event}</p>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <>
 
       <ol className="relative">
         {/* Spine */}
@@ -134,6 +193,16 @@ export default function CorroborationTimeline({ articles }: CorroborationTimelin
                 >
                   {formatDistanceToNow(when, { addSuffix: true })}
                 </time>
+                {article.is_syndicated && (
+                  <span className="font-data rounded bg-[var(--accent-secondary)]/12 px-1.5 py-[1px] text-[10.5px] text-[var(--accent-secondary)]">
+                    Wire copy{article.wire_credit ? ` · ${article.wire_credit}` : ''}
+                  </span>
+                )}
+                {(article.version_count ?? 1) > 1 && (
+                  <span className="font-data rounded border border-[var(--border-strong)] px-1.5 py-[1px] text-[10.5px] text-[var(--foreground-muted)]">
+                    v{article.version_count} updated
+                  </span>
+                )}
               </div>
 
               {/* Names the merge on the row it happened, so a reader wondering
@@ -176,6 +245,8 @@ export default function CorroborationTimeline({ articles }: CorroborationTimelin
         >
           Show {hidden} more {hidden === 1 ? 'outlet' : 'outlets'}
         </button>
+      )}
+        </>
       )}
     </section>
   );

@@ -6,6 +6,12 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+# System audio mastering binary (`ffmpeg`) for on-demand story-page studio MP3
+# synthesis (-16 LUFS EBU R128 broadcast normalization).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install dependencies first (cached layer)
 COPY requirements.txt .
 RUN pip install --upgrade pip \

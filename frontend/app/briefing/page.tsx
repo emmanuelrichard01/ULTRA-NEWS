@@ -10,6 +10,11 @@ import {
   BriefingAudioTrigger,
   BriefingChapterButton,
 } from '@/components/BriefingAudioPlayer';
+import {
+  BRIEFING_REGIONS,
+  BriefingExportButtons,
+  BriefingRegionBar,
+} from '@/components/BriefingControls';
 import ShareMenu from '@/components/ShareMenu';
 import { RankedList } from '@/components/cards';
 import { fetchBriefing } from '@/lib/api';
@@ -18,15 +23,6 @@ import { formatModelName } from '@/lib/text';
 import { relativeTime } from '@/lib/time';
 import { CATEGORY_MAP, type BriefingItem, type StoryDetail } from '@/lib/types';
 import { ArrowRight } from '@/components/icons';
-
-/**
- * The Briefing — today's corroborated stories, in two minutes.
- *
- * The editions answer "what is there?"; this answers "what happened?". It is
- * built by the backend from stories at least two independent newsrooms have
- * filed on (core/services/briefing.py), so the most-skimmed page on the site
- * never leads with a single unconfirmed report. Every line cites its story.
- */
 
 export const metadata: Metadata = {
   title: 'The Briefing',
@@ -37,7 +33,6 @@ export const metadata: Metadata = {
 
 export const revalidate = 300;
 
-/** ~230 words a minute, rounded up, never under one. */
 function readingMinutes(texts: string[]): number {
   const words = texts.join(' ').split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.ceil(words / 230));
@@ -53,6 +48,7 @@ function asStory(item: BriefingItem): StoryDetail {
     last_updated_at: item.last_updated_at,
     source_count: item.independent_count,
     independent_count: item.independent_count,
+    original_reporting_count: item.original_reporting_count,
     velocity_score: 0,
     status: 'developing',
     image_url: item.image_url,
@@ -62,19 +58,32 @@ function asStory(item: BriefingItem): StoryDetail {
   };
 }
 
-export default async function BriefingPage() {
-  const briefing = await fetchBriefing();
+interface BriefingPageProps {
+  searchParams?: Promise<{ region?: string; topic?: string }>;
+}
+
+export default async function BriefingPage({ searchParams }: BriefingPageProps) {
+  const resolved = searchParams ? await searchParams : {};
+  const rawRegion = (resolved.region || 'global').toLowerCase();
+  const validRegion = BRIEFING_REGIONS.some((r) => r.id === rawRegion) ? rawRegion : 'global';
+  const regionLabel = BRIEFING_REGIONS.find((r) => r.id === validRegion)?.label ?? 'Global';
+
+  const briefing = await fetchBriefing({
+    region: validRegion,
+    topic: resolved.topic || undefined,
+  });
 
   if (!briefing || briefing.items.length === 0) {
     return (
       <div className="mx-auto max-w-2xl py-20 text-center">
-        <p className="eyebrow mb-4 justify-center">The Briefing</p>
-        <h1 className="text-display-xl font-display text-[var(--foreground)]">Nothing confirmed yet today</h1>
+        <p className="eyebrow mb-4 justify-center">The Briefing · {regionLabel}</p>
+        <h1 className="text-display-xl font-display text-[var(--foreground)]">Nothing confirmed yet</h1>
         <p className="text-body-lg mx-auto mt-4 max-w-md text-[var(--foreground-muted)]">
-          The Briefing only includes stories a second independent newsroom has
-          filed on. None have reached that bar yet — check The Wire for
-          everything as it lands.
+          {validRegion === 'global'
+            ? 'The Briefing only includes stories a second independent newsroom has filed on. Check The Wire for everything as it lands.'
+            : `No stories reached two independent reporting outlets for the ${regionLabel} edition in the current window.`}
         </p>
+        <BriefingRegionBar activeRegion={validRegion} />
         <Link href="/" className="pill pill-solid group mt-8">
           Go to The Wire <ArrowRight className="nudge-arrow" />
         </Link>
@@ -98,11 +107,9 @@ export default async function BriefingPage() {
   ].join(' ');
   const outlets = new Set(briefing.items.flatMap((i) => i.sources)).size;
   const [lead, ...rest] = briefing.items;
+  const diff = briefing.changes_since_previous;
+  const health = briefing.coverage_health;
 
-  /**
-   * The Briefing as an ItemList of the stories it summarises, in rank order —
-   * what the page is, stated for crawlers, with the date it describes.
-   */
   const structuredData = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -140,7 +147,7 @@ export default async function BriefingPage() {
         {/* ------------------------------------------------------ masthead */}
         <header className="border-b border-[var(--border)] pb-10 text-center">
           <p className="eyebrow mb-5 justify-center">
-            The Briefing ·{' '}
+            The Briefing · {regionLabel} ·{' '}
             <time dateTime={generated.toISOString()} suppressHydrationWarning>
               {generated.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
             </time>
@@ -153,20 +160,70 @@ export default async function BriefingPage() {
             filed on in the last {briefing.window_hours} hours. Every line links to
             the story behind it.
           </p>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <BriefingRegionBar activeRegion={validRegion} />
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <BriefingAudioTrigger />
             <ShareMenu
-              path="/briefing"
-              title="The Briefing — today, confirmed"
+              path={validRegion === 'global' ? '/briefing' : `/briefing?region=${validRegion}`}
+              title={`The Briefing (${regionLabel}) — today, confirmed`}
               evidence={`${briefing.items.length} stories confirmed by independent newsrooms`}
               cardPath="/briefing/opengraph-image"
               align="left"
             />
+            <BriefingExportButtons briefing={briefing} />
             <span className="font-data text-[12px] text-[var(--foreground-subtle)]">
               {minutes} min read · {outlets} newsrooms
             </span>
           </div>
         </header>
+
+        {/* Incomplete-source disclosure banner (Blueprint §12.4 gate #6) */}
+        {health?.sources_incomplete && health.coverage_note && (
+          <div
+            role="status"
+            className="mt-6 border-l-2 border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/[0.07] px-4 py-3 text-[12.5px] text-[var(--foreground-muted)]"
+          >
+            <span className="font-data mr-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">
+              Coverage notice
+            </span>
+            {health.coverage_note}
+          </div>
+        )}
+
+        {/* "What changed since previous briefing" strip (Blueprint §15) */}
+        {diff?.has_previous && (diff.new_stories.length > 0 || diff.escalated_stories.length > 0) && (
+          <section
+            aria-label="What changed since the previous briefing"
+            className="mt-6 border border-[var(--border)] bg-[var(--surface)] px-5 py-4"
+          >
+            <p className="eyebrow mb-2">What changed since the previous briefing</p>
+            <p className="text-body-sm text-[var(--foreground-muted)]">{diff.summary}</p>
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {diff.new_stories.slice(0, 3).map((s) => (
+                <li key={s.slug}>
+                  <Link
+                    href={`/story/${s.slug}`}
+                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent)]/8 px-3 py-1 text-[11px] text-[var(--foreground)] hover:border-[var(--accent)]"
+                  >
+                    <span className="text-[var(--accent)]">NEW</span>
+                    <span className="max-w-[240px] truncate">{s.title}</span>
+                  </Link>
+                </li>
+              ))}
+              {diff.escalated_stories.slice(0, 3).map((s) => (
+                <li key={s.slug}>
+                  <Link
+                    href={`/story/${s.slug}`}
+                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                  >
+                    <span>+{s.delta} outlets</span>
+                    <span className="max-w-[220px] truncate">{s.title}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* ------------------------------------------------------ overview */}
         <section aria-label="Overview" className="mx-auto max-w-3xl border-b border-[var(--border)] py-12">
@@ -178,7 +235,8 @@ export default async function BriefingPage() {
               ? `Synthesised by ${formatModelName(briefing.model)} from the stories below. Not human-edited. Check against the original reporting.`
               : 'Assembled directly from the stories below without a language model.'}{' '}
             Updated{' '}
-            <span suppressHydrationWarning>{relativeTime(generated)}</span>.
+            <span suppressHydrationWarning>{relativeTime(generated)}</span>
+            {briefing.methodology_version ? ` · ${briefing.methodology_version}` : ''}.
           </p>
         </section>
 

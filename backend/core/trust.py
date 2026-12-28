@@ -23,16 +23,20 @@ def compute_trust_graph():
     logger.info("Computing trust graph...")
 
     corroborated = Q(articles__story__status=Story.Status.CORROBORATED)
+    clustered = Q(articles__story__isnull=False)
+    original_clustered = clustered & Q(articles__is_syndicated=False)
 
     sources = Source.objects.annotate(
         total_articles=Count('articles', distinct=True),
+        clustered_articles=Count('articles', filter=clustered, distinct=True),
+        original_articles=Count('articles', filter=original_clustered, distinct=True),
         corroborated_articles=Count('articles', filter=corroborated, distinct=True),
         broken_first=Count(
             'articles',
             filter=corroborated & Q(articles__is_primary_source=True),
             distinct=True,
         ),
-    ).only('id', 'corroboration_rate', 'articles_broken_first')
+    ).only('id', 'corroboration_rate', 'articles_broken_first', 'original_reporting_rate')
 
     to_update = []
     for source in sources:
@@ -42,11 +46,19 @@ def compute_trust_graph():
             source.corroborated_articles / source.total_articles
         ) * 100.0
         source.articles_broken_first = source.broken_first
+        if source.clustered_articles:
+            source.original_reporting_rate = (
+                source.original_articles / source.clustered_articles
+            ) * 100.0
+        else:
+            source.original_reporting_rate = 100.0
         to_update.append(source)
 
     if to_update:
         Source.objects.bulk_update(
-            to_update, ['corroboration_rate', 'articles_broken_first'], batch_size=200
+            to_update,
+            ['corroboration_rate', 'articles_broken_first', 'original_reporting_rate'],
+            batch_size=200,
         )
 
     logger.info("Trust graph computation complete for %d sources.", len(to_update))

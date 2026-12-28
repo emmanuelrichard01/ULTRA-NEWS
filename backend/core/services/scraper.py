@@ -347,12 +347,19 @@ class FeedNotModified(Exception):
 class FeedResult:
     """Articles plus the cache validators to replay on the next request."""
 
-    def __init__(self, articles: List[Dict[str, Any]], etag: str = "", last_modified: str = "",
-                 entries_seen: int = 0):
+    def __init__(
+        self,
+        articles: List[Dict[str, Any]],
+        etag: str = "",
+        last_modified: str = "",
+        entries_seen: int = 0,
+        existing_entries: Optional[List[Dict[str, Any]]] = None,
+    ):
         self.articles = articles
         self.etag = etag
         self.last_modified = last_modified
         self.entries_seen = entries_seen
+        self.existing_entries = existing_entries or []
 
 
 class BaseScraper(ABC):
@@ -400,13 +407,37 @@ class RSSScraper(BaseScraper):
         if entry_cap and len(entries) > entry_cap:
             entries.sort(key=lambda e: e['published_date'], reverse=True)
             entries = entries[:entry_cap]
-        candidate_urls = [e['url'] for e in entries if e['url']]
+
+        # Reconcile duplicates within the same feed by canonical URL as well as raw URL.
+        deduped_entries: list[dict[str, Any]] = []
+        seen_in_feed: set[str] = set()
+        for e in entries:
+            canon = e.get('canonical_url') or e.get('url') or ''
+            if not canon or canon in seen_in_feed:
+                continue
+            seen_in_feed.add(canon)
+            deduped_entries.append(e)
+        entries = deduped_entries
+
+        candidate_urls = list(
+            {u for e in entries for u in (e['url'], e.get('canonical_url', '')) if u}
+        )
         if callable(skip_urls):
             skip_urls = skip_urls(candidate_urls) if candidate_urls else set()
         skip_urls = skip_urls or set()
 
-        pending = [e for e in entries if e['url'] and e['url'] not in skip_urls]
-        skipped = len(entries) - len(pending)
+        pending = [
+            e for e in entries
+            if e['url']
+            and e['url'] not in skip_urls
+            and (e.get('canonical_url') or '') not in skip_urls
+        ]
+        existing_entries = [
+            self._finalize(e) for e in entries
+            if e['url']
+            and (e['url'] in skip_urls or (e.get('canonical_url') or '') in skip_urls)
+        ]
+        skipped = len(existing_entries)
 
         deep_cap = MAX_DEEP_FETCH_PER_RUN if max_deep_fetch is None else max_deep_fetch
         if deep_cap and len(pending) > deep_cap:
@@ -431,6 +462,7 @@ class RSSScraper(BaseScraper):
             etag=new_etag,
             last_modified=new_last_modified,
             entries_seen=len(entries),
+            existing_entries=existing_entries,
         )
 
     # -- phase 1 -----------------------------------------------------------
@@ -446,6 +478,12 @@ class RSSScraper(BaseScraper):
         Raises FeedFetchError on any transport or parse failure — the caller needs
         to record that as a failure, not silently treat it as "no new articles".
         """
+        from core.url_safety import is_safe_outbound_url
+
+        safe, reason = is_safe_outbound_url(url)
+        if not safe:
+            raise FeedFetchError(f"Blocked unsafe feed URL ({reason})")
+
         headers = {"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml, text/xml, */*"}
         if etag:
             headers["If-None-Match"] = etag
@@ -510,17 +548,34 @@ class RSSScraper(BaseScraper):
         )
 
     def _parse_entry(self, entry) -> Dict[str, Any]:
-        # Handle date parsing — always produce timezone-aware datetimes
-        published_date = None
-        for attr in ('published_parsed', 'updated_parsed'):
-            parsed = getattr(entry, attr, None)
-            if parsed:
-                published_date = datetime.fromtimestamp(mktime(parsed), tz=timezone.utc)
-                break
-        if published_date is None:
-            published_date = datetime.now(tz=timezone.utc)
+        from core.url_safety import canonicalize_url
+
+        # Keep publication timestamp and update timestamp distinct whenever the
+        # publisher supplies both. Always produce timezone-aware UTC datetimes.
+        published_parsed = getattr(entry, 'published_parsed', None)
+        updated_parsed = getattr(entry, 'updated_parsed', None)
+        published_date = (
+            datetime.fromtimestamp(mktime(published_parsed), tz=timezone.utc)
+            if published_parsed
+            else (
+                datetime.fromtimestamp(mktime(updated_parsed), tz=timezone.utc)
+                if updated_parsed
+                else datetime.now(tz=timezone.utc)
+            )
+        )
+        source_updated_at = (
+            datetime.fromtimestamp(mktime(updated_parsed), tz=timezone.utc)
+            if updated_parsed
+            else None
+        )
+        if source_updated_at and abs((source_updated_at - published_date).total_seconds()) < 60:
+            source_updated_at = None
 
         summary = entry.get('summary', '') or entry.get('description', '')
+        raw_url = (entry.get('link', '') or '').strip()
+        canon_url = canonicalize_url(raw_url) or raw_url
+        raw_author = entry.get('author') or entry.get('dc_creator') or ''
+        author = strip_to_text(str(raw_author))[:255] if raw_author else ''
 
         return {
             # Some feeds put markup in <title> — one Sky News item arrived as a
@@ -528,10 +583,13 @@ class RSSScraper(BaseScraper):
             # so strip tags and unescape entities at the boundary rather than
             # leaving every consumer to cope.
             'title': clean_title(entry.get('title', '')) or 'Untitled',
-            'url': entry.get('link', ''),
+            'url': raw_url,
+            'canonical_url': canon_url,
+            'author': author,
             'summary': summary,
             'content': summary,
             'published_date': published_date,
+            'source_updated_at': source_updated_at,
             'image_url': self._entry_image(entry),
             'video_url': self._entry_video(entry),
             'feed_tags': self._entry_tags(entry),
@@ -591,9 +649,23 @@ class RSSScraper(BaseScraper):
             list(pool.map(lambda e: self._enrich(client, e), entries))
 
     def _enrich(self, client: httpx.Client, entry: Dict[str, Any]) -> None:
+        from core.url_safety import is_safe_outbound_url
+
+        safe, reason = is_safe_outbound_url(entry['url'])
+        if not safe:
+            logger.warning("Blocked unsafe article deep-fetch URL (%s): %s", reason, entry['url'][:80])
+            return
+
         try:
             response = client.get(entry['url'])
             response.raise_for_status()
+            # Guard against open-redirect SSRF targets after following redirects.
+            final_url = str(getattr(response, 'url', '') or '')
+            if final_url:
+                final_safe, final_reason = is_safe_outbound_url(final_url)
+                if not final_safe:
+                    logger.warning("Blocked unsafe redirect target (%s): %s", final_reason, final_url[:80])
+                    return
             if len(response.content) > MAX_ARTICLE_BYTES:
                 logger.debug("Skipping oversized page %s", entry['url'][:80])
                 return
@@ -654,20 +726,25 @@ class RSSScraper(BaseScraper):
 
     @staticmethod
     def _finalize(entry: Dict[str, Any]) -> Dict[str, Any]:
-        content = entry['content']
+        content = entry.get('content') or entry.get('summary') or ''
+        title = entry.get('title') or ''
+        url = entry.get('url') or ''
         return {
-            'title': entry['title'],
-            'url': entry['url'],
+            'title': title,
+            'url': url,
+            'canonical_url': entry.get('canonical_url') or url,
+            'author': entry.get('author') or '',
             'content': sanitize_html(content),
             'excerpt': generate_excerpt(content),
-            'content_hash': generate_content_hash(f"{entry['title']} {content}"),
-            'published_date': entry['published_date'],
-            'image_url': entry['image_url'],
+            'content_hash': generate_content_hash(f"{title} {content}"),
+            'published_date': entry.get('published_date'),
+            'source_updated_at': entry.get('source_updated_at'),
+            'image_url': entry.get('image_url'),
             # Pages whose URL says they are video (/video/, /watch/) count even
             # when no page was fetched — the feed item IS the clip.
-            'video_url': entry.get('video_url') or (entry['url'] if looks_like_video_page(entry['url']) else None),
+            'video_url': entry.get('video_url') or (url if looks_like_video_page(url) else None),
             'feed_tags': entry.get('feed_tags') or [],
-            'deep_fetch_success': entry['deep_fetch_success'],
+            'deep_fetch_success': bool(entry.get('deep_fetch_success', False)),
         }
 
 

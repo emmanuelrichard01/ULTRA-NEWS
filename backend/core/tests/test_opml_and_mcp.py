@@ -143,19 +143,22 @@ def test_mcp_protocol_lifecycle_and_all_tools(mcp_corpus):
     assert init["result"]["serverInfo"]["name"] == "ultra-news"
     assert server.handle_message({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
 
-    # 2. List tools & resources
+    # 2. List tools & resources — all 5 legacy tools & 2 legacy resources stay intact
     tools_res = server.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tool_names = {t["name"] for t in tools_res["result"]["tools"]}
-    assert tool_names == {
+    legacy_tools = {
         "get_wire_briefing",
         "search_verified_stories",
         "get_story_dossier",
         "check_claim_corroboration",
         "list_source_trust",
     }
+    assert legacy_tools.issubset(tool_names)
+    assert len(tool_names) >= 13
 
     res_list = server.handle_message({"jsonrpc": "2.0", "id": 3, "method": "resources/list"})
-    assert len(res_list["result"]["resources"]) == 2
+    res_uris = {r["uri"] for r in res_list["result"]["resources"]}
+    assert {"ultranews://briefing/latest", "ultranews://sources/trust"}.issubset(res_uris)
 
     # 3. get_story_dossier returns full verification & syndication picture
     dossier_reply = server.handle_message({
@@ -235,7 +238,10 @@ def test_mcp_http_discovery_cors_and_jsonrpc_lifecycle(client, mcp_corpus):
     assert body["name"] == "ultra-news"
     assert body["transport"] == "streamable-http"
     assert body["readOnly"] is True
-    assert len(body["tools"]) == 5
+    assert len(body["tools"]) >= 13
+    assert {"get_wire_briefing", "search_verified_stories", "get_story_dossier", "check_claim_corroboration", "list_source_trust"}.issubset(
+        {t["name"] for t in body["tools"]}
+    )
 
     # OPTIONS CORS preflight — including real external-origin browser preflight
     opt = client.options(

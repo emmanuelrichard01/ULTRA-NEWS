@@ -377,14 +377,17 @@ def synthesize_briefing_segments(
         end_sec = round(cursor_sec + seg_dur, 2)
 
         if seg.get("kind") in ("intro", "story"):
-            chapters.append({
+            chapter = {
                 "n": seg["n"],
                 "slug": seg.get("slug"),
                 "label": seg.get("label") or "",
                 "title": seg.get("title") or "",
                 "start_sec": start_sec,
                 "end_sec": end_sec,
-            })
+            }
+            if seg.get("section"):
+                chapter["section"] = seg["section"]
+            chapters.append(chapter)
 
         pcm_parts.append(pcm)
         cursor_sec += seg_dur
@@ -456,7 +459,9 @@ class R2WorkerAudioStorage:
             return 0
         resp = httpx.get(f"{self.base_url}/briefings", headers=self._headers, timeout=20.0)
         resp.raise_for_status()
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(hours=hours)
+        now = datetime.now(tz=timezone.utc)
+        cutoff = now - timedelta(hours=hours)
+        story_cutoff = now - timedelta(hours=max(hours, 168))
         deleted = 0
         for obj in resp.json().get("objects") or []:
             key = obj.get("key") or ""
@@ -467,7 +472,8 @@ class R2WorkerAudioStorage:
                 uploaded_dt = datetime.fromisoformat(uploaded_raw.replace("Z", "+00:00"))
             except ValueError:
                 continue
-            if uploaded_dt < cutoff:
+            effective_cutoff = story_cutoff if key.startswith("briefings/story-") else cutoff
+            if uploaded_dt < effective_cutoff:
                 with contextlib.suppress(Exception):
                     d_resp = httpx.delete(
                         f"{self.base_url}/{key}",
@@ -491,6 +497,252 @@ def _audio_object_key(cache_key: str) -> str:
     # Convert `briefing:v1:2026122814:a1b2c3d4e5f6` -> `briefings/2026122814-a1b2c3d4e5f6.mp3`
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", cache_key.replace("briefing:v1:", "")).strip("-")
     return f"briefings/{slug or 'latest'}.mp3"
+
+
+def _story_audio_object_key(story_slug: str, content_hash: str) -> str:
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", story_slug or "story").strip("-")[:48] or "story"
+    return f"briefings/story-{safe_slug}-{content_hash}.mp3"
+
+
+def build_story_spoken_segments(story) -> list[dict[str, Any]]:
+    """
+    Build a broadcast-ready, conversational anchor script for a single Story page.
+
+    Replaces robotic verbatim DOM reading with natural spoken transitions,
+    pronunciation normalization (`$4.2B`, `%`, acronyms, stripped citations),
+    and section-aligned chapters (`brief`, `facts`, `discrepancies`, `primary`,
+    `questions`) so listeners can jump straight to any part of the dossier.
+    """
+    ai = story.ai_summary if isinstance(getattr(story, "ai_summary", None), dict) else {}
+    lead_raw = (ai.get("consensus_lead") or getattr(story, "summary", "") or getattr(story, "title", "")).strip()
+    if not lead_raw:
+        return []
+
+    ind = int(getattr(story, "independent_count", 1) or 1)
+    orig = min(int(getattr(story, "original_reporting_count", ind) or ind), ind)
+    reprints = max(ind - orig, 0)
+
+    if orig >= 3:
+        status_phrase = f"Corroborated across {orig} independent reporting origins."
+    elif orig == 2:
+        status_phrase = "Developing story, confirmed by 2 independent reporting origins."
+    elif ind >= 2 and reprints > 0:
+        status_phrase = (
+            f"Carried by {ind} publishers, though {reprints} appear to be syndicated wire copies "
+            f"from {orig} original report."
+        )
+    else:
+        status_phrase = "Single-source report on the wire, not yet independently corroborated."
+
+    title_clean = normalize_for_speech(getattr(story, "title", ""))
+    lead_clean = normalize_for_speech(lead_raw)
+
+    # Avoid reading the headline and lead back-to-back if they start identically.
+    if lead_clean.lower()[:32] == title_clean.lower()[:32]:
+        intro_body = f"Ultra News story brief. {status_phrase} {lead_clean}"
+    else:
+        intro_body = f"Ultra News story brief: {title_clean.rstrip('.!?')}. {status_phrase} {lead_clean}"
+
+    segments: list[dict[str, Any]] = [
+        {
+            "n": 0,
+            "kind": "intro",
+            "slug": getattr(story, "slug", None),
+            "section": "brief",
+            "label": "Summary",
+            "title": "Consensus Summary",
+            "text": intro_body.strip(),
+        }
+    ]
+
+    chapter_n = 1
+    key_facts = [
+        kf for kf in (ai.get("key_facts") or [])
+        if isinstance(kf, dict) and kf.get("fact")
+    ][:4]
+    if key_facts:
+        fact_sentences = []
+        for kf in key_facts:
+            fact_text = normalize_for_speech(str(kf["fact"])).rstrip(".!?")
+            sources = kf.get("sources") or []
+            if len(sources) >= 2:
+                fact_sentences.append(f"{fact_text}, noted by {len(sources)} outlets.")
+            else:
+                fact_sentences.append(f"{fact_text}.")
+        segments.append({
+            "n": chapter_n,
+            "kind": "story",
+            "slug": getattr(story, "slug", None),
+            "section": "facts",
+            "label": "Facts",
+            "title": "Key Confirmed Facts",
+            "text": "Key facts in the reporting: " + " ".join(fact_sentences),
+        })
+        chapter_n += 1
+
+    discrepancies = [
+        normalize_for_speech(str(d)).rstrip(".!?") + "."
+        for d in (ai.get("discrepancies") or [])
+        if isinstance(d, str) and d.strip()
+    ][:3]
+    if discrepancies:
+        segments.append({
+            "n": chapter_n,
+            "kind": "story",
+            "slug": getattr(story, "slug", None),
+            "section": "discrepancies",
+            "label": "Disputed",
+            "title": "Where Outlets Disagree",
+            "text": "Where reporting diverges: " + " ".join(discrepancies),
+        })
+        chapter_n += 1
+
+    primary_alignment = normalize_for_speech(str(ai.get("primary_alignment") or ""))
+    if primary_alignment:
+        segments.append({
+            "n": chapter_n,
+            "kind": "story",
+            "slug": getattr(story, "slug", None),
+            "section": "primary",
+            "label": "Primary",
+            "title": "Against Primary Sources",
+            "text": f"Compared against primary documents: {primary_alignment}",
+        })
+        chapter_n += 1
+
+    open_questions = [
+        normalize_for_speech(str(q)).rstrip(".!?") + "?"
+        for q in (ai.get("open_questions") or [])
+        if isinstance(q, str) and q.strip()
+    ][:3]
+    if open_questions:
+        segments.append({
+            "n": chapter_n,
+            "kind": "story",
+            "slug": getattr(story, "slug", None),
+            "section": "questions",
+            "label": "Open",
+            "title": "Still Unanswered",
+            "text": "Still unanswered on the wire: " + " ".join(open_questions),
+        })
+        chapter_n += 1
+
+    outro_text = (
+        f"That completes the story brief across {orig} original report"
+        f"{'s' if orig != 1 else ''}"
+        + (f" and {reprints} syndicated wire cop{'ies' if reprints != 1 else 'y'}" if reprints else "")
+        + ". Inspect the claim ledger and original outlet links below for full provenance."
+    )
+    segments.append({
+        "n": -1,
+        "kind": "outro",
+        "slug": getattr(story, "slug", None),
+        "section": "ledger",
+        "label": "Sign-off",
+        "title": "Sign-off",
+        "text": outro_text,
+    })
+    return segments
+
+
+def ensure_story_audio(
+    story,
+    *,
+    force: bool = False,
+    provider: Any = "default",
+    storage: Any = "default",
+) -> Optional[dict]:
+    """
+    On-demand, permanently cached broadcast audio for a single Story brief.
+
+    Synthesizes ONCE per distinct spoken script hash, caches metadata inside
+    `story.ai_summary['audio']`, and serves via Cloudflare R2 ($0 egress).
+    Returns None cleanly when TTS/storage/ffmpeg is unavailable so the UI
+    degrades transparently to the chapter-aware normalized Web Speech player.
+    """
+    import hashlib
+    import json
+
+    segments = build_story_spoken_segments(story)
+    if not segments:
+        return None
+
+    script_hash = hashlib.blake2s(
+        json.dumps([s["text"] for s in segments], ensure_ascii=False).encode("utf-8"),
+        digest_size=6,
+    ).hexdigest()
+
+    ai = dict(story.ai_summary) if isinstance(getattr(story, "ai_summary", None), dict) else {}
+    existing = ai.get("audio") if isinstance(ai.get("audio"), dict) else None
+    if existing and existing.get("url") and existing.get("script_hash") == script_hash and not force:
+        return existing
+
+    if provider == "default":
+        providers = get_tts_providers()
+    elif isinstance(provider, (list, tuple)):
+        providers = [p for p in provider if p is not None]
+    elif provider is None:
+        providers = []
+    else:
+        providers = [provider]
+
+    store = get_audio_storage() if storage == "default" else storage
+    if not providers or store is None:
+        return None
+
+    lock_key = f"story_audio_lock:{story.id}:{script_hash}"
+    if not cache.add(lock_key, "1", timeout=90):
+        # Another worker is already synthesising this exact brief.
+        return existing if (existing and existing.get("url")) else None
+
+    try:
+        mastered: Optional[MasteredBriefingAudio] = None
+        for candidate in providers:
+            try:
+                mastered = synthesize_briefing_segments(segments, candidate)
+                break
+            except TTSUnavailable as exc:
+                logger.warning(
+                    "Story TTS provider %s failed for '%s' (%s); trying next.",
+                    getattr(candidate, "name", type(candidate).__name__),
+                    story.slug,
+                    str(exc)[:160],
+                )
+        if mastered is None:
+            return None
+
+        object_key = _story_audio_object_key(story.slug, script_hash)
+        public_url = store.upload_mp3(object_key, mastered.mp3_bytes)
+
+        audio_meta = {
+            "url": public_url,
+            "format": "audio/mpeg",
+            "duration_sec": mastered.duration_sec,
+            "size_bytes": len(mastered.mp3_bytes),
+            "provider": mastered.provider,
+            "model": mastered.model,
+            "voice": mastered.voice,
+            "script_hash": script_hash,
+            "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+            "chapters": mastered.chapters,
+        }
+
+        ai["audio"] = audio_meta
+        story.ai_summary = ai
+        story.save(update_fields=["ai_summary"])
+
+        with contextlib.suppress(Exception):
+            from core.invalidation import invalidate_story
+
+            invalidate_story(story.slug)
+
+        return audio_meta
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Story audio generation failed for '%s': %s", story.slug, str(exc)[:200])
+        return None
+    finally:
+        with contextlib.suppress(Exception):
+            cache.delete(lock_key)
 
 
 def ensure_briefing_audio(

@@ -46,7 +46,7 @@ def seed_database() -> dict:
     """
     from core.categorization import seed_all_categories
     from core.models import CorpusState, Source, derive_publisher_domain
-    from core.source_registry import SOURCES
+    from core.source_registry import SOURCES, get_source_metadata
 
     categories = [
         f"{name}: {'Created' if created else 'Exists'}"
@@ -61,6 +61,7 @@ def seed_database() -> dict:
         # host — needed when a feed is served by a syndication host that isn't
         # the newsroom that wrote the articles.
         publisher = s.get("publisher_domain") or derive_publisher_domain(s["url"])
+        meta = get_source_metadata(publisher, s)
 
         obj, created = Source.objects.get_or_create(
             url=s["url"],
@@ -69,6 +70,11 @@ def seed_database() -> dict:
                 "scraper_type": s["scraper_type"],
                 "source_type": s.get("source_type", "news"),
                 "publisher_domain": publisher,
+                "region": meta["region"],
+                "country": meta["country"],
+                "language": meta["language"],
+                "parent_organization": meta["parent_organization"],
+                "source_role": meta["source_role"],
                 "trust_tier": Source.TrustTier.AUTO_PUBLISH,
                 "is_active": True,
                 "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
@@ -86,6 +92,11 @@ def seed_database() -> dict:
                 "name": s["name"],
                 "is_active": True,
                 "publisher_domain": publisher,
+                "region": meta["region"],
+                "country": meta["country"],
+                "language": meta["language"],
+                "parent_organization": meta["parent_organization"],
+                "source_role": meta["source_role"],
                 "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
             }
             changed = [f for f, v in desired.items() if getattr(obj, f) != v]
