@@ -1425,6 +1425,13 @@ a {
     inset 0 -1px 0 rgb(255 255 255 / 0.08);
 }
 
+/* Pre-hydration fallback: ensure the active pill retains crisp contrast
+   before GlassSlidingLens measures and sets data-lens-ready="true". */
+.glass-track:not([data-lens-ready='true']) [aria-pressed='true'] {
+  background: var(--inverse);
+  color: var(--inverse-foreground);
+}
+
 .glass-lens {
   border-radius: var(--radius-pill);
   z-index: 0;

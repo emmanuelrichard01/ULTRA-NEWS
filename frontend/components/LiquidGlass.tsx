@@ -10,9 +10,9 @@ import * as React from "react";
  *     specular rim highlights follow the cursor with ZERO React re-renders and
  *     ZERO background loops at rest ("free at rest").
  *   - `GlassSlidingLens`: measures the active item inside a horizontal pill
- *     track or navigation bar (`[data-glass-active="true"]` or
- *     `[aria-current="page"]` / `[aria-pressed="true"]`) and glides a
- *     refractive glass lens capsule behind it with spring physics.
+ *     track or navigation bar (`[aria-pressed="true"]`, `[aria-current="page"]`,
+ *     or `[data-glass-active="true"]`) and glides a refractive glass lens
+ *     capsule behind it with spring physics.
  */
 
 export function useGlassPointer<T extends HTMLElement>() {
@@ -51,6 +51,7 @@ export function GlassSlidingLens({
   variant = "pill",
   className = "",
 }: GlassSlidingLensProps) {
+  const anchorRef = React.useRef<HTMLSpanElement>(null);
   const [geom, setGeom] = React.useState<{
     left: number;
     top: number;
@@ -60,24 +61,36 @@ export function GlassSlidingLens({
     animated: boolean;
   }>({ left: 0, top: 0, width: 0, height: 0, ready: false, animated: false });
 
-  React.useLayoutEffect(() => {
-    const container = containerRef.current;
+  // Run in useEffect (after React commits parent refs!) and fall back to
+  // `anchorRef.current?.parentElement` so initial mount ALWAYS finds the track.
+  React.useEffect(() => {
+    const container = containerRef.current ?? anchorRef.current?.parentElement;
     if (!container) return;
 
     const measure = () => {
       const target = container.querySelector<HTMLElement>(selector);
       if (!target) {
+        container.removeAttribute("data-lens-ready");
         setGeom((prev) => (prev.ready ? { ...prev, ready: false } : prev));
         return;
       }
 
-      // Compute relative offset inside `container` using offsetLeft/Top so
-      // horizontal scroll containers (Navbar section bar) stay exact.
-      const left = target.offsetLeft;
-      const top = target.offsetTop;
-      const width = target.offsetWidth;
-      const height = target.offsetHeight;
+      // Measure via getBoundingClientRect() + scroll offsets so intermediate
+      // `position: relative` wrappers (like <li> inside Navbar's <ul>) never
+      // zero out the active item's horizontal offset.
+      const cRect = container.getBoundingClientRect();
+      const tRect = target.getBoundingClientRect();
+      const left = tRect.left - cRect.left - container.clientLeft + container.scrollLeft;
+      const top = tRect.top - cRect.top - container.clientTop + container.scrollTop;
+      const width = tRect.width;
+      const height = tRect.height;
       const valid = width > 0 && height > 0;
+
+      if (valid) {
+        container.setAttribute("data-lens-ready", "true");
+      } else {
+        container.removeAttribute("data-lens-ready");
+      }
 
       setGeom((prev) => ({
         left,
@@ -91,8 +104,17 @@ export function GlassSlidingLens({
 
     measure();
     const raf = requestAnimationFrame(() => {
+      measure();
       setGeom((prev) => (prev.ready && !prev.animated ? { ...prev, animated: true } : prev));
     });
+
+    // Re-measure once webfonts finish loading so pill width stays tight to text.
+    let fontsCanceled = false;
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!fontsCanceled) measure();
+      });
+    }
 
     const ro = new ResizeObserver(measure);
     ro.observe(container);
@@ -100,12 +122,11 @@ export function GlassSlidingLens({
     if (activeEl) ro.observe(activeEl);
 
     return () => {
+      fontsCanceled = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
   }, [containerRef, activeKey, selector]);
-
-  if (!geom.ready) return null;
 
   const isNav = variant === "nav";
   const topOffset = isNav ? geom.top + Math.max(0, (geom.height - 32) / 2) : geom.top;
@@ -113,10 +134,13 @@ export function GlassSlidingLens({
 
   return (
     <span
+      ref={anchorRef}
       aria-hidden="true"
       className={`glass-lens pointer-events-none absolute left-0 top-0 ${
         geom.animated ? "glass-lens-animated" : ""
-      } ${isNav ? "glass-lens-nav" : "glass-lens-pill"} ${className}`}
+      } ${isNav ? "glass-lens-nav" : "glass-lens-pill"} ${
+        geom.ready ? "opacity-100" : "opacity-0"
+      } ${className}`}
       style={{
         width: `${geom.width}px`,
         height: `${heightPx}px`,

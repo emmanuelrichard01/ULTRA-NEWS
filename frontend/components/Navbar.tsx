@@ -238,7 +238,7 @@ export default function Navbar() {
         <div
           id="mobile-menu"
           hidden={!isOpen}
-          className="glass-dialog animate-fade-in absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] overflow-y-auto border-t border-[var(--glass-border)] px-4 py-6 sm:px-6 lg:hidden"
+          className="animate-fade-in absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] overflow-y-auto border-t border-[var(--glass-border)] bg-[var(--background)]/97 px-4 py-6 backdrop-blur-2xl sm:px-6 lg:hidden"
         >
           <p className="eyebrow mb-3">Editions</p>
           <ul className="space-y-1">
