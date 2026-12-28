@@ -85,6 +85,9 @@ jobs:
             ~/.cache/fastembed
           key: fastembed-bge-small-en-v1.5-v2
 
+      - name: Install ffmpeg for broadcast audio tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       - run: pip install -r requirements.txt
 
       # Fetch the model BEFORE pytest, deliberately.

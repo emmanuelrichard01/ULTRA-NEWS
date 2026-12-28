@@ -92,6 +92,10 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Install ffmpeg for broadcast MP3 mastering
+        if: ${{ env.AUDIO_STORAGE_URL != '' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       # Keyless self-hosted forks without GEMINI_API_KEY still get $0 open-weight
       # neural briefing audio via Kokoro-82M ONNX when audio storage is configured.
       - name: Install Kokoro-82M ONNX fallback (keyless TTS)
