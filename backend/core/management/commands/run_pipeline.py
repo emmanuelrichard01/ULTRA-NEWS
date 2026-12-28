@@ -48,6 +48,11 @@ class Command(BaseCommand):
                  '0 disables. This is the real spend ceiling for a one-shot run '
                  '— see the note in the source.',
         )
+        parser.add_argument(
+            '--skip-audio', action='store_true',
+            help='Skip briefing audio synthesis during run_pipeline (useful when '
+                 'a dedicated generate_briefing_audio --force step runs right after).',
+        )
 
     def handle(self, *args, **options):
         from django.conf import settings
@@ -141,7 +146,7 @@ class Command(BaseCommand):
         from core.services.briefing import get_briefing_optional
         briefing = get_briefing_optional()
         audio_note = ""
-        if briefing:
+        if briefing and not options.get('skip_audio'):
             try:
                 from core.services.briefing_audio import ensure_briefing_audio
 

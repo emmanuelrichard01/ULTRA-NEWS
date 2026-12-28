@@ -224,6 +224,94 @@ def test_gemini_tts_keeps_style_out_of_verbatim_transcript():
     assert kwargs["config"].speech_config.voice_config.voice == "Charon"
 
 
+def test_gemini_tts_skips_429_exhausted_model_on_subsequent_segments():
+    """Once a Gemini TTS model hits 429 RESOURCE_EXHAUSTED, skip it for remaining segments."""
+    raw_pcm = _tone_pcm(0.2, rate=24000)
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(raw_pcm)
+
+    fake_part = MagicMock()
+    fake_part.inline_data.data = wav_buf.getvalue()
+    fake_part.inline_data.mime_type = "audio/wav"
+    fake_resp = MagicMock()
+    fake_resp.candidates = [MagicMock(content=MagicMock(parts=[fake_part]))]
+
+    calls: list[str] = []
+
+    def fake_generate(*, model, **_kwargs):
+        calls.append(model)
+        if model == "gemini-3.8-flash-tts":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: FreeTier daily quota exceeded")
+        return fake_resp
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.side_effect = fake_generate
+
+    provider = GeminiTTSProvider("test-key")
+    provider._client = fake_client
+
+    out1 = provider.synthesize("First story.")
+    out2 = provider.synthesize("Second story.")
+
+    assert out1.model == "gemini-3.8-flash-lite-tts"
+    assert out2.model == "gemini-3.8-flash-lite-tts"
+    # First call tried flash-tts (429) then flash-lite-tts; second call skipped flash-tts directly.
+    assert calls == [
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-flash-lite-tts",
+        "gemini-3.8-flash-lite-tts",
+    ]
+
+
+@pytest.mark.django_db
+def test_ensure_briefing_audio_fails_over_whole_briefing_to_backup_provider():
+    """If primary TTS hits quota mid-briefing, whole briefing retries on backup voice cleanly."""
+    from core.services.tts import TTSUnavailable
+
+    class _QuotaFailingTTS:
+        name = "gemini"
+        default_voice = "Charon"
+
+        def synthesize(self, text: str, *, voice=None, style=None):
+            raise TTSUnavailable("429 RESOURCE_EXHAUSTED")
+
+    briefing = {
+        "cache_key": "briefing:v1:2026122815:failovertest",
+        "generated_at": "2026-12-28T15:00:00+00:00",
+        "overview": "Confirmed reporting [1].",
+        "spoken_intro": "Good afternoon.",
+        "spoken_outro": "That is your briefing.",
+        "items": [
+            {
+                "n": 1,
+                "slug": "failover-story",
+                "title": "Failover Story",
+                "line": "Confirmed details [1].",
+                "spoken": "First, confirmed details from three outlets.",
+                "independent_count": 3,
+            }
+        ],
+    }
+
+    backup = _StubTTSProvider(seconds_per_segment=0.35)
+    storage = _StubAudioStorage()
+    audio = ensure_briefing_audio(
+        briefing,
+        force=True,
+        provider=[_QuotaFailingTTS(), backup],
+        storage=storage,
+    )
+    assert audio is not None
+    assert audio["provider"] == "stub-tts"
+    assert audio["voice"] == "Anchor"
+    assert len(backup.calls) == 3  # intro + 1 story + outro all on consistent backup voice
+    assert len(storage.uploads) == 1
+
+
 def _make_corroborated_story(slug: str, outlets: int):
     story = Story.objects.create(
         title=f"Headline for {slug}",
