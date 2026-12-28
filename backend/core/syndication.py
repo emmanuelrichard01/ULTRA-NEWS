@@ -152,38 +152,53 @@ class ArticleSyndicationResult:
     article_id: int
     is_syndicated: bool
     wire_credit: str
+    independence_group_id: str = ""
+    lineage_reason: str = "original_reporting"
+
+
+def _group_id(prefix: str, key: str) -> str:
+    import hashlib
+
+    slug = re.sub(r"[^a-z0-9]+", "-", (key or "").lower()).strip("-")[:28]
+    digest = hashlib.blake2s(f"{prefix}:{key}".encode("utf-8"), digest_size=4).hexdigest()
+    return f"{prefix}:{slug or 'src'}:{digest}"
 
 
 def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndicationResult], int]:
     """
-    Classify every article in a Story cluster and compute `original_reporting_count`.
+    Classify every article in a Story cluster, assign reporting-origin
+    `independence_group_id`s, and compute `original_reporting_count`.
 
     `articles` should be ordered chronologically (`published_date`, `id`).
 
     Rules:
       1. The earliest publisher to carry a wire-credited piece establishes the
-         wire origin for that agency inside the cluster (counts once as original).
-         Subsequent publishers carrying the same wire credit are marked
-         `is_syndicated=True`.
+         wire origin group for that agency inside the cluster (counts once).
+         Subsequent publishers carrying the same wire credit inherit that
+         `independence_group_id` and are marked `is_syndicated=True`.
       2. Regardless of explicit credit, if a later publisher's prose has
          `shingle_containment >= SYNDICATION_SHINGLE_THRESHOLD` (with at least
          `MIN_SHARED_SHINGLES` matching k-grams) against an earlier distinct
-         publisher in the cluster, it is marked `is_syndicated=True`.
-      3. An outlet matching its own wire origin domain (e.g. `apnews.com` with
+         publisher in the cluster, it inherits that earlier publisher's
+         `independence_group_id` and is marked `is_syndicated=True`.
+      3. Multiple feeds from the same publisher (`publisher_domain`) always
+         share one `independence_group_id` so one newsroom never corroborates
+         itself.
+      4. An outlet matching its own wire origin domain (e.g. `apnews.com` with
          credit `AP`) is never marked syndicated against itself.
-      4. `original_reporting_count` is the number of distinct publishers that
-         contributed at least one non-syndicated article (floored at 1 when the
-         cluster is non-empty).
+      5. `original_reporting_count` is the number of distinct independence
+         groups represented in the cluster (floored at 1 when non-empty).
     """
     ordered = list(articles)
     if not ordered:
         return [], 0
 
     results: list[ArticleSyndicationResult] = []
-    # Earlier publishers' text payloads for shingle comparison: (publisher_key, text, wire_credit)
-    prior_originals: list[tuple[str, str, str]] = []
-    seen_wire_agencies: dict[str, str] = {}  # agency -> first publisher_key that carried it
-    original_publishers: set[str] = set()
+    # Earlier originals: (publisher_key, text, wire_credit, group_id)
+    prior_originals: list[tuple[str, str, str, str]] = []
+    seen_wire_groups: dict[str, tuple[str, str]] = {}  # agency -> (first_publisher, group_id)
+    publisher_groups: dict[str, str] = {}
+    original_groups: set[str] = set()
     all_publishers: set[str] = set()
 
     for art in ordered:
@@ -195,6 +210,7 @@ def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndica
             or str(getattr(art, "source_id", art.pk))
         )
         all_publishers.add(publisher)
+        source_type = getattr(source, "source_type", "news")
 
         # Prefer full text if present (raw_document or content), falling back to excerpt.
         raw_doc = getattr(art, "raw_document", None) if hasattr(art, "raw_document") else None
@@ -207,38 +223,56 @@ def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndica
         credit = detect_wire_credit(art.title or "", getattr(art, "excerpt", "") or "", body)
 
         is_syndicated = False
-        is_wire_origin = credit and publisher in _WIRE_ORIGIN_DOMAINS.get(credit, set())
+        lineage_reason = "primary_source_document" if source_type == "primary" else "original_reporting"
+        group_id = publisher_groups.get(publisher) or _group_id(
+            "primary" if source_type == "primary" else "newsroom", publisher
+        )
+        is_wire_origin = bool(credit and publisher in _WIRE_ORIGIN_DOMAINS.get(credit, set()))
 
         if credit and not is_wire_origin:
-            first_carrier = seen_wire_agencies.get(credit)
-            if first_carrier is not None and first_carrier != publisher:
+            first_wire = seen_wire_groups.get(credit)
+            if first_wire is not None and first_wire[0] != publisher:
                 is_syndicated = True
+                group_id = first_wire[1]
+                lineage_reason = f"wire_credit:{credit}"
+            elif first_wire is None:
+                group_id = _group_id("wire", credit)
+                lineage_reason = f"wire_origin:{credit}"
 
         if not is_syndicated and not is_wire_origin:
-            for prior_pub, prior_text, prior_credit in prior_originals:
+            for prior_pub, prior_text, prior_credit, prior_gid in prior_originals:
                 if prior_pub == publisher:
                     continue
                 overlap, shared = shingle_containment(full_text, prior_text)
                 if overlap >= SYNDICATION_SHINGLE_THRESHOLD and shared >= MIN_SHARED_SHINGLES:
                     is_syndicated = True
+                    group_id = prior_gid
                     if not credit and prior_credit:
                         credit = prior_credit
+                    lineage_reason = (
+                        f"shingle_match:{overlap:.2f}"
+                        if not credit
+                        else f"wire_reprint:{credit}"
+                    )
                     break
 
-        if credit and credit not in seen_wire_agencies:
-            seen_wire_agencies[credit] = publisher
+        if credit and credit not in seen_wire_groups:
+            seen_wire_groups[credit] = (publisher, group_id)
 
         if not is_syndicated:
-            original_publishers.add(publisher)
-            prior_originals.append((publisher, full_text, credit))
+            publisher_groups.setdefault(publisher, group_id)
+            original_groups.add(group_id)
+            prior_originals.append((publisher, full_text, credit, group_id))
 
         results.append(ArticleSyndicationResult(
             article_id=art.pk,
             is_syndicated=is_syndicated,
             wire_credit=credit,
+            independence_group_id=group_id,
+            lineage_reason=lineage_reason,
         ))
 
-    original_count = max(len(original_publishers), 1)
+    original_count = max(len(original_groups), 1)
     # Never exceed distinct publishers in the cluster.
     original_count = min(original_count, max(len(all_publishers), 1))
     return results, original_count
@@ -246,10 +280,11 @@ def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndica
 
 def refresh_cluster_syndication(story) -> int:
     """
-    Recompute syndication flags on a Story's articles and return original_reporting_count.
+    Recompute syndication flags and independence groups on a Story's articles
+    and return original_reporting_count.
 
-    Persists only rows whose `is_syndicated` or `wire_credit` actually changed,
-    keeping writes narrow and cheap.
+    Persists only rows whose `is_syndicated`, `wire_credit`, or
+    `independence_group_id` actually changed, keeping writes narrow and cheap.
     """
     from core.models import Article
 
@@ -267,12 +302,21 @@ def refresh_cluster_syndication(story) -> int:
 
     for res in results:
         art = by_id[res.article_id]
-        if art.is_syndicated != res.is_syndicated or art.wire_credit != res.wire_credit:
+        if (
+            art.is_syndicated != res.is_syndicated
+            or art.wire_credit != res.wire_credit
+            or art.independence_group_id != res.independence_group_id
+        ):
             art.is_syndicated = res.is_syndicated
             art.wire_credit = res.wire_credit
+            art.independence_group_id = res.independence_group_id
             dirty.append(art)
 
     if dirty:
-        Article.objects.bulk_update(dirty, ["is_syndicated", "wire_credit"], batch_size=100)
+        Article.objects.bulk_update(
+            dirty,
+            ["is_syndicated", "wire_credit", "independence_group_id"],
+            batch_size=100,
+        )
 
     return original_count

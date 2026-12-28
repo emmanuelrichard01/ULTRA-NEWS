@@ -57,9 +57,18 @@ def scrape_single_source(self, source_id):
         # August 2026. A lookup of the feed's few dozen URLs through the unique
         # index costs a few kilobytes, and only on a feed that actually changed.
         def known_urls(candidates: list[str]) -> set[str]:
-            return set(
-                Article.objects.filter(url__in=candidates).values_list('url', flat=True)
-            )
+            from django.db.models import Q
+
+            rows = Article.objects.filter(
+                Q(url__in=candidates) | Q(canonical_url__in=candidates)
+            ).values_list('url', 'canonical_url')
+            found: set[str] = set()
+            for raw_u, canon_u in rows:
+                if raw_u:
+                    found.add(raw_u)
+                if canon_u:
+                    found.add(canon_u)
+            return found
 
         try:
             result = service.scrape_source(source, skip_urls=known_urls)
@@ -77,11 +86,18 @@ def scrape_single_source(self, source_id):
 
         articles_data = result.articles
 
+        from core.url_safety import canonicalize_url, detect_correction_signal
+
         for data in articles_data:
             try:
+                canon_url = (data.get('canonical_url') or canonicalize_url(data['url']))[:1000]
                 # Atomic: check + create to prevent TOCTOU race condition
                 with transaction.atomic():
-                    if Article.objects.filter(url=data['url']).exists():
+                    from django.db.models import Q
+
+                    if Article.objects.filter(
+                        Q(url=data['url']) | (Q(canonical_url=canon_url) if canon_url else Q(pk=-1))
+                    ).exists():
                         continue
 
                     # Slug generation and collision handling live on the model,
@@ -90,15 +106,37 @@ def scrape_single_source(self, source_id):
                         source=source,
                         title=data['title'],
                         url=data['url'],
+                        canonical_url=canon_url,
+                        author=(data.get('author') or '')[:255],
                         content=data['content'],
                         excerpt=data.get('excerpt', ''),
                         content_hash=data.get('content_hash', ''),
                         published_date=data['published_date'],
+                        source_updated_at=data.get('source_updated_at'),
                         image_url=data.get('image_url'),
                         video_url=data.get('video_url'),
                         feed_tags=data.get('feed_tags') or [],
                         story=None,  # Explicitly unset; clustered later
                     )
+
+                    # If the newly ingested piece already carries an explicit
+                    # correction or retraction marker, record it immediately.
+                    reason, note = detect_correction_signal(
+                        article.title, article.excerpt
+                    )
+                    if reason in ("correction", "retraction"):
+                        from core.models import ArticleVersion
+
+                        ArticleVersion.objects.create(
+                            article=article,
+                            version_number=1,
+                            title=article.title,
+                            excerpt=article.excerpt[:500],
+                            content_hash=article.content_hash,
+                            source_updated_at=article.source_updated_at,
+                            version_reason=reason,
+                            correction_note=note[:400],
+                        )
 
                     # Only save RawDocument if deep_fetch succeeded
                     if data.get('deep_fetch_success'):
@@ -123,6 +161,13 @@ def scrape_single_source(self, source_id):
                 logger.debug("Duplicate article skipped: %s", data['url'][:80])
                 continue
 
+        # Check already-stored articles that reappeared in this feed for
+        # headline revisions, material edits, corrections, or retractions.
+        # Prior versions are preserved immutably before updating the article.
+        existing_entries = getattr(result, 'existing_entries', None) or []
+        if existing_entries:
+            _record_article_revisions(existing_entries)
+
         ingest_outcomes.labels("success").inc()
         articles_ingested.inc(count)
         _record_source_success(source, etag=result.etag, last_modified=result.last_modified)
@@ -145,6 +190,145 @@ def scrape_single_source(self, source_id):
         ingest_outcomes.labels("failure").inc()
         _record_source_failure(source, f"{type(e).__name__}: {str(e)[:120]}")
         return 0
+
+
+def _record_article_revisions(existing_entries: list[dict]) -> int:
+    """
+    Detect and immutably archive material revisions, headline updates,
+    corrections, or retractions on already-ingested articles.
+
+    Storage discipline (Neon 512 MB cap):
+    - ArticleVersion is created LAZILY: unchanged articles produce 0 version rows.
+    - Before the first update lands on an article, v1 is archived preserving the
+      prior title/excerpt/content_hash so history is never silently overwritten.
+    - Touches parent story `last_updated_at` and invalidates its cache when a
+      substantive revision or correction lands.
+    """
+    from django.db.models import Q
+
+    from core.models import ArticleVersion
+    from core.url_safety import canonicalize_url, detect_correction_signal
+
+    raw_urls = [e.get("url", "") for e in existing_entries if e.get("url")]
+    canon_urls = [
+        (e.get("canonical_url") or canonicalize_url(e.get("url", "")))[:1000]
+        for e in existing_entries
+        if e.get("url")
+    ]
+    canon_urls = [u for u in canon_urls if u]
+    if not raw_urls and not canon_urls:
+        return 0
+
+    existing_qs = (
+        Article.objects.filter(Q(url__in=raw_urls) | Q(canonical_url__in=canon_urls))
+        .select_related("story")
+    )
+    by_url: dict[str, Article] = {}
+    by_canon: dict[str, Article] = {}
+    for art in existing_qs:
+        by_url[art.url] = art
+        if art.canonical_url:
+            by_canon[art.canonical_url] = art
+
+    revisions_recorded = 0
+    touched_stories: dict[int, Story] = {}
+
+    for entry in existing_entries:
+        raw_u = entry.get("url", "")
+        canon_u = (entry.get("canonical_url") or canonicalize_url(raw_u))[:1000]
+        art = by_url.get(raw_u) or (by_canon.get(canon_u) if canon_u else None)
+        if art is None:
+            continue
+
+        new_title = (entry.get("title") or "").strip()
+        new_excerpt = (entry.get("excerpt") or "").strip()
+        new_hash = entry.get("content_hash") or ""
+        new_updated_at = entry.get("source_updated_at")
+
+        reason, note = detect_correction_signal(
+            new_title,
+            new_excerpt,
+            prev_title=art.title,
+            prev_excerpt=art.excerpt,
+        )
+        if reason == "unchanged":
+            # Still record newly supplied publisher update timestamp if absent/advanced
+            if new_updated_at and (
+                art.source_updated_at is None or new_updated_at > art.source_updated_at
+            ):
+                art.source_updated_at = new_updated_at
+                art.save(update_fields=["source_updated_at"])
+            continue
+
+        # Avoid duplicate correction entries when the feed replays the exact
+        # same headline + excerpt that was already archived on a previous poll.
+        if (
+            new_title.casefold() == (art.title or "").strip().casefold()
+            and new_excerpt.casefold() == (art.excerpt or "").strip().casefold()
+        ):
+            continue
+
+        try:
+            with transaction.atomic():
+                if not ArticleVersion.objects.filter(article=art, version_number=1).exists():
+                    ArticleVersion.objects.create(
+                        article=art,
+                        version_number=1,
+                        title=art.title,
+                        excerpt=(art.excerpt or "")[:500],
+                        content_hash=art.content_hash or "",
+                        source_updated_at=art.source_updated_at,
+                        version_reason=ArticleVersion.VersionReason.INITIAL,
+                        correction_note="",
+                    )
+
+                next_version = max(int(art.version_count or 1), 1) + 1
+                while ArticleVersion.objects.filter(
+                    article=art, version_number=next_version
+                ).exists():
+                    next_version += 1
+
+                ArticleVersion.objects.create(
+                    article=art,
+                    version_number=next_version,
+                    title=new_title[:500] or art.title,
+                    excerpt=new_excerpt[:500],
+                    content_hash=new_hash[:64] or art.content_hash,
+                    source_updated_at=new_updated_at or timezone.now(),
+                    version_reason=reason,
+                    correction_note=note[:400],
+                )
+
+                art.title = new_title[:500] or art.title
+                if new_excerpt:
+                    art.excerpt = new_excerpt
+                if new_hash:
+                    art.content_hash = new_hash[:64]
+                art.source_updated_at = new_updated_at or timezone.now()
+                art.version_count = next_version
+                art.save(
+                    update_fields=[
+                        "title",
+                        "excerpt",
+                        "content_hash",
+                        "source_updated_at",
+                        "version_count",
+                    ]
+                )
+                revisions_recorded += 1
+                if art.story_id and art.story is not None:
+                    touched_stories[art.story_id] = art.story
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to archive article revision for %s", art.url[:80])
+
+    if touched_stories:
+        from core.invalidation import invalidate_story
+
+        for story in touched_stories.values():
+            story.save(update_fields=["last_updated_at"])
+            invalidate_story(story.slug)
+
+    return revisions_recorded
 
 
 def _record_source_success(source, etag: str = "", last_modified: str = "") -> None:
@@ -410,6 +594,13 @@ def synthesize_story_brief(self, story_id: int):
             'ai_summary', 'synthesis_status', 'synthesized_at',
             'synthesis_source_count', 'synthesis_independent_count', 'summary',
         ])
+
+        try:
+            from core.services.evidence import sync_story_claims
+
+            sync_story_claims(story)
+        except Exception:  # noqa: BLE001 - claim sync must not fail synthesis
+            logger.exception("Claim graph sync failed for story '%s'", story.slug)
 
         # The brief is the main thing the story page shows — purge the cached
         # response so it doesn't lag behind by up to 5 minutes.

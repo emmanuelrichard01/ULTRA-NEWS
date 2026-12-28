@@ -1,0 +1,329 @@
+{
+  "dataset_version": "2026-12-28.v1",
+  "methodology_version": "evidence-graph-v1",
+  "source_set": "Ultra News curated editorial benchmark (Blueprint §12.2)",
+  "cases": [
+    {
+      "id": "developing_breaking_event",
+      "category": "developing_breaking_event",
+      "claim": "Port operations at Apapa halted after transformer fire at substation",
+      "articles": [
+        {
+          "outlet": "Channels TV",
+          "publisher_domain": "channelstv.com",
+          "region": "africa",
+          "source_type": "news",
+          "title": "Port operations at Apapa halted after transformer fire at substation",
+          "excerpt": "Correspondent on the ground observed trucks queued outside Apapa port after a transformer fire halted terminal operations.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:channelstv.com"
+        },
+        {
+          "outlet": "Premium Times",
+          "publisher_domain": "premiumtimesng.com",
+          "region": "africa",
+          "source_type": "news",
+          "title": "Apapa port terminal pauses cargo loading following substation transformer blaze",
+          "excerpt": "Witnesses told Premium Times port operations at Apapa were halted after a transformer fire at the local substation.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:premiumtimesng.com"
+        }
+      ],
+      "expected": {
+        "legacy_status": "developing",
+        "expanded_status": "developing",
+        "independence_group_count": 2,
+        "primary_source_only": false
+      },
+      "adjudication_note": "Two independent local newsrooms with direct reporting -> developing."
+    },
+    {
+      "id": "genuine_independent_corroboration",
+      "category": "genuine_independent_corroboration",
+      "claim": "Central bank raised benchmark interest rate by 50 basis points to 19.5%",
+      "articles": [
+        {
+          "outlet": "Reuters",
+          "publisher_domain": "reuters.com",
+          "source_type": "news",
+          "title": "Central bank raises benchmark interest rate by 50 basis points to 19.5%",
+          "excerpt": "The central bank raised its benchmark interest rate by 50 basis points to 19.5% on Tuesday.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:reuters.com"
+        },
+        {
+          "outlet": "Financial Times",
+          "publisher_domain": "ft.com",
+          "source_type": "news",
+          "title": "Benchmark interest rate lifted 50 basis points to 19.5% in policy shift",
+          "excerpt": "Policymakers lifted the benchmark interest rate by 50 basis points to 19.5%, beating forecasts.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:ft.com"
+        },
+        {
+          "outlet": "BBC News",
+          "publisher_domain": "bbci.co.uk",
+          "source_type": "news",
+          "title": "Interest rates raised to 19.5% after 50 basis point hike",
+          "excerpt": "The central bank confirmed a 50 basis point rate increase bringing the benchmark to 19.5%.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:bbci.co.uk"
+        }
+      ],
+      "expected": {
+        "legacy_status": "corroborated",
+        "expanded_status": "corroborated",
+        "independence_group_count": 3,
+        "primary_source_only": false
+      },
+      "adjudication_note": "Three distinct non-syndicated newsrooms corroborate the exact rate move."
+    },
+    {
+      "id": "heavy_wire_syndication",
+      "category": "heavy_wire_syndication",
+      "claim": "Regional aviation authority grounded three Airbus aircraft after runway inspection",
+      "articles": [
+        {
+          "outlet": "Associated Press",
+          "publisher_domain": "apnews.com",
+          "source_type": "news",
+          "title": "Regional aviation authority grounds three Airbus aircraft after runway inspection",
+          "excerpt": "AP — The regional aviation authority grounded three Airbus aircraft following a runway inspection.",
+          "is_syndicated": false,
+          "wire_credit": "AP",
+          "independence_group_id": "wire:ap"
+        },
+        {
+          "outlet": "Daily Chronicle",
+          "publisher_domain": "dailychronicle.example",
+          "source_type": "news",
+          "title": "Regional aviation authority grounds three Airbus aircraft after runway inspection",
+          "excerpt": "(AP) — The regional aviation authority grounded three Airbus aircraft following a runway inspection.",
+          "is_syndicated": true,
+          "wire_credit": "AP",
+          "independence_group_id": "wire:ap"
+        },
+        {
+          "outlet": "Metro Herald",
+          "publisher_domain": "metroherald.example",
+          "source_type": "news",
+          "title": "Regional aviation authority grounds three Airbus aircraft after runway inspection",
+          "excerpt": "Associated Press — The regional aviation authority grounded three Airbus aircraft following a runway inspection.",
+          "is_syndicated": true,
+          "wire_credit": "AP",
+          "independence_group_id": "wire:ap"
+        },
+        {
+          "outlet": "Coast Gazette",
+          "publisher_domain": "coastgazette.example",
+          "source_type": "news",
+          "title": "Regional aviation authority grounds three Airbus aircraft after runway inspection",
+          "excerpt": "(AP) — The regional aviation authority grounded three Airbus aircraft following a runway inspection.",
+          "is_syndicated": true,
+          "wire_credit": "AP",
+          "independence_group_id": "wire:ap"
+        }
+      ],
+      "expected": {
+        "legacy_status": "single_source_unconfirmed",
+        "expanded_status": "single_source_unconfirmed",
+        "independence_group_count": 1,
+        "primary_source_only": false
+      },
+      "adjudication_note": "Four outlets running identical AP copy represent ONE reporting origin, never corroborated."
+    },
+    {
+      "id": "one_original_report_many_copies",
+      "category": "one_original_report_many_copies",
+      "claim": "Energy regulator suspended bulk export permits for northern refinery",
+      "articles": [
+        {
+          "outlet": "Bloomberg",
+          "publisher_domain": "bloomberg.com",
+          "source_type": "news",
+          "title": "Energy regulator suspends bulk export permits for northern refinery",
+          "excerpt": "Exclusive: Documents reviewed by Bloomberg show the energy regulator suspended bulk export permits for the northern refinery.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:bloomberg.com"
+        },
+        {
+          "outlet": "Trade Wire Mirror",
+          "publisher_domain": "tradewire.example",
+          "source_type": "news",
+          "title": "Energy regulator suspends bulk export permits for northern refinery",
+          "excerpt": "(Bloomberg) — The energy regulator suspended bulk export permits for the northern refinery.",
+          "is_syndicated": true,
+          "wire_credit": "Bloomberg",
+          "independence_group_id": "pub:bloomberg.com"
+        },
+        {
+          "outlet": "Market Digest",
+          "publisher_domain": "marketdigest.example",
+          "source_type": "news",
+          "title": "Energy regulator suspends bulk export permits for northern refinery",
+          "excerpt": "(Bloomberg) — The energy regulator suspended bulk export permits for the northern refinery.",
+          "is_syndicated": true,
+          "wire_credit": "Bloomberg",
+          "independence_group_id": "pub:bloomberg.com"
+        }
+      ],
+      "expected": {
+        "legacy_status": "single_source_unconfirmed",
+        "expanded_status": "single_source_unconfirmed",
+        "independence_group_count": 1,
+        "primary_source_only": false
+      },
+      "adjudication_note": "One exclusive plus two syndicated mirrors collapses to 1 reporting origin."
+    },
+    {
+      "id": "conflicting_casualty_figures",
+      "category": "conflicting_casualty_figures",
+      "claim": "At least 45 civilians killed in northern district artillery shelling",
+      "articles": [
+        {
+          "outlet": "Al Jazeera",
+          "publisher_domain": "aljazeera.com",
+          "source_type": "news",
+          "title": "At least 45 civilians killed in northern district artillery shelling",
+          "excerpt": "Local medics and eyewitnesses confirmed 45 civilians killed in northern district artillery shelling.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:aljazeera.com"
+        },
+        {
+          "outlet": "Reuters",
+          "publisher_domain": "reuters.com",
+          "source_type": "news",
+          "title": "Authorities dispute death toll after northern district shelling, citing 12 dead",
+          "excerpt": "Regional authorities denied the 45 toll and disputed casualty figures, reporting 12 civilians killed in the northern district shelling.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:reuters.com"
+        }
+      ],
+      "expected": {
+        "expanded_status": "disputed",
+        "sensitive_category": "casualties",
+        "evidence_strength": "limited"
+      },
+      "adjudication_note": "Conflicting casualty figures must be flagged as disputed and high-impact casualties, never corroborated."
+    },
+    {
+      "id": "corrected_or_retracted_article",
+      "category": "corrected_or_retracted_article",
+      "prev_title": "Hospital blast kills 500 in coastal city",
+      "prev_excerpt": "Initial reports claimed 500 were killed in the blast.",
+      "new_title": "Correction: Revised toll after coastal city hospital blast",
+      "new_excerpt": "Editor's note: An earlier version of this article misstated the casualty figure.",
+      "expected": {
+        "version_reason": "correction"
+      },
+      "adjudication_note": "Explicit editor correction must be classified as correction and archived immutably."
+    },
+    {
+      "id": "old_event_new_article",
+      "category": "old_event_new_article",
+      "event_year": "2021",
+      "published_year": "2026",
+      "claim": "Court unseals inquiry report into 2021 dam collapse",
+      "articles": [
+        {
+          "outlet": "The Guardian",
+          "publisher_domain": "theguardian.com",
+          "source_type": "news",
+          "title": "Court unseals inquiry report into 2021 dam collapse",
+          "excerpt": "A judicial panel unsealed its long-awaited inquiry report on the 2021 dam collapse on Monday.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:theguardian.com"
+        }
+      ],
+      "expected": {
+        "legacy_status": "single_source_unconfirmed",
+        "independence_group_count": 1
+      },
+      "adjudication_note": "Historical event covered in a new article stays distinct from breaking-occurrence timelines."
+    },
+    {
+      "id": "similar_distinct_events_no_merge",
+      "category": "similar_distinct_events_no_merge",
+      "headline_a": "Earthquake of magnitude 6.1 strikes southern Japan coastal prefecture",
+      "headline_b": "Earthquake of magnitude 5.8 strikes northern Chile mining region",
+      "cosine_similarity": 0.78,
+      "expected": {
+        "matched": false
+      },
+      "adjudication_note": "Two earthquakes in different countries share high semantic similarity but MUST NOT merge."
+    },
+    {
+      "id": "non_english_and_translated_reporting",
+      "category": "non_english_and_translated_reporting",
+      "non_latin_headline": "संसद ने नया बजट पारित किया और करों में कटौती की घोषणा की",
+      "latin_accented_headline": "Élections municipales en Côte d'Ivoire : participation en hausse à Abidjan",
+      "expected": {
+        "non_latin_filtered": true,
+        "latin_accented_allowed": true
+      },
+      "adjudication_note": "Non-Latin scripts are guarded against English-WordPiece [UNK] collapse while accented European/African Latin reporting is preserved."
+    },
+    {
+      "id": "primary_source_repeated_not_verified",
+      "category": "primary_source_repeated_not_verified",
+      "claim": "Defence ministry stated enemy drone depot was destroyed overnight",
+      "articles": [
+        {
+          "outlet": "Ministry of Defence",
+          "publisher_domain": "mod.gov.example",
+          "source_type": "primary",
+          "title": "Statement: Enemy drone depot destroyed overnight",
+          "excerpt": "In a statement, the ministry spokesperson said a hostile drone depot was destroyed overnight.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:mod.gov.example"
+        },
+        {
+          "outlet": "Outlet A",
+          "publisher_domain": "outleta.example",
+          "source_type": "news",
+          "title": "Defence ministry claims enemy drone depot destroyed overnight",
+          "excerpt": "Officials claimed in a statement that an enemy drone depot was destroyed overnight; unconfirmed reports.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:outleta.example"
+        },
+        {
+          "outlet": "Outlet B",
+          "publisher_domain": "outletb.example",
+          "source_type": "news",
+          "title": "Ministry spokesperson says drone depot hit overnight",
+          "excerpt": "According to a defence ministry spokesperson, a drone depot was struck overnight.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:outletb.example"
+        },
+        {
+          "outlet": "Outlet C",
+          "publisher_domain": "outletc.example",
+          "source_type": "news",
+          "title": "Government alleges drone depot destroyed",
+          "excerpt": "Government officials alleged in a statement that the drone depot was destroyed.",
+          "is_syndicated": false,
+          "independence_group_id": "pub:outletc.example"
+        }
+      ],
+      "expected": {
+        "legacy_status": "single_source_unconfirmed",
+        "expanded_status": "unsupported",
+        "primary_source_only": true,
+        "independence_group_count": 0
+      },
+      "adjudication_note": "Widely repeated interested-party official statement without independent verification MUST NOT become corroborated."
+    },
+    {
+      "id": "misinformation_unobserved_on_wire",
+      "category": "misinformation_unobserved_on_wire",
+      "claim": "Viral video claims central bank abolished all paper currency overnight",
+      "articles": [],
+      "expected": {
+        "legacy_status": "not_seen_on_wire",
+        "expanded_status": "not_seen_on_wire",
+        "never_called_false": true
+      },
+      "adjudication_note": "Unobserved claim returns not_seen_on_wire and explicitly states absence from monitored feeds does not prove falsehood."
+    }
+  ]
+}

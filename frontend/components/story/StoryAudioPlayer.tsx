@@ -1,0 +1,708 @@
+"use client";
+
+import * as React from 'react';
+import { useGlassPointer } from '@/components/LiquidGlass';
+import { BROWSER_API_URL } from '@/lib/api';
+import { pickBestEnglishVoice, splitSpeechChunks } from '@/lib/speech';
+import type { BriefingAudio, BriefingAudioChapter, SpokenSegment } from '@/lib/types';
+
+/**
+ * StoryAudioPlayer — studio-grade Broadcast Dock for every `/story/[storyId]` page.
+ *
+ * Replaces the bare robotic `<ListenButton>` on Story pages with:
+ *   1. On-demand cached studio MP3 playback (`GET /api/v1/stories/{slug}/audio`)
+ *      mastered to -16 LUFS on Cloudflare R2 with chapter markers (`Summary`,
+ *      `Facts`, `Disputed`, `Primary`, `Open`), ±15s skip, 1x–2x pitch-preserved
+ *      speed, OS MediaSession controls, and active dossier section highlighting.
+ *   2. Seamless chapter-aware Liquid Glass Web Speech fallback inside the exact
+ *      same dock whenever server TTS is offline or unconfigured — reading the
+ *      normalized broadcast script (`spoken_segments`) with ranked natural voices,
+ *      chapter jumps, and speed control.
+ */
+
+const SPEEDS = [1, 1.25, 1.5, 2] as const;
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const whole = Math.floor(sec);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+function findActiveChapter(
+  chapters: BriefingAudioChapter[],
+  currentTime: number
+): BriefingAudioChapter | null {
+  if (!chapters.length) return null;
+  for (let i = chapters.length - 1; i >= 0; i--) {
+    if (currentTime + 0.15 >= chapters[i].start_sec) return chapters[i];
+  }
+  return chapters[0];
+}
+
+function formatVoiceBadge(audio: BriefingAudio | null, mode: 'mp3' | 'speech'): string {
+  if (mode === 'speech' || !audio) return 'Voice Desk';
+  const providerLabel =
+    audio.provider === 'gemini'
+      ? 'Studio AI'
+      : audio.provider === 'kokoro'
+        ? 'Kokoro Neural'
+        : 'Studio';
+  const cleanVoice = (audio.voice || '')
+    .replace(/^(af|am|bf|bm)_/, '')
+    .replace(/^./, (c) => c.toUpperCase());
+  return cleanVoice ? `${providerLabel} · ${cleanVoice}` : providerLabel;
+}
+
+interface StoryAudioContextValue {
+  mode: 'mp3' | 'speech';
+  audio: BriefingAudio | null;
+  segments: SpokenSegment[];
+  isOpen: boolean;
+  isPlaying: boolean;
+  isFetchingStudio: boolean;
+  currentTime: number;
+  duration: number;
+  speed: number;
+  activeChapterIndex: number;
+  togglePlay: () => void;
+  jumpToChapter: (index: number) => void;
+  seekTo: (sec: number) => void;
+  skipBy: (delta: number) => void;
+  cycleSpeed: () => void;
+  dismiss: () => void;
+}
+
+const StoryAudioContext = React.createContext<StoryAudioContextValue | null>(null);
+
+export function useStoryAudio() {
+  return React.useContext(StoryAudioContext);
+}
+
+export function StoryAudioProvider({
+  slug,
+  storyTitle,
+  initialAudio,
+  initialSegments,
+  fallbackText,
+  children,
+}: {
+  slug: string;
+  storyTitle: string;
+  initialAudio: BriefingAudio | null;
+  initialSegments: SpokenSegment[];
+  fallbackText: string;
+  children: React.ReactNode;
+}) {
+  const [audio, setAudio] = React.useState<BriefingAudio | null>(initialAudio);
+  const [segments, setSegments] = React.useState<SpokenSegment[]>(() =>
+    initialSegments.length > 0
+      ? initialSegments
+      : fallbackText
+        ? [{ n: 0, kind: 'intro', slug, section: 'brief', label: 'Summary', title: 'Story Brief', text: fallbackText }]
+        : []
+  );
+  const [mode, setMode] = React.useState<'mp3' | 'speech'>(initialAudio?.url ? 'mp3' : 'speech');
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [isPlaying, setIsPlaying] = React.useState(false);
+  const [isFetchingStudio, setIsFetchingStudio] = React.useState(false);
+  const [studioAttempted, setStudioAttempted] = React.useState(Boolean(initialAudio?.url));
+  const [currentTime, setCurrentTime] = React.useState(0);
+  const [duration, setDuration] = React.useState(initialAudio?.duration_sec ?? 0);
+  const [speedIndex, setSpeedIndex] = React.useState(0);
+  const [speechChapterIdx, setSpeechChapterIdx] = React.useState(0);
+
+  const audioElRef = React.useRef<HTMLAudioElement | null>(null);
+  const speechRunRef = React.useRef(0);
+  const speed = SPEEDS[speedIndex];
+  const speedRef = React.useRef<number>(speed);
+
+  React.useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
+
+  const navigableSegments = React.useMemo(
+    () => segments.filter((s) => s.kind !== 'outro'),
+    [segments]
+  );
+
+  const mp3Chapters = React.useMemo(() => audio?.chapters ?? [], [audio?.chapters]);
+
+  const activeChapterIndex = React.useMemo(() => {
+    if (mode === 'mp3' && mp3Chapters.length > 0) {
+      const ch = findActiveChapter(mp3Chapters, currentTime);
+      if (!ch) return 0;
+      const idx = mp3Chapters.findIndex((c) => c.n === ch.n && c.start_sec === ch.start_sec);
+      return idx >= 0 ? idx : 0;
+    }
+    return Math.min(speechChapterIdx, Math.max(0, navigableSegments.length - 1));
+  }, [mode, mp3Chapters, currentTime, speechChapterIdx, navigableSegments.length]);
+
+  const activeSection = React.useMemo(() => {
+    if (!isOpen || !isPlaying) return null;
+    if (mode === 'mp3' && mp3Chapters[activeChapterIndex]?.section) {
+      return mp3Chapters[activeChapterIndex].section ?? null;
+    }
+    return navigableSegments[activeChapterIndex]?.section ?? null;
+  }, [isOpen, isPlaying, mode, mp3Chapters, activeChapterIndex, navigableSegments]);
+
+  // Subtle active section highlight while narrating.
+  React.useEffect(() => {
+    const prev = document.querySelectorAll<HTMLElement>('[data-story-audio-active="true"]');
+    prev.forEach((el) => el.removeAttribute('data-story-audio-active'));
+    if (activeSection) {
+      const target = document.getElementById(activeSection);
+      target?.setAttribute('data-story-audio-active', 'true');
+    }
+    return () => {
+      document
+        .querySelectorAll<HTMLElement>('[data-story-audio-active="true"]')
+        .forEach((el) => el.removeAttribute('data-story-audio-active'));
+    };
+  }, [activeSection]);
+
+  // Clean up speech & audio on unmount.
+  React.useEffect(() => {
+    const audioEl = audioElRef.current;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+    }
+    return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      speechRunRef.current++;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      audioEl?.pause();
+    };
+  }, []);
+
+  const applySpeed = React.useCallback((el: HTMLAudioElement, rate: number) => {
+    el.playbackRate = rate;
+    const withPitch = el as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    if ('preservesPitch' in withPitch) withPitch.preservesPitch = true;
+    if ('webkitPreservesPitch' in withPitch) withPitch.webkitPreservesPitch = true;
+  }, []);
+
+  const stopSpeech = React.useCallback(() => {
+    speechRunRef.current++;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  const startSpeechFromChapter = React.useCallback(
+    (startIdx: number, segList?: SpokenSegment[]) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const allSegs = segList ?? segments;
+      if (!allSegs.length) return;
+      const synth = window.speechSynthesis;
+      const run = ++speechRunRef.current;
+      synth.cancel();
+      const voice = pickBestEnglishVoice();
+
+      // Flatten segments from startIdx onward into (chapterIdx, chunkText) pairs.
+      const queue: { chapterIdx: number; text: string }[] = [];
+      allSegs.forEach((seg, idx) => {
+        const mappedChapter = seg.kind === 'outro' ? Math.max(0, navigableSegments.length - 1) : idx;
+        if (idx < startIdx) return;
+        for (const chunk of splitSpeechChunks(seg.text)) {
+          queue.push({ chapterIdx: mappedChapter, text: chunk });
+        }
+      });
+
+      if (!queue.length) return;
+      setMode('speech');
+      setIsOpen(true);
+      setIsPlaying(true);
+      setSpeechChapterIdx(startIdx);
+      setDuration(queue.length);
+      setCurrentTime(0);
+
+      const speakAt = (i: number) => {
+        if (run !== speechRunRef.current) return;
+        if (i >= queue.length) {
+          setIsPlaying(false);
+          setCurrentTime(queue.length);
+          return;
+        }
+        const item = queue[i];
+        setSpeechChapterIdx(item.chapterIdx);
+        setCurrentTime(i);
+        const u = new SpeechSynthesisUtterance(item.text);
+        if (voice) u.voice = voice;
+        u.lang = voice?.lang ?? 'en-GB';
+        u.rate = speedRef.current;
+        u.onend = () => {
+          if (run !== speechRunRef.current) return;
+          const next = queue[i + 1];
+          const pauseMs = next && next.chapterIdx !== item.chapterIdx ? 380 : 120;
+          setTimeout(() => speakAt(i + 1), pauseMs);
+        };
+        u.onerror = (e) => {
+          if (run !== speechRunRef.current || e.error === 'interrupted' || e.error === 'canceled') return;
+          setIsPlaying(false);
+        };
+        synth.speak(u);
+      };
+
+      setTimeout(() => speakAt(0), 60);
+    },
+    [segments, navigableSegments.length]
+  );
+
+  const playMp3 = React.useCallback(
+    async (audioObj: BriefingAudio, startSec?: number) => {
+      stopSpeech();
+      setMode('mp3');
+      setIsOpen(true);
+      const el = audioElRef.current;
+      if (!el) return;
+      if (el.src !== audioObj.url) {
+        el.src = audioObj.url;
+        el.load();
+      }
+      applySpeed(el, speedRef.current);
+      if (typeof startSec === 'number') {
+        el.currentTime = Math.max(0, startSec);
+        setCurrentTime(Math.max(0, startSec));
+      }
+      try {
+        await el.play();
+        setIsPlaying(true);
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: storyTitle,
+            artist: 'Ultra News Wire Desk',
+            album: 'Story Intelligence Brief',
+          });
+        }
+      } catch {
+        // Fallback smoothly to chapter-aware normalized Web Speech.
+        startSpeechFromChapter(0);
+      }
+    },
+    [applySpeed, startSpeechFromChapter, stopSpeech, storyTitle]
+  );
+
+  const togglePlay = React.useCallback(async () => {
+    if (isPlaying) {
+      if (mode === 'mp3') {
+        audioElRef.current?.pause();
+      } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.pause();
+      }
+      setIsPlaying(false);
+      return;
+    }
+
+    // Resume existing MP3 if loaded
+    if (mode === 'mp3' && audio?.url) {
+      await playMp3(audio);
+      return;
+    }
+
+    // Resume paused Web Speech
+    if (
+      mode === 'speech' &&
+      isOpen &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      window.speechSynthesis.paused
+    ) {
+      window.speechSynthesis.resume();
+      setIsPlaying(true);
+      return;
+    }
+
+    // On first click with no cached MP3 yet, request on-demand studio audio from backend.
+    if (!studioAttempted && !audio?.url) {
+      setStudioAttempted(true);
+      setIsFetchingStudio(true);
+      try {
+        const res = await fetch(
+          `${BROWSER_API_URL.replace(/\/+$/, '')}/api/v1/stories/${encodeURIComponent(slug)}/audio`,
+          { cache: 'no-store' }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const fetchedSegs: SpokenSegment[] = Array.isArray(data.segments) && data.segments.length
+            ? data.segments
+            : segments;
+          if (fetchedSegs !== segments) setSegments(fetchedSegs);
+          if (data.available && data.audio?.url) {
+            setAudio(data.audio);
+            setDuration(data.audio.duration_sec ?? 0);
+            setIsFetchingStudio(false);
+            await playMp3(data.audio);
+            return;
+          }
+          setIsFetchingStudio(false);
+          startSpeechFromChapter(0, fetchedSegs);
+          return;
+        }
+      } catch {
+        // Silent fallthrough to normalized chapter-aware speech.
+      }
+      setIsFetchingStudio(false);
+    }
+
+    startSpeechFromChapter(activeChapterIndex);
+  }, [
+    isPlaying,
+    mode,
+    audio,
+    isOpen,
+    studioAttempted,
+    slug,
+    segments,
+    playMp3,
+    startSpeechFromChapter,
+    activeChapterIndex,
+  ]);
+
+  const jumpToChapter = React.useCallback(
+    (index: number) => {
+      if (mode === 'mp3' && audio?.url && mp3Chapters[index]) {
+        const ch = mp3Chapters[index];
+        void playMp3(audio, ch.start_sec);
+        if (ch.section) {
+          document.getElementById(ch.section)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+      const targetSeg = navigableSegments[index];
+      startSpeechFromChapter(index);
+      if (targetSeg?.section) {
+        document.getElementById(targetSeg.section)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [mode, audio, mp3Chapters, playMp3, navigableSegments, startSpeechFromChapter]
+  );
+
+  const seekTo = React.useCallback(
+    (sec: number) => {
+      if (mode !== 'mp3' || !audioElRef.current) return;
+      const clamped = Math.max(0, Math.min(sec, duration || sec));
+      audioElRef.current.currentTime = clamped;
+      setCurrentTime(clamped);
+    },
+    [mode, duration]
+  );
+
+  const skipBy = React.useCallback(
+    (delta: number) => {
+      if (mode === 'mp3') {
+        seekTo(currentTime + delta);
+      } else {
+        const nextIdx = Math.max(
+          0,
+          Math.min(navigableSegments.length - 1, activeChapterIndex + (delta > 0 ? 1 : -1))
+        );
+        jumpToChapter(nextIdx);
+      }
+    },
+    [mode, seekTo, currentTime, navigableSegments.length, activeChapterIndex, jumpToChapter]
+  );
+
+  const cycleSpeed = React.useCallback(() => {
+    const nextIdx = (speedIndex + 1) % SPEEDS.length;
+    setSpeedIndex(nextIdx);
+    const nextRate = SPEEDS[nextIdx];
+    speedRef.current = nextRate;
+    if (mode === 'mp3' && audioElRef.current) {
+      applySpeed(audioElRef.current, nextRate);
+    } else if (mode === 'speech' && isPlaying) {
+      startSpeechFromChapter(activeChapterIndex);
+    }
+  }, [speedIndex, mode, applySpeed, isPlaying, startSpeechFromChapter, activeChapterIndex]);
+
+  const dismiss = React.useCallback(() => {
+    stopSpeech();
+    audioElRef.current?.pause();
+    setIsPlaying(false);
+    setIsOpen(false);
+  }, [stopSpeech]);
+
+  const value = React.useMemo<StoryAudioContextValue>(
+    () => ({
+      mode,
+      audio,
+      segments: navigableSegments,
+      isOpen,
+      isPlaying,
+      isFetchingStudio,
+      currentTime,
+      duration,
+      speed,
+      activeChapterIndex,
+      togglePlay,
+      jumpToChapter,
+      seekTo,
+      skipBy,
+      cycleSpeed,
+      dismiss,
+    }),
+    [
+      mode,
+      audio,
+      navigableSegments,
+      isOpen,
+      isPlaying,
+      isFetchingStudio,
+      currentTime,
+      duration,
+      speed,
+      activeChapterIndex,
+      togglePlay,
+      jumpToChapter,
+      seekTo,
+      skipBy,
+      cycleSpeed,
+      dismiss,
+    ]
+  );
+
+  return (
+    <StoryAudioContext.Provider value={value}>
+      {children}
+      <audio
+        ref={audioElRef}
+        preload="none"
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => {
+          if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration);
+        }}
+        onEnded={() => setIsPlaying(false)}
+        onError={() => {
+          if (mode === 'mp3' && isOpen) startSpeechFromChapter(activeChapterIndex);
+        }}
+        className="hidden"
+      />
+      <StoryBroadcastDock storyTitle={storyTitle} />
+    </StoryAudioContext.Provider>
+  );
+}
+
+/**
+ * Trigger button used in both desktop `StoryRail` and mobile `IntelligenceBrief`.
+ */
+export function StoryAudioTrigger({
+  label = 'Listen to brief',
+  className = '',
+}: {
+  label?: string;
+  className?: string;
+}) {
+  const ctx = useStoryAudio();
+  if (!ctx || (ctx.segments.length === 0 && !ctx.audio?.url)) return null;
+
+  const badgeDuration =
+    ctx.audio?.duration_sec && ctx.audio.duration_sec > 0
+      ? formatTime(ctx.audio.duration_sec)
+      : null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => void ctx.togglePlay()}
+      disabled={ctx.isFetchingStudio}
+      aria-pressed={ctx.isPlaying}
+      className={`pill pill-outline group relative overflow-hidden !py-2 text-[13px] ${className}`}
+    >
+      <span className="relative flex items-center gap-2">
+        {ctx.isFetchingStudio ? (
+          <span
+            className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent"
+            aria-hidden="true"
+          />
+        ) : ctx.isPlaying ? (
+          <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                className="w-[2px] rounded-full bg-[var(--accent)] animate-pulse"
+                style={{ height: `${8 + ((i * 3) % 6)}px`, animationDelay: `${i * 140}ms` }}
+              />
+            ))}
+          </span>
+        ) : (
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        )}
+        <span>
+          {ctx.isFetchingStudio
+            ? 'Preparing audio…'
+            : ctx.isPlaying
+              ? 'Pause brief'
+              : ctx.isOpen
+                ? 'Resume brief'
+                : label}
+        </span>
+        {badgeDuration && !ctx.isFetchingStudio && (
+          <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+            {badgeDuration}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+function StoryBroadcastDock({ storyTitle }: { storyTitle: string }) {
+  const ctx = useStoryAudio();
+  const dockPointer = useGlassPointer<HTMLDivElement>();
+
+  if (!ctx || !ctx.isOpen) return null;
+
+  const chapterItems =
+    ctx.mode === 'mp3' && ctx.audio?.chapters?.length
+      ? ctx.audio.chapters.map((c, idx) => ({
+          key: `${c.n}-${idx}`,
+          label: c.label || `Part ${idx + 1}`,
+          title: c.title,
+        }))
+      : ctx.segments.map((s, idx) => ({
+          key: `${s.n}-${idx}`,
+          label: s.label || `Part ${idx + 1}`,
+          title: s.title,
+        }));
+
+  const activeItem = chapterItems[ctx.activeChapterIndex] ?? chapterItems[0];
+  const progressPct =
+    ctx.duration > 0 ? Math.min(100, Math.max(0, (ctx.currentTime / ctx.duration) * 100)) : 0;
+
+  return (
+    <div
+      role="region"
+      aria-label="Story brief audio player"
+      className="fixed inset-x-0 bottom-3 z-40 mx-auto max-w-2xl px-3 sm:bottom-5 sm:px-4"
+    >
+      <div
+        {...dockPointer}
+        className="glass-panel rounded-2xl border border-[var(--border-strong)] px-3.5 py-3 shadow-[var(--shadow-lg)] sm:px-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="live-dot shrink-0" aria-hidden="true" />
+              <span className="font-data truncate text-[10.5px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+                {formatVoiceBadge(ctx.audio, ctx.mode)} · {activeItem?.label ?? 'Brief'}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-[13px] font-medium text-[var(--foreground)]">
+              {activeItem?.title || storyTitle}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => ctx.skipBy(-15)}
+              aria-label={ctx.mode === 'mp3' ? 'Rewind 15 seconds' : 'Previous section'}
+              className="font-data flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {ctx.mode === 'mp3' ? '-15' : '‹'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void ctx.togglePlay()}
+              aria-label={ctx.isPlaying ? 'Pause' : 'Play'}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition-transform active:scale-95"
+            >
+              {ctx.isPlaying ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                </svg>
+              ) : (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => ctx.skipBy(15)}
+              aria-label={ctx.mode === 'mp3' ? 'Forward 15 seconds' : 'Next section'}
+              className="font-data flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {ctx.mode === 'mp3' ? '+15' : '›'}
+            </button>
+            <button
+              type="button"
+              onClick={ctx.cycleSpeed}
+              title="Playback speed"
+              className="font-data h-8 rounded-full border border-[var(--border)] px-2 text-[11px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {ctx.speed}×
+            </button>
+            <button
+              type="button"
+              onClick={ctx.dismiss}
+              aria-label="Close audio player"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        {/* Scrubber bar (MP3) or progress track (Voice Desk fallback) */}
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+            {ctx.mode === 'mp3' ? formatTime(ctx.currentTime) : `${ctx.activeChapterIndex + 1}/${Math.max(1, chapterItems.length)}`}
+          </span>
+          {ctx.mode === 'mp3' ? (
+            <input
+              type="range"
+              aria-label="Seek story audio"
+              min={0}
+              max={Math.max(1, ctx.duration)}
+              step={0.5}
+              value={Math.min(ctx.currentTime, ctx.duration || 1)}
+              onChange={(e) => ctx.seekTo(Number(e.target.value))}
+              className="h-1 flex-1 cursor-pointer accent-[var(--accent)]"
+            />
+          ) : (
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--border)]">
+              <div
+                className="h-full bg-[var(--accent)] transition-[width] duration-300"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          )}
+          <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+            {ctx.mode === 'mp3' ? formatTime(ctx.duration) : 'Brief'}
+          </span>
+        </div>
+
+        {/* Chapter jump pills */}
+        {chapterItems.length > 1 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {chapterItems.map((ch, idx) => {
+              const active = idx === ctx.activeChapterIndex;
+              return (
+                <button
+                  key={ch.key}
+                  type="button"
+                  onClick={() => ctx.jumpToChapter(idx)}
+                  className={`font-data rounded-full px-2.5 py-1 text-[10.5px] transition-colors ${
+                    active
+                      ? 'bg-[var(--foreground)] text-[var(--background)]'
+                      : 'border border-[var(--border)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  {ch.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

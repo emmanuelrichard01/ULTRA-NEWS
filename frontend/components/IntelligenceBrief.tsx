@@ -1,4 +1,4 @@
-import ListenButton from './story/ListenButton';
+import { StoryAudioTrigger } from './story/StoryAudioPlayer';
 import SuggestedQuestions from './story/SuggestedQuestions';
 import { formatModelName } from '@/lib/text';
 import type { AISummary } from '@/lib/types';
@@ -24,7 +24,7 @@ interface IntelligenceBriefProps {
   /** For scoped suggested questions. */
   slug?: string;
   title?: string;
-  /** What "Listen" reads — the brief as printed, caveats included. */
+  /** Kept for compatibility; studio StoryAudioTrigger uses StoryAudioProvider context. */
   listenText?: string;
 }
 
@@ -57,7 +57,10 @@ export default function IntelligenceBrief({
     if (!fallbackSummary) return null;
     return (
       <section className="border-b border-[var(--border)] py-10">
-        <p className="text-label mb-3 text-[var(--foreground-subtle)]">Lead excerpt</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-label text-[var(--foreground-subtle)]">Lead excerpt</p>
+          {listenText && <StoryAudioTrigger label="Listen to brief" className="lg:hidden" />}
+        </div>
         <p className="text-body-lg measure text-[var(--foreground)]">{fallbackSummary}</p>
       </section>
     );
@@ -67,13 +70,6 @@ export default function IntelligenceBrief({
   const openQuestions = aiSummary.open_questions ?? [];
   const hasDiscrepancies = Boolean(discrepancies?.length);
 
-  /**
-   * A brief is either model-written or assembled from source text, and the two
-   * need different labels. Previously both rendered as "Machine-written from N
-   * articles · not human-edited · extractive-fallback" — a line that claims a
-   * model wrote it and names the fallback that means one didn't, in the same
-   * breath.
-   */
   const isModelWritten =
     aiSummary.synthesis_type === 'llm' &&
     Boolean(model) &&
@@ -81,18 +77,18 @@ export default function IntelligenceBrief({
     model !== 'system-fallback';
 
   return (
-    <section aria-labelledby="brief-heading" className="border-b border-[var(--border)] py-12">
+    <section
+      aria-labelledby="brief-heading"
+      className="border-b border-[var(--border)] py-12 transition-colors data-[story-audio-active=true]:bg-[var(--accent)]/[0.03]"
+    >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 id="brief-heading" className="eyebrow">
           {isModelWritten ? 'What the sources say' : 'Lead reporting'}
         </h2>
         {/* The rail carries Listen on wide screens; this is its home on a phone. */}
-        {listenText && <ListenButton text={listenText} className="lg:hidden" />}
+        {listenText && <StoryAudioTrigger label="Listen to brief" className="lg:hidden" />}
       </div>
 
-      {/* The consensus in the serif, scaled to its length: a two-sentence model
-          lead reads as a pull-quote, a long extractive excerpt steps down so it
-          does not become a wall of display type. */}
       <p className={`measure font-display text-balance text-[var(--foreground)] ${consensus_lead.length > 200 ? "text-display-sm" : "text-display-md"}`}>
         {consensus_lead}
       </p>
@@ -103,10 +99,11 @@ export default function IntelligenceBrief({
           : 'Taken from the earliest report. No summary has been generated for this story yet.'}
       </p>
 
-      {/* Conflicts first — the most valuable thing here, and the easiest to miss
-          if buried under a list of things everyone agrees on. */}
       {hasDiscrepancies && (
-        <div className="mt-6 border-l-2 border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/[0.07] py-3.5 pl-4 pr-4">
+        <div
+          id="discrepancies"
+          className="mt-6 scroll-mt-[calc(var(--header-h)+4rem)] border-l-2 border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/[0.07] py-3.5 pl-4 pr-4"
+        >
           <h3 className="text-label mb-2 text-[var(--accent-secondary)]">
             Where outlets disagree
           </h3>
@@ -122,7 +119,10 @@ export default function IntelligenceBrief({
       )}
 
       {openQuestions.length > 0 && (
-        <div className="mt-4 border-l-2 border-[var(--border-strong)] bg-[var(--surface)] py-3.5 pl-4 pr-4">
+        <div
+          id="questions"
+          className="mt-4 scroll-mt-[calc(var(--header-h)+4rem)] border-l-2 border-[var(--border-strong)] bg-[var(--surface)] py-3.5 pl-4 pr-4"
+        >
           <h3 className="text-label mb-2 text-[var(--foreground-muted)]">Still unanswered</h3>
           <ul className="text-body-sm space-y-1.5 text-[var(--foreground)]">
             {openQuestions.map((item, i) => (
@@ -136,7 +136,10 @@ export default function IntelligenceBrief({
       )}
 
       {primary_alignment && (
-        <div className="mt-4 border-l-2 border-[var(--accent)] bg-[var(--accent)]/[0.06] py-3.5 pl-4 pr-4">
+        <div
+          id="primary"
+          className="mt-4 scroll-mt-[calc(var(--header-h)+4rem)] border-l-2 border-[var(--accent)] bg-[var(--accent)]/[0.06] py-3.5 pl-4 pr-4"
+        >
           <h3 className="text-label mb-1.5 text-[var(--accent)]">
             Against primary sources
           </h3>

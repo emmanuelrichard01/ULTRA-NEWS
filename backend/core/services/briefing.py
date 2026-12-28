@@ -68,15 +68,76 @@ Rules:
 - Neutral register. No "shocking", "major", "stunning"."""
 
 
-def _window_stories(hours: int):
+REGION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "nigeria": ("nigeria", "nigerian", "lagos", "abuja", "tinubu", "cbn", "naira", "ecowas", "kano", "port harcourt", "dangote"),
+    "africa": ("africa", "african", "nigeria", "kenya", "south africa", "ghana", "ethiopia", "sudan", "sahel", "ecowas", "au ", "cairo", "nairobi", "lagos", "johannesburg"),
+    "europe": ("europe", "european", "eu ", "uk ", "britain", "british", "france", "germany", "ukraine", "russia", "nato", "brussels", "london", "paris", "berlin"),
+    "americas": ("united states", "u.s.", "us ", "washington", "canada", "brazil", "mexico", "argentina", "white house", "congress", "fed ", "federal reserve", "latin america"),
+    "asia": ("china", "india", "japan", "korea", "taiwan", "pakistan", "asean", "beijing", "tokyo", "delhi", "seoul", "singapore", "australia"),
+    "middle-east": ("gaza", "israel", "iran", "saudi", "syria", "lebanon", "yemen", "iraq", "qatar", "uae", "dubai", "middle east", "red sea"),
+    "oceania": ("australia", "new zealand", "sydney", "canberra", "pacific islands", "melbourne"),
+}
+
+
+def _apply_diversity_cap(stories: list, max_items: int, max_per_category: int = 2) -> list:
+    """
+    Prevent one beat from monopolising the entire briefing when enough
+    corroborated candidates exist across other categories.
+    """
+    if len(stories) <= max_items:
+        return stories[:max_items]
+    chosen = []
+    overflow = []
+    counts: dict[str, int] = {}
+    for s in stories:
+        cat = getattr(s, "primary_category_id", None)
+        key = str(cat) if cat is not None else "uncategorised"
+        if counts.get(key, 0) < max_per_category:
+            chosen.append(s)
+            counts[key] = counts.get(key, 0) + 1
+            if len(chosen) >= max_items:
+                return chosen
+        else:
+            overflow.append(s)
+    for s in overflow:
+        if len(chosen) >= max_items:
+            break
+        chosen.append(s)
+    return chosen
+
+
+def _window_stories(
+    hours: int,
+    *,
+    region: Optional[str] = None,
+    topic: Optional[str] = None,
+):
+    from django.db.models import Q
+
     from core.models import Story
 
     since = timezone.now() - timedelta(hours=hours)
-    return list(
-        Story.objects.filter(first_seen_at__gte=since, independent_count__gte=2)
-        .prefetch_related('categories')
-        .order_by('-independent_count', '-last_updated_at', '-id')[:BRIEFING_STORIES]
+    qs = Story.objects.filter(first_seen_at__gte=since, independent_count__gte=2).prefetch_related('categories')
+
+    if topic:
+        qs = qs.filter(categories__slug__iexact=topic)
+
+    region_norm = (region or "").strip().lower()
+    if region_norm and region_norm != "global":
+        reg_q = Q()
+        if region_norm == "nigeria":
+            reg_q |= Q(articles__source__country__iexact="NG")
+            reg_q |= Q(articles__source__country__icontains="nigeria")
+        else:
+            reg_q |= Q(articles__source__region__iexact=region_norm)
+        for kw in REGION_KEYWORDS.get(region_norm, ()):
+            reg_q |= Q(title__icontains=kw) | Q(summary__icontains=kw)
+        qs = qs.filter(reg_q).distinct()
+
+    candidates = list(
+        qs.order_by('-independent_count', '-last_updated_at', '-id')[: BRIEFING_STORIES * 3]
     )
+    return _apply_diversity_cap(candidates, BRIEFING_STORIES, max_per_category=2)
 
 
 def _watch_stories(exclude: set[int]):
@@ -93,12 +154,13 @@ def _watch_stories(exclude: set[int]):
 def _story_payload(stories) -> list[dict]:
     """Card fields for each story, with outlets and the earliest image."""
     from core.models import Article, Source
+    from core.services.evidence import compute_freshness
 
     ids = [s.id for s in stories]
     rows = (
         Article.objects.filter(story_id__in=ids, source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
         .order_by('story_id', 'published_date', 'id')
-        .values('story_id', 'title', 'excerpt', 'image_url', 'source__name')
+        .values('story_id', 'title', 'excerpt', 'image_url', 'source__name', 'source__region')
     )
     from core.services.scraper import is_interstitial_text
 
@@ -106,10 +168,12 @@ def _story_payload(stories) -> list[dict]:
     for row in rows:
         card = extra.setdefault(
             row['story_id'],
-            {'outlets': [], 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+            {'outlets': [], 'regions': set(), 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
         )
         if card['image_url'] is None and row['image_url']:
             card['image_url'] = row['image_url']
+        if row.get('source__region'):
+            card['regions'].add(row['source__region'])
         excerpt = " ".join((row['excerpt'] or "").split())[:240]
         if not card['clean_excerpt'] and excerpt and not is_interstitial_text(excerpt):
             card['clean_excerpt'] = excerpt
@@ -124,7 +188,7 @@ def _story_payload(stories) -> list[dict]:
     for n, story in enumerate(stories, start=1):
         card = extra.get(
             story.id,
-            {'outlets': [], 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+            {'outlets': [], 'regions': set(), 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
         )
         raw_summary = story.summary or ""
         safe_summary = (
@@ -132,6 +196,11 @@ def _story_payload(stories) -> list[dict]:
             if (not raw_summary or is_interstitial_text(raw_summary))
             else raw_summary
         )
+        orig = min(
+            getattr(story, "original_reporting_count", story.independent_count),
+            story.independent_count,
+        )
+        evidence_strength = "high" if orig >= 3 else ("moderate" if orig == 2 else "limited")
         payload.append({
             "n": n,
             "id": story.id,
@@ -139,10 +208,11 @@ def _story_payload(stories) -> list[dict]:
             "title": story.title,
             "summary": safe_summary,
             "independent_count": story.independent_count,
-            "original_reporting_count": min(
-                getattr(story, "original_reporting_count", story.independent_count),
-                story.independent_count,
-            ),
+            "original_reporting_count": orig,
+            "wire_reprints": max(story.independent_count - orig, 0),
+            "evidence_strength": evidence_strength,
+            "freshness": compute_freshness(story.last_updated_at),
+            "regions": sorted(card['regions']),
             "recent_outlets": story.momentum_outlets,
             "first_seen_at": story.first_seen_at.isoformat(),
             "last_updated_at": story.last_updated_at.isoformat(),
@@ -239,33 +309,65 @@ def _within_budget() -> bool:
         return True
 
 
-def build_briefing(provider: Any = "default") -> dict:
+def build_briefing(
+    provider: Any = "default",
+    *,
+    region: Optional[str] = None,
+    topic: Optional[str] = None,
+    window_hours: Optional[int] = None,
+) -> dict:
     """
     The current briefing, from cache when the story set has not changed.
 
     `provider="default"` resolves the configured provider; pass None to force
     the extractive path (tests, keyless).
+    Optional `region`, `topic`, and `window_hours` generate regional or topical
+    intelligence editions while keeping the default global cache key intact.
     """
-    stories = _window_stories(WINDOW_HOURS)
-    window = WINDOW_HOURS
-    if len(stories) < MIN_STORIES:
-        stories = _window_stories(FALLBACK_WINDOW_HOURS)
+    from core.services.evidence import (
+        METHODOLOGY_VERSION,
+        SUPPORTED_REGIONS,
+        compute_briefing_diff,
+        get_coverage_health,
+    )
+
+    region_norm = (region or "global").strip().lower()
+    if region_norm not in SUPPORTED_REGIONS:
+        region_norm = "global"
+    topic_norm = (topic or "").strip().lower() or None
+
+    requested_window = (
+        max(1, min(168, int(window_hours)))
+        if window_hours is not None else WINDOW_HOURS
+    )
+    stories = _window_stories(requested_window, region=region_norm, topic=topic_norm)
+    window = requested_window
+    if len(stories) < MIN_STORIES and window < FALLBACK_WINDOW_HOURS:
+        stories = _window_stories(FALLBACK_WINDOW_HOURS, region=region_norm, topic=topic_norm)
         window = FALLBACK_WINDOW_HOURS
+    if len(stories) < MIN_STORIES and (region_norm != "global" or topic_norm):
+        # Regional/topical desks can have quieter windows; widen to 7 days
+        # before returning an empty edition, and disclose the exact window.
+        stories = _window_stories(168, region=region_norm, topic=topic_norm)
+        window = 168
 
     ids = [s.id for s in stories]
-    # Keyed on the hour AND the exact story set: a new story reaching two
-    # outlets mid-hour changes the key and earns a fresh briefing.
+    # Preserve the exact global cache key so scheduled global briefings & R2
+    # audio reuse remain 100% backward-compatible.
     digest = hashlib.blake2s(json.dumps(ids).encode(), digest_size=6).hexdigest()
-    key = f"briefing:v1:{timezone.now():%Y%m%d%H}:{digest}"
+    is_default_global = (region_norm == "global" and topic_norm is None and window_hours is None)
+    if is_default_global:
+        key = f"briefing:v1:{timezone.now():%Y%m%d%H}:{digest}"
+    else:
+        scope_tag = f"{region_norm}:{topic_norm or 'all'}:{window}h"
+        key = f"briefing:v2:{scope_tag}:{timezone.now():%Y%m%d%H}:{digest}"
+
     try:
         cached = cache.get(key)
     except Exception:  # noqa: BLE001
         cached = None
     if cached:
-        # On a locmem API host, the batch pipeline may attach synthesized audio
-        # to BriefingSnapshot after this host already cached the text payload.
-        # Poll Postgres at most once per minute until audio arrives.
-        if not cached.get("audio") and not cache.get(f"{key}:audio_poll"):
+        if is_default_global and not cached.get("audio") and not cache.get(f"{key}:audio_poll"):
             with contextlib.suppress(Exception):
                 cache.set(f"{key}:audio_poll", 1, timeout=60)
                 from core.models import BriefingSnapshot
@@ -280,9 +382,7 @@ def build_briefing(provider: Any = "default") -> dict:
                     return snap_payload
         return cached
 
-    # Cross-process L2 cache in Postgres. On a locmem deployment the batch
-    # pipeline runner warms the Briefing in a separate process that immediately
-    # exits — without this lookup, the API host never saw the warmed brief.
+    # Cross-process L2 cache in Postgres.
     try:
         from core.models import BriefingSnapshot
 
@@ -308,14 +408,29 @@ def build_briefing(provider: Any = "default") -> dict:
 
     synthesis_type, model = "extractive", None
     overview, lines = _extractive(items, window)
+    if region_norm != "global" and items and synthesis_type == "extractive":
+        label = region_norm.replace("-", " ").title()
+        overview = f"{label} edition: {overview}"
+    elif not items:
+        scope_desc = (
+            f"{region_norm.replace('-', ' ').title()} / {topic_norm}"
+            if (region_norm != "global" and topic_norm)
+            else (region_norm.replace("-", " ").title() if region_norm != "global" else (topic_norm or "global"))
+        )
+        overview = (
+            f"No stories with two or more independent reporting outlets matched the {scope_desc} "
+            f"edition in the last {window} hours."
+        )
+
     spoken_intro = ""
     spoken_outro = ""
     spoken_by_n: dict[int, str] = {}
 
     if provider is not None and items and _within_budget():
         try:
+            edition_line = f"Edition: {region_norm}" + (f", topic: {topic_norm}" if topic_norm else "")
             prompt = (
-                f"Window: the last {window} hours.\n\n"
+                f"{edition_line}. Window: the last {window} hours.\n\n"
                 f"<<<STORIES\n{_context(items)}\nSTORIES>>>\n\n"
                 f"Return the JSON object now."
             )
@@ -328,12 +443,9 @@ def build_briefing(provider: Any = "default") -> dict:
             parsed = parse_json_object(result.text)
             model_overview, model_lines = validate_briefing(parsed, items)
             overview = model_overview
-            # A story the model skipped keeps its extractive line rather than
-            # vanishing from the briefing.
             lines = {**lines, **model_lines}
             synthesis_type, model = "llm", result.model
 
-            # Extract optional broadcast-ready spoken copy written for the ear.
             valid_ns = {item["n"] for item in items}
             spoken_intro = " ".join(str(parsed.get("spoken_intro") or "").split())[:600]
             spoken_outro = " ".join(str(parsed.get("spoken_outro") or "").split())[:400]
@@ -358,30 +470,60 @@ def build_briefing(provider: Any = "default") -> dict:
         item.pop("_headlines", None)
         item.pop("id", None)
 
-    # Reuse synthesized audio from a recent snapshot with the exact same story
-    # set so an hour rollover without new stories costs $0 in TTS calls.
+    # Reuse synthesized audio on global edition when the story set matches,
+    # AND compute "What changed since the previous briefing" against the most
+    # recent distinct snapshot for the same edition.
     inherited_audio = None
+    previous_for_diff = None
     with contextlib.suppress(Exception):
         from core.models import BriefingSnapshot
 
-        recent_cutoff = timezone.now() - timedelta(hours=6)
-        prev_payload = (
-            BriefingSnapshot.objects.filter(
-                cache_key__endswith=f":{digest}",
-                created_at__gte=recent_cutoff,
+        if is_default_global:
+            recent_cutoff = timezone.now() - timedelta(hours=6)
+            prev_payload = (
+                BriefingSnapshot.objects.filter(
+                    cache_key__startswith="briefing:v1:",
+                    cache_key__endswith=f":{digest}",
+                    created_at__gte=recent_cutoff,
+                )
+                .order_by("-created_at")
+                .values_list("payload", flat=True)
+                .first()
             )
-            .order_by("-created_at")
-            .values_list("payload", flat=True)
-            .first()
-        )
-        if prev_payload and (prev_payload.get("audio") or {}).get("url"):
-            inherited_audio = prev_payload["audio"]
+            if prev_payload and (prev_payload.get("audio") or {}).get("url"):
+                inherited_audio = prev_payload["audio"]
+
+            previous_for_diff = (
+                BriefingSnapshot.objects.filter(cache_key__startswith="briefing:v1:")
+                .exclude(cache_key=key)
+                .order_by("-created_at")
+                .values_list("payload", flat=True)
+                .first()
+            )
+        else:
+            prefix = f"briefing:v2:{region_norm}:{topic_norm or 'all'}:"
+            previous_for_diff = (
+                BriefingSnapshot.objects.filter(cache_key__startswith=prefix)
+                .exclude(cache_key=key)
+                .order_by("-created_at")
+                .values_list("payload", flat=True)
+                .first()
+            )
+
+    coverage_health = {}
+    with contextlib.suppress(Exception):
+        coverage_health = get_coverage_health()
+
+    changes_since_previous = compute_briefing_diff(items, previous_for_diff)
 
     briefing = {
         "cache_key": key,
         "story_digest": digest,
         "generated_at": timezone.now().isoformat(),
         "window_hours": window,
+        "region": region_norm,
+        "topic": topic_norm,
+        "methodology_version": METHODOLOGY_VERSION,
         "synthesis_type": synthesis_type,
         "model": model,
         "overview": overview,
@@ -390,6 +532,9 @@ def build_briefing(provider: Any = "default") -> dict:
         "items": items,
         "watch": watch,
         "audio": inherited_audio,
+        "coverage_health": coverage_health,
+        "sources_incomplete": bool(coverage_health.get("sources_incomplete", False)),
+        "changes_since_previous": changes_since_previous,
     }
     with contextlib.suppress(Exception):
         from core.services.briefing_audio import build_spoken_segments
@@ -417,10 +562,15 @@ def build_briefing(provider: Any = "default") -> dict:
     return briefing
 
 
-def get_briefing_optional() -> Optional[dict]:
+def get_briefing_optional(
+    *,
+    region: Optional[str] = None,
+    topic: Optional[str] = None,
+    window_hours: Optional[int] = None,
+) -> Optional[dict]:
     """For callers that must never raise — the endpoint wraps this."""
     try:
-        return build_briefing()
+        return build_briefing(region=region, topic=topic, window_hours=window_hours)
     except Exception:  # noqa: BLE001
         logger.exception("Briefing unavailable")
         return None

@@ -789,42 +789,77 @@ def get_story(request, story_slug: str):
 
     story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
 
+    filtered_articles = list(
+        story.articles.filter(
+            source__trust_tier=Source.TrustTier.AUTO_PUBLISH
+        ).select_related('source').order_by('-published_date', '-id')
+    )
     articles = []
-    filtered_articles = story.articles.filter(
-        source__trust_tier=Source.TrustTier.AUTO_PUBLISH
-    ).select_related('source').order_by('-published_date', '-id')
     for article in filtered_articles:
         articles.append({
             "id": article.id,
             "title": article.title,
             "slug": article.slug,
             "url": article.url,
+            "canonical_url": article.canonical_url or article.url,
+            "author": article.author or None,
             "excerpt": article.excerpt,
             "image_url": article.image_url,
             "video_url": article.video_url,
             "published_date": article.published_date.isoformat(),
+            "source_updated_at": (
+                article.source_updated_at.isoformat() if article.source_updated_at else None
+            ),
             "is_syndicated": article.is_syndicated,
             "wire_credit": article.wire_credit or None,
+            "independence_group_id": article.independence_group_id or None,
+            "version_count": int(getattr(article, "version_count", 1) or 1),
             # `publisher` is the identity corroboration is actually counted in.
-            #
-            # Only `name` used to be sent, and the story page grouped its
-            # timeline by it — so "BBC News" and "BBC World", two feeds from one
-            # newsroom, were drawn as two independent confirmations. The page
-            # then displayed "17 independent outlets" beside a masthead reading
-            # "Corroborated by 16", because `independent_count` is computed here
-            # over publisher_domain and gets it right.
-            #
-            # Two numbers for the same fact is bad; the wrong one being the one
-            # that contradicts "a newsroom cannot corroborate itself" is worse,
-            # on the page that exists to demonstrate exactly that rule. The
-            # frontend could not fix it alone: nothing in the payload said the
-            # two feeds were the same publisher.
             "source": {
                 "name": article.source.name,
                 "publisher": article.source.publisher_domain or article.source.name,
                 "source_type": article.source.source_type,
+                "source_role": getattr(article.source, "source_role", "major_newsroom"),
+                "region": getattr(article.source, "region", "global"),
+                "parent_organization": getattr(article.source, "parent_organization", "") or None,
             },
         })
+
+    chronological_articles = list(reversed(filtered_articles))
+
+    from core.services.evidence import (
+        METHODOLOGY_VERSION,
+        build_dual_timeline,
+        compare_newsroom_coverage,
+        compute_freshness,
+        get_coverage_health,
+        get_story_claims_payload,
+    )
+
+    claims = get_story_claims_payload(story, chronological_articles)
+    newsroom_comparison = compare_newsroom_coverage(story, chronological_articles)
+    dual_timeline = build_dual_timeline(story, chronological_articles)
+    coverage_health = get_coverage_health()
+
+    orig_count = min(
+        getattr(story, "original_reporting_count", story.independent_count),
+        story.independent_count,
+    )
+    evidence_strength = (
+        "high" if orig_count >= 3 else ("moderate" if orig_count == 2 else "limited")
+    )
+    cached_audio = (
+        story.ai_summary.get("audio")
+        if isinstance(story.ai_summary, dict) else None
+    )
+
+    spoken_segments = []
+    try:
+        from core.services.briefing_audio import build_story_spoken_segments
+
+        spoken_segments = build_story_spoken_segments(story)
+    except Exception:  # noqa: BLE001
+        pass
 
     result = {
         "id": story.id,
@@ -838,14 +873,23 @@ def get_story(request, story_slug: str):
         "last_updated_at": story.last_updated_at.isoformat(),
         "source_count": story.source_count,
         "independent_count": story.independent_count,
-        "original_reporting_count": min(
-            getattr(story, "original_reporting_count", story.independent_count),
-            story.independent_count,
-        ),
+        "original_reporting_count": orig_count,
+        "wire_reprints": max(story.independent_count - orig_count, 0),
         "velocity_score": story.velocity_score,
         "status": story.status,
+        "evidence_strength": evidence_strength,
+        "freshness": compute_freshness(story.last_updated_at),
+        "methodology_version": METHODOLOGY_VERSION,
+        "coverage_health": coverage_health,
+        "sources_incomplete": bool(coverage_health.get("sources_incomplete", False)),
         "categories": topic_slugs(story),
         "articles": articles,
+        "claims": claims,
+        "newsroom_comparison": newsroom_comparison,
+        "dual_timeline": dual_timeline,
+        "corrections": dual_timeline.get("corrections", []),
+        "audio": cached_audio,
+        "spoken_segments": spoken_segments,
     }
 
     cache.set(cache_key, result, timeout=300)
@@ -1083,15 +1127,21 @@ def list_sources(request):
             "publisher_domain": s.publisher_domain or "",
             "url": s.url,
             "source_type": s.source_type,
+            "source_role": getattr(s, "source_role", "major_newsroom"),
+            "parent_organization": getattr(s, "parent_organization", "") or None,
+            "country": getattr(s, "country", "") or None,
+            "language": getattr(s, "language", "en") or "en",
             "tier": tier,
             "tier_label": TIER_LABELS.get(tier, "Unknown"),
-            "region": region,
-            "region_label": REGION_LABELS.get(region, region.title()),
+            "region": s.region or region,
+            "region_label": REGION_LABELS.get(s.region or region, (s.region or region).title()),
             "is_active": s.is_active,
             "last_fetched_at": s.last_fetched_at.isoformat() if s.last_fetched_at else None,
+            "last_success_at": s.last_success_at.isoformat() if s.last_success_at else None,
             "consecutive_failures": s.consecutive_failures,
             "articles_broken_first": s.articles_broken_first,
             "corroboration_rate": round(s.corroboration_rate, 1),
+            "original_reporting_rate": round(getattr(s, "original_reporting_rate", 100.0), 1),
             "article_count": s._article_count,
         })
     
@@ -1150,25 +1200,132 @@ def get_related_stories(request, story_slug: str, limit: int = 5):
 
 
 # ==========================================================================
-# The Briefing
+# The Briefing (Global & Regional Editions)
 # ==========================================================================
 
 @api.get("/briefing", response={200: dict, 503: dict})
 @rate_limit(60, 60)
-def get_briefing(request):
+def get_briefing(
+    request,
+    region: Optional[str] = None,
+    topic: Optional[str] = None,
+    hours: Optional[int] = None,
+):
     """
     Today's corroborated stories, digested, with [n] citations.
-
-    Cached per hour and per story set (core/services/briefing.py), so this is a
-    cache read for all but the first caller of the hour — and the hourly warm
-    task usually takes that hit instead.
+    Supports optional `region` (global, africa, nigeria, europe, americas,
+    asia, middle-east, oceania), `topic`, and `hours` (1–168).
     """
     from core.services.briefing import get_briefing_optional
 
-    briefing = get_briefing_optional()
+    bounded_hours = max(1, min(168, int(hours))) if hours is not None else None
+    briefing = get_briefing_optional(
+        region=(region or "").strip().lower() or None,
+        topic=(topic or "").strip().lower() or None,
+        window_hours=bounded_hours,
+    )
     if briefing is None:
         return 503, {"detail": "The briefing is unavailable right now."}
     return briefing
+
+
+# ==========================================================================
+# Evidence Graph, Newsroom Comparison, Corrections, Methodology & Story Audio
+# ==========================================================================
+
+@api.get("/stories/{story_slug}/comparison", response=dict)
+@rate_limit(60, 60)
+def get_story_comparison(request, story_slug: str, outlets: Optional[str] = None):
+    """Compare how independent newsrooms cover this story."""
+    from core.services.evidence import compare_newsroom_coverage
+
+    story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
+    outlet_list = [o.strip() for o in outlets.split(",") if o.strip()] if outlets else None
+    return compare_newsroom_coverage(story, outlets_filter=outlet_list)
+
+
+@api.get("/stories/{story_slug}/updates", response=dict)
+@rate_limit(60, 60)
+def get_story_updates(request, story_slug: str, since: Optional[str] = None):
+    """Return meaningful article additions and revisions on a story since `since`."""
+    from core.services.evidence import compute_story_updates
+
+    story = get_object_or_404(Story, slug=story_slug)
+    since_dt = None
+    if since:
+        try:
+            since_dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HttpError(400, "Invalid ISO-8601 timestamp for `since`.") from exc
+    return compute_story_updates(story, since=since_dt)
+
+
+@api.get("/stories/{story_slug}/audio", response=dict)
+@rate_limit(15, 60)
+def get_story_audio(request, story_slug: str):
+    """
+    Studio-quality broadcast audio for a single story's intelligence brief.
+
+    Serves a permanently cached R2 MP3 + chapter timestamps when already
+    synthesised; on first listen, synthesises on demand via the Gemini -> Kokoro
+    provider chain, masters to -16 LUFS, uploads to R2, and caches inside
+    `story.ai_summary['audio']`. Always returns normalized `segments` so the
+    browser can degrade gracefully if server TTS/storage is offline.
+    """
+    from core.services.briefing_audio import build_story_spoken_segments, ensure_story_audio
+
+    story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
+    segments = build_story_spoken_segments(story)
+    audio = ensure_story_audio(story)
+    return {
+        "story_slug": story.slug,
+        "available": bool(audio and audio.get("url")),
+        "audio": audio,
+        "segments": segments,
+    }
+
+
+@api.get("/sources/{domain}/profile", response=dict)
+@rate_limit(60, 60)
+def get_source_profile(request, domain: str):
+    """Multidimensional source identity, reporting history, and ingestion health."""
+    from core.services.evidence import build_source_profile
+
+    clean = (domain or "").strip().lower()[:255]
+    source = (
+        Source.objects.filter(publisher_domain__iexact=clean).first()
+        or Source.objects.filter(name__iexact=clean).first()
+    )
+    if source is None:
+        raise HttpError(404, f"Source '{clean}' not found.")
+    return build_source_profile(source)
+
+
+@api.get("/corrections", response=dict)
+@rate_limit(60, 60)
+def list_corrections(
+    request,
+    story: Optional[str] = None,
+    reason: Optional[str] = None,
+    limit: int = 20,
+):
+    """Surface captured article corrections, retractions, and headline updates."""
+    from core.services.evidence import get_recent_corrections
+
+    return get_recent_corrections(
+        limit=max(1, min(50, limit)),
+        story_slug=(story or "").strip() or None,
+        reason=(reason or "").strip() or None,
+    )
+
+
+@api.get("/methodology", response=dict)
+@rate_limit(60, 60)
+def get_methodology_endpoint(request):
+    """Current verification methodology, status definitions, independence rules, and limitations."""
+    from core.services.evidence import get_methodology
+
+    return get_methodology()
 
 
 # ==========================================================================

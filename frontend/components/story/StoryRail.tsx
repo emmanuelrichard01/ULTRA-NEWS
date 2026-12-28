@@ -5,27 +5,14 @@ import { useEffect, useState } from 'react';
 import { AskSparkle } from '@/components/AskTrigger';
 import { useAsk } from '@/components/AskProvider';
 import CorroborationMeter from '@/components/CorroborationMeter';
-import ListenButton from './ListenButton';
+import { StoryAudioTrigger } from './StoryAudioPlayer';
+import DossierExport from './DossierExport';
 import ShareMenu from '@/components/ShareMenu';
 import { storyEvidence } from '@/lib/share';
 import { describeCorroboration } from '@/lib/corroboration';
 import { coverageSpread } from '@/lib/spread';
 import { relativeTime } from '@/lib/time';
-
-/**
- * The story page's right rail: the evidence at a glance, the page's shape,
- * and its actions — sticky, so all three are one glance away however far down
- * the ledger a reader has gone.
- *
- * At a glance    the four numbers that decide how much weight the story can
- *                bear: independent newsrooms, total articles, who broke it,
- *                and how long the pickup took. The last is the one a counter
- *                alone hides — six outlets in twenty minutes is consistent
- *                with one wire feeding everyone.
- * On this page   a table of contents with scroll-spy. The story page runs to
- *                seven sections; without one, "where do they disagree?" means
- *                scrolling and skimming.
- */
+import type { StoryDetailFull } from '@/lib/types';
 
 export interface RailSection {
   id: string;
@@ -36,31 +23,31 @@ interface StoryRailProps {
   slug: string;
   title: string;
   independentCount: number;
+  originalReportingCount?: number;
   articleCount: number;
   firstSeenAt: string;
   lastUpdatedAt: string;
   brokenBy?: string | null;
   sections: RailSection[];
   listenText: string;
+  story?: StoryDetailFull;
 }
 
 export default function StoryRail({
   slug,
   title,
   independentCount,
+  originalReportingCount,
   articleCount,
   firstSeenAt,
   lastUpdatedAt,
   brokenBy,
   sections,
-  listenText,
+  story,
 }: StoryRailProps) {
   const { open } = useAsk();
   const [active, setActive] = useState<string | null>(sections[0]?.id ?? null);
 
-  // Scroll-spy: the section crossing the upper-middle band of the viewport is
-  // the one being read. A band rather than a line, so short sections still
-  // register as the reader passes through them.
   useEffect(() => {
     const els = sections
       .map((s) => document.getElementById(s.id))
@@ -82,6 +69,8 @@ export default function StoryRail({
 
   const descriptor = describeCorroboration(independentCount);
   const spread = coverageSpread(firstSeenAt, lastUpdatedAt, independentCount);
+  const orig = originalReportingCount ?? independentCount;
+  const wireReprints = Math.max(independentCount - orig, 0);
 
   return (
     <div className="space-y-4">
@@ -112,6 +101,8 @@ export default function StoryRail({
         </p>
 
         <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-[var(--border)] pt-3.5">
+          <Fact label="Original origins" value={String(orig)} />
+          <Fact label="Wire reprints" value={String(wireReprints)} />
           <Fact label="Articles" value={articleCount.toLocaleString()} />
           <Fact label="Pickup span" value={spread.hours > 0 ? spread.label : '—'} />
           <Fact label="Broke it" value={brokenBy ?? '—'} wide />
@@ -145,7 +136,7 @@ export default function StoryRail({
           Ask about this story
         </button>
         <div className="flex gap-2">
-          <ListenButton text={listenText} label="Listen to brief" className="flex-1 [&>button]:w-full [&>button]:justify-center" />
+          <StoryAudioTrigger label="Listen to brief" className="flex-1 justify-center" />
           <ShareMenu
             path={`/story/${slug}`}
             title={title}
@@ -153,6 +144,11 @@ export default function StoryRail({
             cardPath={`/story/${slug}/opengraph-image`}
           />
         </div>
+        {story && (
+          <div className="pt-1">
+            <DossierExport story={story} />
+          </div>
+        )}
       </div>
 
       {/* ------------------------------------------------ contents */}

@@ -43,31 +43,193 @@ export interface StoryArticle {
   title: string;
   slug: string;
   url: string;
+  canonical_url?: string;
+  author?: string | null;
   excerpt: string;
   image_url?: string;
   /** Set when the publisher's article carries video. Link to `url`, never play this. */
   video_url?: string | null;
   published_date: string;
+  source_updated_at?: string | null;
   /** True when detected as syndicated wire copy or near-duplicate reprint in this cluster. */
   is_syndicated?: boolean;
   /** Detected upstream wire credit (e.g. 'AP', 'Reuters', 'AFP', 'NAN'), if any. */
   wire_credit?: string | null;
+  independence_group_id?: string | null;
+  version_count?: number;
   source: {
     name: string;
-    /**
-     * Publisher identity — the unit corroboration is counted in.
-     *
-     * Distinct from `name`, and the difference is the whole rule: "BBC News"
-     * and "BBC World" are two feed names and one newsroom. Anything deriving a
-     * count of independent outlets must group on this, or it will report two
-     * confirmations where the backend counted one.
-     *
-     * Optional because older cached payloads predate the field; group on
-     * `publisher ?? name` and the worst case is the previous behaviour.
-     */
     publisher?: string;
     source_type?: 'news' | 'primary' | string;
+    source_role?: string;
+    region?: string;
+    parent_organization?: string | null;
   };
+}
+
+export interface SpokenSegment {
+  n: number;
+  kind: 'intro' | 'story' | 'outro';
+  slug: string | null;
+  section?: string;
+  label: string;
+  title: string;
+  text: string;
+}
+
+export interface ClaimEvidenceLink {
+  article_id?: number | null;
+  outlet: string;
+  publisher_domain: string;
+  parent_organization?: string | null;
+  region?: string;
+  url: string;
+  canonical_url?: string;
+  published_at?: string | null;
+  updated_at?: string | null;
+  stance: 'supports' | 'contradicts' | 'mentions' | 'attributes' | 'contextualises' | 'unclear';
+  directness: 'direct' | 'reported' | 'inferred';
+  evidence_class:
+    | 'primary'
+    | 'firsthand_reporting'
+    | 'secondary_reporting'
+    | 'wire_reprint'
+    | 'official_statement'
+    | 'expert_analysis';
+  origin: 'original_reporting' | 'wire_reprint' | 'primary_source';
+  is_syndicated: boolean;
+  wire_credit?: string | null;
+  independence_group_id: string;
+  span_excerpt: string;
+  rationale: string;
+}
+
+export interface StoryClaimItem {
+  claim_id: string;
+  claim_hash: string;
+  claim_text: string;
+  claim_type: string;
+  status: 'corroborated' | 'developing' | 'single_source_unconfirmed' | 'not_seen_on_wire';
+  expanded_status:
+    | 'corroborated'
+    | 'developing'
+    | 'single_source_unconfirmed'
+    | 'not_seen_on_wire'
+    | 'disputed'
+    | 'unsupported'
+    | 'contradicted'
+    | 'partially_supported';
+  evidence_strength: 'high' | 'moderate' | 'limited' | 'insufficient';
+  independence_group_count: number;
+  primary_source_only: boolean;
+  sensitive_category?: string | null;
+  limitations: string[];
+  methodology_version: string;
+  evidence: ClaimEvidenceLink[];
+}
+
+export interface NewsroomComparisonEntry {
+  outlet: string;
+  publisher_domain: string;
+  parent_organization?: string | null;
+  region: string;
+  country?: string | null;
+  language: string;
+  source_type: string;
+  source_role: string;
+  headline: string;
+  url: string;
+  canonical_url?: string;
+  author?: string | null;
+  excerpt: string;
+  published_at: string;
+  updated_at?: string | null;
+  version_count: number;
+  article_count: number;
+  is_first_to_report: boolean;
+  is_syndicated: boolean;
+  wire_credit?: string | null;
+  independence_group_id: string;
+  editorial_emphasis: string;
+  distinctive_terms: string[];
+}
+
+export interface NewsroomComparison {
+  story_slug: string;
+  story_title: string;
+  generated_at: string;
+  coverage_window: { from: string; to: string };
+  core_event: string;
+  agreed_facts: { fact: string; sources: string[]; outlet_count: number }[];
+  differing_details: { detail: string; kind: string; note: string }[];
+  newsrooms: NewsroomComparisonEntry[];
+  primary_sources: NewsroomComparisonEntry[];
+  primary_alignment: string;
+  syndication_summary: {
+    total_publishers: number;
+    independent_reporting_origins: number;
+    wire_reprint_count: number;
+    shared_origin_groups: {
+      independence_group_id: string;
+      outlets: string[];
+      origin_type: string;
+    }[];
+    explanation: string;
+  };
+  unknowns: string[];
+  methodology_version: string;
+  emphasis_disclaimer: string;
+}
+
+export interface ArticleCorrection {
+  article_id: number;
+  outlet: string;
+  url: string;
+  version_number: number;
+  version_reason: 'correction' | 'retraction' | 'title_update' | 'material_edit' | string;
+  correction_note: string;
+  revised_title: string;
+  captured_at: string;
+  source_updated_at?: string | null;
+}
+
+export interface DualTimeline {
+  story_slug: string;
+  generated_at: string;
+  event_timeline: {
+    when: string;
+    event: string;
+    source: string;
+    time_precision: string;
+  }[];
+  publication_timeline: {
+    article_id: number;
+    outlet: string;
+    publisher_domain: string;
+    region: string;
+    title: string;
+    url: string;
+    published_at: string;
+    source_updated_at?: string | null;
+    retrieved_at: string;
+    is_first_to_report: boolean;
+    is_syndicated: boolean;
+    wire_credit?: string | null;
+    version_count: number;
+  }[];
+  corrections: ArticleCorrection[];
+  note: string;
+}
+
+export interface CoverageHealth {
+  active_sources: number;
+  healthy_sources: number;
+  failing_sources: number;
+  circuit_broken_sources: number;
+  coverage_completeness: 'broad' | 'partial' | 'limited' | string;
+  sources_incomplete: boolean;
+  degraded_sources: string[];
+  coverage_note: string;
 }
 
 export interface AISummary {
@@ -87,6 +249,8 @@ export interface AISummary {
   synthesized_at?: string;
   articles_count?: number;
   synthesis_type?: string;
+  methodology_version?: string;
+  audio?: BriefingAudio | null;
 }
 
 export interface StoryDetailFull extends Omit<StoryDetail, 'sources' | 'image_url'> {
@@ -94,6 +258,18 @@ export interface StoryDetailFull extends Omit<StoryDetail, 'sources' | 'image_ur
   ai_summary?: AISummary | null;
   synthesis_status?: 'idle' | 'pending' | 'completed' | 'failed';
   synthesized_at?: string | null;
+  wire_reprints?: number;
+  evidence_strength?: 'high' | 'moderate' | 'limited' | 'insufficient';
+  freshness?: 'breaking' | 'recent' | 'aging' | 'stale' | 'unknown';
+  methodology_version?: string;
+  coverage_health?: CoverageHealth;
+  sources_incomplete?: boolean;
+  claims?: StoryClaimItem[];
+  newsroom_comparison?: NewsroomComparison;
+  dual_timeline?: DualTimeline;
+  corrections?: ArticleCorrection[];
+  audio?: BriefingAudio | null;
+  spoken_segments?: SpokenSegment[];
 }
 
 // ==========================================================================
@@ -224,6 +400,11 @@ export interface BriefingItem {
   line?: string;
   spoken?: string;
   independent_count: number;
+  original_reporting_count?: number;
+  wire_reprints?: number;
+  evidence_strength?: 'high' | 'moderate' | 'limited' | 'insufficient';
+  freshness?: string;
+  regions?: string[];
   recent_outlets: number;
   first_seen_at: string;
   last_updated_at: string;
@@ -235,6 +416,7 @@ export interface BriefingItem {
 export interface BriefingAudioChapter {
   n: number;
   slug: string | null;
+  section?: string;
   label: string;
   title: string;
   start_sec: number;
@@ -252,13 +434,35 @@ export interface BriefingAudio {
   chapters: BriefingAudioChapter[];
 }
 
+export interface BriefingDiff {
+  has_previous: boolean;
+  previous_generated_at: string | null;
+  new_stories: { slug: string; title: string; independent_count: number; why_it_matters: string }[];
+  escalated_stories: {
+    slug: string;
+    title: string;
+    previous_independent_count: number;
+    independent_count: number;
+    delta: number;
+    why_it_matters: string;
+  }[];
+  dropped_stories: { slug: string; title: string }[];
+  summary: string;
+}
+
 export interface Briefing {
   generated_at: string;
   window_hours: number;
+  region?: string;
+  topic?: string | null;
+  methodology_version?: string;
   synthesis_type: 'llm' | 'extractive';
   model: string | null;
   overview: string;
   items: BriefingItem[];
   watch: BriefingItem[];
   audio?: BriefingAudio | null;
+  coverage_health?: CoverageHealth;
+  sources_incomplete?: boolean;
+  changes_since_previous?: BriefingDiff;
 }

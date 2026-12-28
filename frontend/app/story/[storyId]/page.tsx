@@ -6,6 +6,10 @@ import CorroborationTimeline from '@/components/story/CorroborationTimeline';
 import CoverageCadence from '@/components/story/CoverageCadence';
 import FramingMatrix from '@/components/story/FramingMatrix';
 import SourceLedger from '@/components/story/SourceLedger';
+import ClaimLedger from '@/components/story/ClaimLedger';
+import NewsroomComparison from '@/components/story/NewsroomComparison';
+import CorrectionHistory from '@/components/story/CorrectionHistory';
+import { StoryAudioProvider } from '@/components/story/StoryAudioPlayer';
 import IntelligenceBrief from '@/components/IntelligenceBrief';
 import StickyStoryNav from '@/components/StickyStoryNav';
 import StoryRail, { type RailSection } from '@/components/story/StoryRail';
@@ -231,26 +235,26 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const unfolding = brief?.timeline ?? [];
   const outletGroups = groupByOutlet(articles);
 
-  /**
-   * The contents, built from what this story actually has. A section that
-   * will render nothing gets no entry — a table of contents linking to
-   * nothing is worse than none.
-   */
+  const claims = story.claims ?? [];
+  const comparison = story.newsroom_comparison ?? null;
+  const dualEventTimeline = story.dual_timeline?.event_timeline ?? unfolding;
+
   const sections: RailSection[] = [
     { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'What the sources say' : 'Lead reporting' },
     ...(keyFacts.length > 0 ? [{ id: 'facts', label: 'Key facts' }] : []),
+    ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
+    ...(comparison && (comparison.newsrooms.length + comparison.primary_sources.length) >= 2
+      ? [{ id: 'comparison', label: 'Newsroom comparison' }]
+      : []),
     ...(unfolding.length >= 2 ? [{ id: 'unfolding', label: 'How it unfolded' }] : []),
     { id: 'corroboration', label: 'How it was corroborated' },
     ...(outletGroups.length >= 2 ? [{ id: 'cadence', label: 'Pickup pattern' }] : []),
     ...(outletGroups.length >= 2 ? [{ id: 'framing', label: 'How outlets framed it' }] : []),
     { id: 'sources', label: 'Every source' },
+    { id: 'methodology', label: story.corrections?.length ? 'Corrections & method' : 'Methodology' },
     ...(related.length > 0 ? [{ id: 'related', label: 'Related coverage' }] : []),
   ];
 
-  /**
-   * What "Listen" reads: the brief as printed, with its caveats. Discrepancies
-   * are read out too — a listener cannot glance at the amber box.
-   */
   const listenText = [
     story.title + '.',
     brief?.consensus_lead || story.summary || '',
@@ -261,95 +265,94 @@ export default async function StoryPage({ params }: StoryPageProps) {
   ]
     .filter(Boolean)
     .join(' ')
-    // Citation markers read aloud as "open bracket one" otherwise.
-    .replace(/\[\d+\]/g, '');
+    .replace(/[\[\u3010\uff3b]\s*\d+\s*[\]\u3011\uff3d]/g, '');
 
   return (
-    <div className="mx-auto max-w-6xl">
-      {IS_INDEXABLE && (
-        <JsonLd data={storyStructuredData(story, storyId)} />
-      )}
-      {/*
-        One structured-data graph, not two.
+    <StoryAudioProvider
+      slug={story.slug}
+      storyTitle={story.title}
+      initialAudio={story.audio ?? story.ai_summary?.audio ?? null}
+      initialSegments={story.spoken_segments ?? []}
+      fallbackText={listenText}
+    >
+      <div className="mx-auto max-w-6xl pb-24">
+        {IS_INDEXABLE && (
+          <JsonLd data={storyStructuredData(story, storyId)} />
+        )}
+        <StickyStoryNav title={story.title} sourceCount={story.independent_count} slug={story.slug} />
 
-        A second inline block used to sit here declaring the page a NewsArticle
-        published by Ultra News, with `ultra-news.demo` hardcoded as the
-        publisher URL. Emitting both left the page describing itself two
-        contradictory ways — an article we authored, and a collection of other
-        newsrooms' articles — and a crawler resolving that conflict is doing so
-        arbitrarily. See storyStructuredData above for why CollectionPage is
-        the honest one.
-      */}
-      <StickyStoryNav title={story.title} sourceCount={story.independent_count} slug={story.slug} />
-
-      {/*
-        Two columns from lg: the reading column at a comfortable measure, and a
-        sticky rail with the evidence at a glance, the actions and the
-        contents. Below lg the rail's content is either inline (Listen, Ask) or
-        not needed (a contents list for a single-column scroll).
-      */}
-      <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-16">
-        <article className="min-w-0 max-w-3xl">
-          <StoryMasthead story={story} outletNames={outletNames} brokenBy={brokenBy} image={image} />
-          <StoryGlanceMobile
-            independentCount={story.independent_count}
-            articleCount={story.source_count}
-            firstSeenAt={story.first_seen_at}
-            lastUpdatedAt={story.last_updated_at}
-            brokenBy={brokenBy?.name}
-          />
-
-          <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-            <IntelligenceBrief
-              aiSummary={story.ai_summary}
-              synthesisStatus={story.synthesis_status}
-              sourceCount={story.source_count}
-              independentCount={story.independent_count}
-              fallbackSummary={story.summary}
-              slug={story.slug}
-              title={story.title}
-              listenText={listenText}
-            />
-          </div>
-
-          <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
-          <StoryUnfolding timeline={unfolding} />
-
-          <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-            <CorroborationTimeline articles={articles} />
-          </div>
-          <div id="cadence" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-            <CoverageCadence articles={articles} />
-          </div>
-          <div id="framing" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-            <FramingMatrix articles={articles} />
-          </div>
-          <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-            <SourceLedger articles={articles} />
-          </div>
-          <div id="related" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-            <RelatedStories stories={related} />
-          </div>
-        </article>
-
-        <aside className="hidden lg:block">
-          {/* Offset clears the section bar AND the story bar that slides in
-              beneath it once the masthead scrolls away (~3rem). */}
-          <div className="scroll-slim sticky top-[calc(var(--header-h)+4.25rem)] max-h-[calc(100vh-var(--header-h)-6rem)] overflow-y-auto pb-8">
-            <StoryRail
-              slug={story.slug}
-              title={story.title}
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-16">
+          <article className="min-w-0 max-w-3xl">
+            <StoryMasthead story={story} outletNames={outletNames} brokenBy={brokenBy} image={image} />
+            <StoryGlanceMobile
               independentCount={story.independent_count}
               articleCount={story.source_count}
               firstSeenAt={story.first_seen_at}
               lastUpdatedAt={story.last_updated_at}
               brokenBy={brokenBy?.name}
-              sections={sections}
-              listenText={listenText}
             />
-          </div>
-        </aside>
+
+            <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+              <IntelligenceBrief
+                aiSummary={story.ai_summary}
+                synthesisStatus={story.synthesis_status}
+                sourceCount={story.source_count}
+                independentCount={story.independent_count}
+                fallbackSummary={story.summary}
+                slug={story.slug}
+                title={story.title}
+                listenText={listenText}
+              />
+            </div>
+
+            <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
+            <ClaimLedger claims={claims} />
+            <NewsroomComparison comparison={comparison} />
+            <StoryUnfolding timeline={unfolding} />
+
+            <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+              <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
+            </div>
+            <div id="cadence" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+              <CoverageCadence articles={articles} />
+            </div>
+            <div id="framing" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+              <FramingMatrix articles={articles} />
+            </div>
+            <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+              <SourceLedger articles={articles} />
+            </div>
+            <CorrectionHistory
+              corrections={story.corrections}
+              methodologyVersion={story.methodology_version}
+              coverageHealth={story.coverage_health}
+              evidenceStrength={story.evidence_strength}
+              freshness={story.freshness}
+            />
+            <div id="related" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+              <RelatedStories stories={related} />
+            </div>
+          </article>
+
+          <aside className="hidden lg:block">
+            <div className="scroll-slim sticky top-[calc(var(--header-h)+4.25rem)] max-h-[calc(100vh-var(--header-h)-6rem)] overflow-y-auto pb-8">
+              <StoryRail
+                slug={story.slug}
+                title={story.title}
+                independentCount={story.independent_count}
+                originalReportingCount={story.original_reporting_count}
+                articleCount={story.source_count}
+                firstSeenAt={story.first_seen_at}
+                lastUpdatedAt={story.last_updated_at}
+                brokenBy={brokenBy?.name}
+                sections={sections}
+                listenText={listenText}
+                story={story}
+              />
+            </div>
+          </aside>
+        </div>
       </div>
-    </div>
+    </StoryAudioProvider>
   );
 }
