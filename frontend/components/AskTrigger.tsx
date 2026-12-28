@@ -1,3 +1,7 @@
+"use client";
+
+import { useGlassPointer } from './LiquidGlass';
+
 /**
  * AskTrigger — the entry point to the Wire Room.
  *
@@ -49,11 +53,14 @@ interface AskTriggerProps {
 }
 
 export default function AskTrigger({ onClick, className = '' }: AskTriggerProps) {
+  const glassPointer = useGlassPointer<HTMLButtonElement>();
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`ai-border group flex shrink-0 items-center gap-2.5 rounded-[var(--radius-pill)] bg-[var(--surface-elevated)] py-2 pl-3.5 pr-2.5 text-left transition-colors hover:bg-[var(--surface-elevated)] ${className}`}
+      {...glassPointer}
+      className={`glass-control ai-border group flex shrink-0 items-center gap-2.5 rounded-[var(--radius-pill)] py-2 pl-3.5 pr-2.5 text-left ${className}`}
     >
       <AskSparkle className="shrink-0 text-[var(--accent)] transition-transform duration-500 group-hover:rotate-[18deg]" />
 
@@ -67,7 +74,7 @@ export default function AskTrigger({ onClick, className = '' }: AskTriggerProps)
       </span>
       <span className="sr-only sm:hidden">Ask the wire room</span>
 
-      <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] sm:inline-block">
+      <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--glass-border)] bg-[var(--background)]/75 px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] sm:inline-block">
         ⌘K
       </kbd>
     </button>

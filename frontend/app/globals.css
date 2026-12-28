@@ -89,6 +89,23 @@
   --shadow-md: 0 4px 16px -4px rgb(20 18 16 / 0.09), 0 1px 2px rgb(20 18 16 / 0.04);
   --shadow-lg: 0 20px 52px -12px rgb(14 13 12 / 0.22), 0 2px 8px rgb(14 13 12 / 0.06);
 
+  /* Liquid Glass optical surface tokens — calibrated for warm archival paper. */
+  --glass-bg: rgb(251 250 247 / 0.78);
+  --glass-bg-strong: rgb(251 250 247 / 0.9);
+  --glass-dock-bg: rgb(246 244 240 / 0.76);
+  --glass-control-bg: rgb(255 254 252 / 0.64);
+  --glass-control-hover: rgb(255 255 255 / 0.86);
+  --glass-track-bg: rgb(229 225 216 / 0.62);
+  --glass-lens-bg: rgb(255 255 255 / 0.84);
+  --glass-border: rgb(20 18 16 / 0.11);
+  --glass-border-strong: rgb(20 18 16 / 0.17);
+  --glass-specular: rgb(255 255 255 / 0.88);
+  --glass-caustic: rgb(255 244 230 / 0.68);
+  --glass-sheen: rgb(255 255 255 / 0.56);
+  --glass-shadow-control: 0 4px 14px -4px rgb(14 13 12 / 0.09), 0 1px 2px rgb(14 13 12 / 0.05);
+  --glass-shadow-panel: 0 16px 36px -8px rgb(14 13 12 / 0.11), 0 26px 56px -16px rgb(14 13 12 / 0.09);
+  --glass-shadow-floating: 0 18px 44px -10px rgb(14 13 12 / 0.2), 0 2px 10px rgb(14 13 12 / 0.07);
+
   /* --------------------------------------------
      5. Motion — studio easing vocabulary
      -------------------------------------------- */
@@ -144,6 +161,23 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-lg: 0 20px 52px -12px rgb(0 0 0 / 0.72), 0 2px 8px rgb(0 0 0 / 0.35);
+
+  /* Darkroom smoked Liquid Glass tokens — crisp rim reflections over deep ink. */
+  --glass-bg: rgb(25 23 21 / 0.76);
+  --glass-bg-strong: rgb(22 20 18 / 0.88);
+  --glass-dock-bg: rgb(16 15 14 / 0.76);
+  --glass-control-bg: rgb(255 255 255 / 0.07);
+  --glass-control-hover: rgb(255 255 255 / 0.13);
+  --glass-track-bg: rgb(255 255 255 / 0.055);
+  --glass-lens-bg: rgb(255 255 255 / 0.12);
+  --glass-border: rgb(255 255 255 / 0.13);
+  --glass-border-strong: rgb(255 255 255 / 0.22);
+  --glass-specular: rgb(255 255 255 / 0.24);
+  --glass-caustic: rgb(140 190 235 / 0.12);
+  --glass-sheen: rgb(255 255 255 / 0.14);
+  --glass-shadow-control: 0 4px 16px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.35);
+  --glass-shadow-panel: 0 18px 40px -8px rgb(0 0 0 / 0.62), 0 28px 60px -16px rgb(0 0 0 / 0.55);
+  --glass-shadow-floating: 0 22px 54px -10px rgb(0 0 0 / 0.74), 0 2px 10px rgb(0 0 0 / 0.45);
 }
 
 /* --------------------------------------------
@@ -1257,7 +1291,305 @@ a {
     transform: none;
   }
 }
+
+/* ============================================
+   Liquid Glass Optical Material Layer
+   Inspired by liquidglass.onemorethink.dev — calibrated for warm archival
+   paper and cinema darkroom polarity, applied strictly to floating chrome,
+   navigation docks, dialogs, popovers, and tactile controls so broadsheet
+   prose and borderless photography stay optically crisp.
+   ============================================ */
+
+.glass-surface {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    var(--glass-shadow-panel);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+}
+
+.glass-dialog {
+  background: var(--glass-bg-strong);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    var(--glass-shadow-floating);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+}
+
+.glass-dock {
+  background: var(--glass-dock-bg);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-specular);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  transition: box-shadow var(--duration-normal) var(--ease-out),
+    background-color var(--duration-normal) var(--ease-out);
+}
+
+.glass-dock[data-stuck='true'] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    0 10px 30px -12px rgb(14 13 12 / 0.14);
+}
+.dark .glass-dock[data-stuck='true'] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    0 12px 34px -10px rgb(0 0 0 / 0.65);
+}
+
+/* Pointer-reactive hybrid liquid glass control — zero CPU at rest. */
+.glass-control {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--glass-control-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    var(--glass-shadow-control);
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  backdrop-filter: blur(14px) saturate(175%);
+  transition:
+    background-color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
+    transform var(--duration-fast) var(--ease-spring),
+    box-shadow var(--duration-normal) var(--ease-out),
+    color var(--duration-normal) var(--ease-out);
+}
+
+.glass-control::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    115px circle at var(--glass-x, 50%) var(--glass-y, 20%),
+    var(--glass-sheen),
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--ease-out);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.glass-control:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .glass-control:hover {
+    background: var(--glass-control-hover);
+    border-color: var(--glass-border-strong);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 -1px 0 var(--glass-caustic),
+      0 8px 22px -6px rgb(14 13 12 / 0.14),
+      0 1px 3px rgb(14 13 12 / 0.06);
+  }
+  .dark .glass-control:hover {
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 -1px 0 var(--glass-caustic),
+      0 10px 26px -6px rgb(0 0 0 / 0.62),
+      0 1px 3px rgb(0 0 0 / 0.4);
+  }
+  .glass-control[data-glass-lit='true']::before {
+    opacity: 1;
+  }
+}
+
+/* Inset glass pill track & spring-gliding lens (GlassTabs / GlassTabBar). */
+.glass-track {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-track-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 2px rgb(14 13 12 / 0.06),
+    inset 0 -1px 0 var(--glass-specular);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+.dark .glass-track {
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.45),
+    inset 0 -1px 0 rgb(255 255 255 / 0.08);
+}
+
+.glass-lens {
+  border-radius: var(--radius-pill);
+  z-index: 0;
+  will-change: transform, width;
+}
+
+.glass-lens-animated {
+  transition:
+    transform 360ms var(--ease-spring),
+    width 320ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
+.glass-lens-pill {
+  background: var(--inverse);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    0 3px 10px -2px rgb(14 13 12 / 0.24);
+}
+.dark .glass-lens-pill {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    0 4px 12px -2px rgb(0 0 0 / 0.5);
+}
+
+.glass-lens-nav {
+  background: var(--glass-lens-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    0 2px 10px -3px rgb(14 13 12 / 0.1);
+}
+.dark .glass-lens-nav {
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    inset 0 -1px 0 var(--glass-caustic),
+    0 3px 12px -3px rgb(0 0 0 / 0.55);
+}
+
+/* Frosted interactive citation/panel card with pointer-tracking rim highlight. */
+.glass-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--glass-control-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    0 2px 8px -2px rgb(14 13 12 / 0.05);
+  transition:
+    transform var(--duration-normal) var(--ease-out),
+    background-color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out);
+}
+
+.glass-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    180px circle at var(--glass-x, 50%) var(--glass-y, 0%),
+    var(--glass-sheen),
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--ease-out);
+  pointer-events: none;
+  z-index: -1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .glass-card:hover {
+    transform: translateY(-2px);
+    background: var(--glass-control-hover);
+    border-color: var(--glass-border-strong);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      var(--shadow-md);
+  }
+  .glass-card[data-glass-lit='true']::before {
+    opacity: 0.9;
+  }
+}
+
+/* Spring-animated Sun <-> Moon icon morph inside ThemeToggle. */
+.theme-toggle-icon {
+  transition:
+    transform 440ms var(--ease-spring),
+    opacity 240ms var(--ease-out);
+}
 } /* end @layer components */
+
+/* ============================================
+   Liquid Glass Sweeping Theme View Transition
+   Peels `::view-transition-old(root)` away top-to-bottom across a soft
+   parabolic alpha mask while the lockstep WebGL optical ribbon glides
+   along the exact leading edge (`lib/themeSweep.ts`).
+   ============================================ */
+@keyframes sweep-hold {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+html[data-theme-sweep='running'] {
+  view-transition-name: root !important;
+}
+
+html[data-theme-sweep='running'] [data-sweep-band] {
+  view-transition-name: sweep-band !important;
+}
+
+html[data-theme-sweep='running'] [data-sweep-keep] {
+  view-transition-name: sweep-keep !important;
+}
+
+html[data-theme-sweep='running']::view-transition {
+  pointer-events: none;
+}
+
+html[data-theme-sweep='running']::view-transition-group(*) {
+  animation: sweep-hold 86400s linear both;
+}
+
+html[data-theme-sweep='running']::view-transition-image-pair(*) {
+  isolation: auto;
+}
+
+html[data-theme-sweep='running']::view-transition-old(*),
+html[data-theme-sweep='running']::view-transition-new(*) {
+  animation: none;
+  mix-blend-mode: normal;
+  opacity: 1;
+}
+
+html[data-theme-sweep='running']::view-transition-old(root) {
+  z-index: 2;
+}
+
+html[data-theme-sweep='running']::view-transition-new(root) {
+  z-index: 1;
+}
+
+html[data-theme-sweep='running']::view-transition-group(sweep-band) {
+  z-index: 2147483646;
+}
+
+html[data-theme-sweep='running']::view-transition-group(sweep-keep) {
+  z-index: 2147483647;
+}
+
+html[data-theme-sweep='running']::view-transition-old(sweep-band),
+html[data-theme-sweep='running']::view-transition-old(sweep-keep) {
+  display: none;
+}
+
+html[data-theme-sweep='running']::view-transition-old(sweep-keep):only-child {
+  display: block;
+}
 
 /* Equaliser bars for "Listen to brief" while speech is playing. */
 @keyframes eq {

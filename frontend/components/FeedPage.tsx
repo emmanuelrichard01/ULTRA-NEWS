@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isToday, isYesterday, differenceInDays } from "date-fns";
 import { useInView } from "react-intersection-observer";
 
@@ -12,6 +12,7 @@ import EditionBar from "@/components/EditionBar";
 import FrontPage from "@/components/FrontPage";
 import { OverlayCard } from "@/components/cards";
 import { useAsk } from "@/components/AskProvider";
+import { GlassSlidingLens } from "@/components/LiquidGlass";
 import TopicInsights from "@/components/TopicInsights";
 import WireRail from "@/components/WireRail";
 import WireStatus from "@/components/WireStatus";
@@ -180,6 +181,7 @@ export default function FeedPage({
   const minSources = minSourcesOverride ?? urlMinSources ?? edition.minSources ?? 1;
 
   const [activeCategory, setActiveCategory] = useState<string | undefined>(category);
+  const corrTrackRef = useRef<HTMLDivElement>(null);
   const { open: openAsk } = useAsk();
 
   // Switch chronological date sentinels to the reader's local clock after mount.
@@ -479,11 +481,13 @@ export default function FeedPage({
               Corroboration
             </span>
             <div
+              ref={corrTrackRef}
               role="group"
               aria-labelledby="corroboration-legend"
               aria-label="Filter by corroboration level"
-              className="inline-flex rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--surface)] p-1"
+              className="glass-track inline-flex rounded-[var(--radius-pill)] p-1"
             >
+              <GlassSlidingLens containerRef={corrTrackRef} activeKey={effectiveMinSources} variant="pill" />
               {availableFilters.map((f) => {
                 const isActive = effectiveMinSources === f.minSources;
                 return (
@@ -492,9 +496,9 @@ export default function FeedPage({
                     onClick={() => setMinSources(f.minSources)}
                     aria-pressed={isActive}
                     title={f.hint}
-                    className={`text-label flex items-center gap-2 rounded-[var(--radius-pill)] px-3 py-1.5 transition-all duration-200 ${
+                    className={`text-label relative z-[1] flex items-center gap-2 rounded-[var(--radius-pill)] px-3 py-1.5 transition-colors duration-200 ${
                       isActive
-                        ? "bg-[var(--foreground)] text-[var(--background)]"
+                        ? "text-[var(--inverse-foreground)]"
                         : "text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
                     }`}
                   >
