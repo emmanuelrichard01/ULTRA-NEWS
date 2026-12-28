@@ -255,8 +255,26 @@ SOURCES = [
         "region": "americas",
     },
     {
+        "name": "The Verge AI",
+        "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+        "publisher_domain": "theverge.com",
+        "scraper_type": "rss",
+        "source_type": "news",
+        "tier": 3,
+        "region": "americas",
+    },
+    {
         "name": "Ars Technica",
         "url": "https://arstechnica.com/feed/",
+        "scraper_type": "rss",
+        "source_type": "news",
+        "tier": 3,
+        "region": "americas",
+    },
+    {
+        "name": "Ars Technica AI",
+        "url": "https://arstechnica.com/ai/feed/",
+        "publisher_domain": "arstechnica.com",
         "scraper_type": "rss",
         "source_type": "news",
         "tier": 3,
@@ -269,6 +287,24 @@ SOURCES = [
         "source_type": "news",
         "tier": 3,
         "region": "americas",
+    },
+    {
+        "name": "WIRED AI",
+        "url": "https://www.wired.com/feed/tag/ai/latest/rss",
+        "publisher_domain": "wired.com",
+        "scraper_type": "rss",
+        "source_type": "news",
+        "tier": 3,
+        "region": "americas",
+    },
+    {
+        "name": "The Guardian AI",
+        "url": "https://www.theguardian.com/technology/artificialintelligenceai/rss",
+        "publisher_domain": "theguardian.com",
+        "scraper_type": "rss",
+        "source_type": "news",
+        "tier": 3,
+        "region": "europe",
     },
     {
         "name": "NYT Technology",
@@ -511,6 +547,19 @@ SOURCES = [
     {
         "name": "OpenAI News",
         "url": "https://openai.com/news/rss.xml",
+        "scraper_type": "rss",
+        "source_type": "primary",
+        "tier": 0,
+        "region": "americas",
+    },
+    {
+        # Anthropic does not publish a native XML feed at anthropic.com/news;
+        # Olshansk/rss-feeds mirrors anthropic.com/news cleanly. Declaring
+        # `publisher_domain: "anthropic.com"` keeps corroboration attribution
+        # on Anthropic rather than githubusercontent.com.
+        "name": "Anthropic News",
+        "url": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml",
+        "publisher_domain": "anthropic.com",
         "scraper_type": "rss",
         "source_type": "primary",
         "tier": 0,

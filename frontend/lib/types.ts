@@ -222,6 +222,7 @@ export interface BriefingItem {
   title: string;
   summary: string;
   line?: string;
+  spoken?: string;
   independent_count: number;
   recent_outlets: number;
   first_seen_at: string;
@@ -229,6 +230,26 @@ export interface BriefingItem {
   categories: string[];
   sources: string[];
   image_url: string | null;
+}
+
+export interface BriefingAudioChapter {
+  n: number;
+  slug: string | null;
+  label: string;
+  title: string;
+  start_sec: number;
+  end_sec: number;
+}
+
+export interface BriefingAudio {
+  url: string;
+  format: string;
+  duration_sec: number;
+  size_bytes: number;
+  provider: string;
+  model: string;
+  voice: string;
+  chapters: BriefingAudioChapter[];
 }
 
 export interface Briefing {
@@ -239,4 +260,5 @@ export interface Briefing {
   overview: string;
   items: BriefingItem[];
   watch: BriefingItem[];
+  audio?: BriefingAudio | null;
 }

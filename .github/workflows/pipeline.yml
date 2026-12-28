@@ -14,6 +14,17 @@ on:
     # Actions' :00/:30 scheduler contention drops.
     - cron: '11,41 * * * *'
   workflow_dispatch:
+    inputs:
+      backfill_days:
+        description: 'Backfill missed stories from the last N days (0 = normal pipeline)'
+        required: false
+        default: '0'
+        type: string
+      force_audio:
+        description: 'Force-regenerate broadcast briefing audio even if cached'
+        required: false
+        default: false
+        type: boolean
 
 # A run that overruns its slot must not race the next one: two clusterers
 # embedding the same pending articles would create duplicate stories.
@@ -50,6 +61,13 @@ jobs:
       # pipeline still succeeds.
       LLM_PROVIDER: ${{ secrets.LLM_API_KEY && 'groq' || 'none' }}
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      # Neural broadcast audio briefing: uses Gemini Flash TTS when GEMINI_API_KEY
+      # is configured, or falls back to $0 open-weight Kokoro-82M ONNX on keyless
+      # self-hosted forks. Uploaded once per snapshot to Cloudflare R2 CDN.
+      TTS_PROVIDER: ${{ secrets.GEMINI_API_KEY && 'gemini' || 'kokoro' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      AUDIO_STORAGE_URL: ${{ secrets.AUDIO_STORAGE_URL }}
+      AUDIO_UPLOAD_TOKEN: ${{ secrets.AUDIO_UPLOAD_TOKEN }}
 
     steps:
       - uses: actions/checkout@v4
@@ -63,15 +81,26 @@ jobs:
       # Without this every run re-downloads the embedding model. Both paths:
       # huggingface_hub owns the download, fastembed keeps its own copy, and
       # which one is consulted has moved between versions.
-      - name: Cache embedding model
+      - name: Cache embedding and neural TTS models
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/huggingface
             ~/.cache/fastembed
-          key: fastembed-bge-small-en-v1.5-v2
+            ~/.cache/kokoro
+          key: fastembed-bge-small-en-v1.5-kokoro-v1
 
       - run: pip install -r requirements.txt
+
+      - name: Install ffmpeg for broadcast MP3 mastering
+        if: ${{ env.AUDIO_STORAGE_URL != '' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
+      # Keyless self-hosted forks without GEMINI_API_KEY still get $0 open-weight
+      # neural briefing audio via Kokoro-82M ONNX when audio storage is configured.
+      - name: Install Kokoro-82M ONNX fallback (keyless TTS)
+        if: ${{ env.TTS_PROVIDER == 'kokoro' && env.AUDIO_STORAGE_URL != '' }}
+        run: pip install --quiet kokoro-onnx
 
       # Idempotent and cheap. On the free path there is no release phase to hang
       # migrations off, so they run here — the concurrency group above keeps two
@@ -79,12 +108,24 @@ jobs:
       - name: Apply migrations
         run: python manage.py migrate --noinput
 
+      # Optional date-window backfill (triggered via workflow_dispatch with
+      # backfill_days > 0) to recover stories from missed CI days via archive
+      # pagination before normal ingestion.
+      - name: Backfill missed stories (on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_days != '' && inputs.backfill_days != '0' }}
+        run: python manage.py backfill_news --days "${{ inputs.backfill_days }}" --max-pages 4 --workers 6 --synthesize 6
+
       # One process, one model load. Three separate manage.py calls would pay
       # the ~11s load three times.
       - name: Ingest, cluster, refresh momentum
         # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
         # default of 10 would spend 12 minutes of a 25-minute budget on it.
         run: python manage.py run_pipeline --workers 8 --synthesize 4
+
+      - name: Force-regenerate briefing audio (on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}
+        run: python manage.py generate_briefing_audio --force
+
       # Optional personal-intelligence alerts: no-op unless WATCHLIST_RULES and
       # at least one channel secret (Telegram/Slack/Discord/Webhook) are set.
       - name: Dispatch watchlist alerts

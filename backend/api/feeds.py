@@ -271,3 +271,133 @@ class WatchlistFeed(BaseStoryFeed):
             qs = qs.prefetch_related("categories").order_by("-first_seen_at", "-id")
 
         return qs[:FEED_ITEM_LIMIT]
+
+
+class _ITunesPodcastFeedGenerator(Rss201rev2Feed):
+    """RSS 2.0 feed generator with iTunes podcast namespace metadata."""
+
+    def rss_attributes(self):
+        attrs = super().rss_attributes()
+        attrs["xmlns:itunes"] = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+        return attrs
+
+    def add_root_elements(self, handler):
+        super().add_root_elements(handler)
+        handler.addQuickElement("itunes:author", "Ultra News Wire Room")
+        handler.addQuickElement(
+            "itunes:summary",
+            "Daily newsroom briefings covering only stories confirmed by at least "
+            "two independent outlets, synthesized with studio neural audio.",
+        )
+        handler.addQuickElement("itunes:explicit", "false")
+        handler.addQuickElement("itunes:type", "episodic")
+        handler.addQuickElement(
+            "itunes:image",
+            "",
+            {"href": f"{_site_url()}/briefing/opengraph-image"},
+        )
+        handler.startElement("itunes:category", {"text": "News"})
+        handler.addQuickElement("itunes:category", "", {"text": "Daily News"})
+        handler.endElement("itunes:category")
+
+    def add_item_elements(self, handler, item):
+        super().add_item_elements(handler, item)
+        duration = item.get("itunes_duration")
+        if duration:
+            handler.addQuickElement("itunes:duration", str(duration))
+        handler.addQuickElement("itunes:explicit", "false")
+
+
+def _format_itunes_duration(seconds: float) -> str:
+    total = max(1, int(round(seconds or 0)))
+    mins, secs = divmod(total, 60)
+    hours, mins = divmod(mins, 60)
+    if hours:
+        return f"{hours:d}:{mins:02d}:{secs:02d}"
+    return f"{mins:02d}:{secs:02d}"
+
+
+class BriefingPodcastFeed(Feed):
+    """
+    Podcast RSS feed (`/api/v1/feeds/briefing-audio.xml`) for Apple Podcasts,
+    Pocket Casts, Overcast, and Spotify. Lists recent BriefingSnapshots that
+    have synthesized broadcast MP3 enclosures.
+    """
+
+    feed_type = _ITunesPodcastFeedGenerator
+    title = "Ultra News — The Daily Briefing"
+    description = (
+        "Two-minute audio briefings covering only stories corroborated by at "
+        "least two independent newsrooms."
+    )
+    language = "en"
+
+    def link(self):
+        return f"{_site_url()}/briefing"
+
+    def items(self):
+        from core.models import BriefingSnapshot
+
+        snapshots = BriefingSnapshot.objects.order_by("-created_at")[:30]
+        episodes = []
+        seen_urls: set[str] = set()
+        for snap in snapshots:
+            payload = snap.payload or {}
+            audio = payload.get("audio") or {}
+            url = (audio.get("url") or "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            episodes.append((snap, payload, audio))
+            if len(episodes) >= 14:
+                break
+        return episodes
+
+    def item_title(self, item):
+        snap, payload, _ = item
+        count = len(payload.get("items") or [])
+        dt = snap.created_at
+        return f"The Briefing — {dt:%A, %b %-d} ({count} confirmed stories)"
+
+    def item_description(self, item):
+        _, payload, _ = item
+        overview = (payload.get("overview") or "").strip()
+        headlines = [
+            f"{i + 1}. {story.get('title', '')} ({story.get('independent_count', 0)} outlets)"
+            for i, story in enumerate(payload.get("items") or [])
+        ]
+        parts = [overview] if overview else []
+        if headlines:
+            parts.append("Stories covered:\n" + "\n".join(headlines))
+        return "\n\n".join(parts)
+
+    def item_link(self, item):
+        return f"{_site_url()}/briefing"
+
+    def item_guid(self, item):
+        snap, _, _ = item
+        return f"ultra-news:briefing-audio:{snap.cache_key}"
+
+    def item_guid_is_permalink(self, item):
+        return False
+
+    def item_pubdate(self, item):
+        snap, _, _ = item
+        return snap.created_at
+
+    def item_enclosure_url(self, item):
+        _, _, audio = item
+        return audio.get("url")
+
+    def item_enclosure_length(self, item):
+        _, _, audio = item
+        return int(audio.get("size_bytes") or 0)
+
+    def item_enclosure_mime_type(self, item):
+        _, _, audio = item
+        return audio.get("format") or "audio/mpeg"
+
+    def item_extra_kwargs(self, item):
+        _, _, audio = item
+        return {"itunes_duration": _format_itunes_duration(audio.get("duration_sec") or 0)}
+

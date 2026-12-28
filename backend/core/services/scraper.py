@@ -382,6 +382,9 @@ class RSSScraper(BaseScraper):
         etag: str = "",
         last_modified: str = "",
         deep_fetch: bool = True,
+        since: Optional[datetime] = None,
+        max_entries: Optional[int] = None,
+        max_deep_fetch: Optional[int] = None,
     ) -> FeedResult:
         entries, new_etag, new_last_modified = self._parse_feed(url, etag, last_modified)
 
@@ -391,10 +394,12 @@ class RSSScraper(BaseScraper):
             e for e in entries
             if not is_commerce(e['url'], e.get('title', ''))
             and not is_non_latin_script(e.get('title', ''))
+            and (since is None or e['published_date'] >= since)
         ]
-        if len(entries) > MAX_FEED_ENTRIES:
+        entry_cap = MAX_FEED_ENTRIES if max_entries is None else max_entries
+        if entry_cap and len(entries) > entry_cap:
             entries.sort(key=lambda e: e['published_date'], reverse=True)
-            entries = entries[:MAX_FEED_ENTRIES]
+            entries = entries[:entry_cap]
         candidate_urls = [e['url'] for e in entries if e['url']]
         if callable(skip_urls):
             skip_urls = skip_urls(candidate_urls) if candidate_urls else set()
@@ -403,14 +408,15 @@ class RSSScraper(BaseScraper):
         pending = [e for e in entries if e['url'] and e['url'] not in skip_urls]
         skipped = len(entries) - len(pending)
 
-        if len(pending) > MAX_DEEP_FETCH_PER_RUN:
+        deep_cap = MAX_DEEP_FETCH_PER_RUN if max_deep_fetch is None else max_deep_fetch
+        if deep_cap and len(pending) > deep_cap:
             # Newest first — a backlog should surface current news, not history.
             pending.sort(key=lambda e: e['published_date'], reverse=True)
             logger.info(
                 "Feed %s has %d new items; deep-fetching the newest %d this run.",
-                url, len(pending), MAX_DEEP_FETCH_PER_RUN,
+                url, len(pending), deep_cap,
             )
-            pending = pending[:MAX_DEEP_FETCH_PER_RUN]
+            pending = pending[:deep_cap]
 
         if pending and deep_fetch:
             self._enrich_all(pending)
@@ -671,7 +677,17 @@ class ScraperService:
             'rss': RSSScraper()
         }
 
-    def scrape_source(self, source, skip_urls: Optional[Iterable[str]] = None) -> FeedResult:
+    def scrape_source(
+        self,
+        source,
+        skip_urls: Optional[Iterable[str]] = None,
+        *,
+        url_override: Optional[str] = None,
+        bypass_cache: bool = False,
+        since: Optional[datetime] = None,
+        max_entries: Optional[int] = None,
+        max_deep_fetch: Optional[int] = None,
+    ) -> FeedResult:
         """
         Scrape one source, skipping URLs the caller already has stored.
 
@@ -683,10 +699,14 @@ class ScraperService:
         if not scraper:
             raise FeedFetchError(f"No scraper registered for type '{source.scraper_type}'")
 
+        target_url = url_override or source.url
         return scraper.fetch_articles(
-            source.url,
+            target_url,
             skip_urls=skip_urls if callable(skip_urls) else set(skip_urls or ()),
-            etag=source.etag,
-            last_modified=source.last_modified,
+            etag="" if (bypass_cache or url_override) else source.etag,
+            last_modified="" if (bypass_cache or url_override) else source.last_modified,
             deep_fetch=not getattr(source, 'skip_deep_fetch', False),
+            since=since,
+            max_entries=max_entries,
+            max_deep_fetch=max_deep_fetch,
         )
