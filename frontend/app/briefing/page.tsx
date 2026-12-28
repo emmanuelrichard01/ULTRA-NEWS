@@ -85,7 +85,8 @@ export default async function BriefingPage() {
   const bySlugN = new Map(briefing.items.map((item) => [item.n, item]));
   const hrefFor = (n: number) => (bySlugN.has(n) ? `#b-${n}` : null);
   const titleFor = (n: number) => bySlugN.get(n)?.title;
-  const strip = (t: string) => t.replace(/\[\d+(?:\s*,\s*\d+)*\]/g, '').replace(/\*\*/g, '');
+  const strip = (t: string) =>
+    t.replace(/[\[\u3010\uff3b]\s*\d+(?:\s*,\s*\d+)*\s*[\]\u3011\uff3d]/g, '').replace(/\*\*/g, '');
 
   const generated = new Date(briefing.generated_at);
   const minutes = readingMinutes([briefing.overview, ...briefing.items.map((i) => i.line ?? '')]);

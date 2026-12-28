@@ -148,11 +148,16 @@ function pushRecent(query: string): string[] {
 // Answer rendering
 // ==========================================================================
 
+function normalizeCitationBrackets(text: string): string {
+  return text.replace(/[\u3010\uff3b]\s*(\d+(?:\s*,\s*\d+)*)\s*[\u3011\uff3d]/g, '[$1]');
+}
+
 function citedNumbers(answer: string): Set<number> {
   const used = new Set<number>();
+  const normalized = normalizeCitationBrackets(answer);
   const re = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
   let match: RegExpExecArray | null;
-  while ((match = re.exec(answer)) !== null) {
+  while ((match = re.exec(normalized)) !== null) {
     for (const raw of match[1].split(',')) {
       const n = Number(raw.trim());
       if (Number.isInteger(n) && n > 0) used.add(n);
@@ -187,7 +192,10 @@ function renderInline(
   onCite: (n: number | null) => void,
   activeCite: number | null
 ) {
-  const normalized = text.replace(/\s*(\[\d+(?:\s*,\s*\d+)*\])\s*([,.;:!?])/g, '$1$2');
+  const normalized = normalizeCitationBrackets(text).replace(
+    /\s*(\[\d+(?:\s*,\s*\d+)*\])\s*([,.;:!?])/g,
+    '$1$2'
+  );
   return normalized.split(/(\*\*[^*]+\*\*|_[^_\s][^_]*_|\[\d+(?:\s*,\s*\d+)*\])/g).map((part, i) => {
     const key = `${keyPrefix}-${i}`;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
@@ -624,11 +632,12 @@ export default function AskWireModal({
 
   const copyAnswer = async () => {
     if (!state?.answer) return;
+    const cleanAnswer = normalizeCitationBrackets(state.answer).trim();
     const refs = visibleCitations
       .map((c) => `[${c.n}] ${c.title} — ${window.location.origin}/story/${c.slug}`)
       .join('\n');
     try {
-      await navigator.clipboard.writeText(refs ? `${state.answer}\n\n${refs}`.trim() : state.answer.trim());
+      await navigator.clipboard.writeText(refs ? `${cleanAnswer}\n\n${refs}`.trim() : cleanAnswer);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -895,7 +904,7 @@ export default function AskWireModal({
                   </p>
                   <div className="flex items-center gap-2">
                   <ListenButton
-                    text={state.answer.replace(/\[\d+(?:\s*,\s*\d+)*\]/g, '').replace(/\*\*|_/g, '')}
+                    text={normalizeCitationBrackets(state.answer).replace(/\[\d+(?:\s*,\s*\d+)*\]/g, '').replace(/\*\*|_/g, '')}
                     label="Listen"
                   />
                   <button

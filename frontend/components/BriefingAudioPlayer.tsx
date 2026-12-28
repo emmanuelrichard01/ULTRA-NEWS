@@ -555,6 +555,10 @@ function FloatingBroadcastDock() {
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
+  const activeChapterIdx = activeChapter
+    ? chapters.findIndex((c) => c.n === activeChapter.n)
+    : -1;
+
   return (
     <div
       role="region"
@@ -563,10 +567,10 @@ function FloatingBroadcastDock() {
     >
       <div
         {...dockPointer}
-        className="glass-dialog animate-sheet-up pointer-events-auto w-full max-w-2xl rounded-[22px] border border-[var(--glass-border-strong)] px-4 py-3 sm:px-5 sm:py-3.5"
+        className="glass-dialog animate-sheet-up pointer-events-auto w-full max-w-2xl rounded-[22px] border border-[var(--glass-border-strong)] px-3.5 py-3 sm:px-5 sm:py-3.5"
       >
         {/* Top row: active chapter badge + clickable title + voice badge + close */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={scrollToActiveStory}
@@ -597,8 +601,8 @@ function FloatingBroadcastDock() {
           </div>
         </div>
 
-        {/* Middle row: chapter-marked scrubber bar with hover preview */}
-        <div className="relative mt-2.5">
+        {/* Middle row: chapter-marked scrubber bar with hover preview + hairline timestamps */}
+        <div className="relative mt-2">
           {hoverInfo && (
             <div
               className="pointer-events-none absolute -top-8 z-10 -translate-x-1/2 whitespace-nowrap rounded-[8px] border border-[var(--glass-border)] bg-[var(--inverse)] px-2 py-0.5 text-[11px] text-[var(--inverse-foreground)] shadow-md"
@@ -656,15 +660,27 @@ function FloatingBroadcastDock() {
               style={{ left: `${pct}%` }}
             />
           </div>
+
+          <div className="font-data flex items-center justify-between text-[10px] tabular-nums text-[var(--foreground-subtle)]">
+            <span>{formatTime(currentTime)}</span>
+            <span>−{formatTime(remaining)}</span>
+          </div>
         </div>
 
-        {/* Bottom row: transport controls, tabular timestamps, speed toggle */}
-        <div className="mt-1.5 flex items-center justify-between gap-2">
-          <span className="font-data w-11 text-[11px] text-[var(--foreground-subtle)]">
-            {formatTime(currentTime)}
-          </span>
+        {/* Bottom row: chapter progress left, centered transport controls, speed toggle right */}
+        <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+          <div className="min-w-0 justify-self-start">
+            {activeChapterIdx >= 0 && chapters.length > 1 && (
+              <span
+                aria-label={`Chapter ${activeChapterIdx + 1} of ${chapters.length}`}
+                className="font-data whitespace-nowrap text-[11px] tabular-nums text-[var(--foreground-subtle)]"
+              >
+                {activeChapterIdx + 1} / {chapters.length}
+              </span>
+            )}
+          </div>
 
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex items-center gap-0.5 sm:gap-2">
             <button
               type="button"
               onClick={() => stepChapter(-1)}
@@ -680,7 +696,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={() => skipBy(-15)}
               aria-label="Rewind 15 seconds"
-              className="font-data flex h-8 items-center justify-center rounded-full px-2 text-[11px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              className="font-data flex h-8 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] sm:px-2"
             >
               −15s
             </button>
@@ -689,7 +705,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? "Pause" : "Play"}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)] shadow-sm transition-transform active:scale-95"
+              className="mx-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)] shadow-sm transition-transform active:scale-95"
             >
               {isLoading ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -709,7 +725,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={() => skipBy(15)}
               aria-label="Forward 15 seconds"
-              className="font-data flex h-8 items-center justify-center rounded-full px-2 text-[11px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              className="font-data flex h-8 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] sm:px-2"
             >
               +15s
             </button>
@@ -726,18 +742,15 @@ function FloatingBroadcastDock() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="justify-self-end">
             <button
               type="button"
               onClick={cycleSpeed}
               aria-label={`Playback speed ${speed}x`}
-              className="font-data rounded-[var(--radius-pill)] border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:border-[var(--glass-border-strong)]"
+              className="font-data whitespace-nowrap rounded-[var(--radius-pill)] border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--foreground)] transition-colors hover:border-[var(--glass-border-strong)]"
             >
               {speed}×
             </button>
-            <span className="font-data w-11 text-right text-[11px] text-[var(--foreground-subtle)]">
-              −{formatTime(remaining)}
-            </span>
           </div>
         </div>
       </div>

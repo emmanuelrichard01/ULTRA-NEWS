@@ -18,7 +18,9 @@ export default function CitedText({
   hrefFor: (n: number) => string | null;
   titleFor?: (n: number) => string | undefined;
 }) {
-  const normalized = text.replace(/\s*(\[\d+(?:\s*,\s*\d+)*\])\s*([,.;:!?])/g, '$1$2');
+  const normalized = text
+    .replace(/[\u3010\uff3b]\s*(\d+(?:\s*,\s*\d+)*)\s*[\u3011\uff3d]/g, '[$1]')
+    .replace(/\s*(\[\d+(?:\s*,\s*\d+)*\])\s*([,.;:!?])/g, '$1$2');
 
   return (
     <>
