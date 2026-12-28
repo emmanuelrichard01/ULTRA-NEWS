@@ -185,6 +185,45 @@ def test_get_tts_provider_returns_gemini_adapter():
     assert provider.default_voice == "Kore"
 
 
+def test_gemini_tts_keeps_style_out_of_verbatim_transcript():
+    """Gemini 3.8 TTS speaks `parts[].text` verbatim; style MUST live in `speech_metadata`."""
+    raw_pcm = _tone_pcm(0.2, rate=24000)
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(raw_pcm)
+
+    fake_part = MagicMock()
+    fake_part.inline_data.data = wav_buf.getvalue()
+    fake_part.inline_data.mime_type = "audio/wav"
+    fake_resp = MagicMock()
+    fake_resp.candidates = [MagicMock(content=MagicMock(parts=[fake_part]))]
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = fake_resp
+
+    provider = GeminiTTSProvider("test-key", voice="Charon")
+    provider._client = fake_client
+
+    transcript = "Good afternoon from the Ultra News wire room."
+    out = provider.synthesize(transcript)
+
+    assert out.provider == "gemini"
+    assert out.voice == "Charon"
+    assert out.sample_rate == 24000
+    assert len(out.pcm_bytes) == len(raw_pcm)
+
+    _, kwargs = fake_client.models.generate_content.call_args
+    contents = kwargs["contents"]
+    assert len(contents.parts) == 1
+    assert contents.parts[0].text == transcript
+    assert contents.parts[0].speech_metadata is not None
+    assert "news anchor" in (contents.parts[0].speech_metadata.style or "")
+    assert kwargs["config"].speech_config.voice_config.voice == "Charon"
+
+
 def _make_corroborated_story(slug: str, outlets: int):
     story = Story.objects.create(
         title=f"Headline for {slug}",
