@@ -139,7 +139,17 @@ class Command(BaseCommand):
         # The Briefing is derived from the clusters just written; building it
         # here means the $0 cron deployment (no Celery beat) still has one.
         from core.services.briefing import get_briefing_optional
-        get_briefing_optional()
+        briefing = get_briefing_optional()
+        audio_note = ""
+        if briefing:
+            try:
+                from core.services.briefing_audio import ensure_briefing_audio
+
+                audio = ensure_briefing_audio(briefing)
+                if audio and audio.get("url"):
+                    audio_note = f", briefing audio ready ({audio['duration_sec']:.0f}s)"
+            except Exception as e:  # noqa: BLE001 - audio failure must never break ingestion
+                self.stderr.write(f"  briefing audio skipped: {str(e)[:140]}")
 
         elapsed = time.monotonic() - started
         self.stdout.write(self.style.SUCCESS(
@@ -147,7 +157,7 @@ class Command(BaseCommand):
             f"ingested {ingested} articles, {clustered.lower()}, "
             f"momentum updated on {momentum['updated']} stories "
             f"({momentum['zeroed']} decayed to zero), "
-            f"{synthesized} briefs written"
+            f"{synthesized} briefs written{audio_note}"
         ))
 
         # Exit non-zero when *every* source failed. Without a metrics scraper on

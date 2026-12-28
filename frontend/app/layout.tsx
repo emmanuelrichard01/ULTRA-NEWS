@@ -80,6 +80,7 @@ export const metadata: Metadata = {
         { url: `${API_ORIGIN}/api/v1/feeds/wire.xml`, title: "Ultra News — The Wire" },
         { url: `${API_ORIGIN}/api/v1/feeds/developing.xml`, title: "Ultra News — Developing" },
         { url: `${API_ORIGIN}/api/v1/feeds/record.xml`, title: "Ultra News — The Record" },
+        { url: `${API_ORIGIN}/api/v1/feeds/briefing-audio.xml`, title: "Ultra News — The Daily Briefing (Podcast)" },
       ],
     },
   },

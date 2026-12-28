@@ -145,6 +145,21 @@ LLM_FALLBACK_MODELS = [
     m.strip() for m in os.environ.get('LLM_FALLBACK_MODELS', '').split(',') if m.strip()
 ]
 
+# ---------------------------------------------------------------------------
+# Neural Broadcast Audio Briefing (TTS + Object Storage CDN)
+# ---------------------------------------------------------------------------
+# `auto` prefers Gemini Flash TTS when GEMINI_API_KEY/TTS_API_KEY is set, else
+# open-weight Kokoro-82M ONNX if installed, else disables audio generation
+# cleanly (the frontend falls back to browser speech synthesis).
+TTS_PROVIDER = os.environ.get('TTS_PROVIDER', 'auto')
+TTS_MODEL = os.environ.get('TTS_MODEL', '')
+TTS_VOICE = os.environ.get('TTS_VOICE', '')
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+TTS_API_KEY = os.environ.get('TTS_API_KEY', '')
+AUDIO_STORAGE_URL = os.environ.get('AUDIO_STORAGE_URL', '').rstrip('/')
+AUDIO_UPLOAD_TOKEN = os.environ.get('AUDIO_UPLOAD_TOKEN', '')
+AUDIO_RETENTION_HOURS = int(os.environ.get('AUDIO_RETENTION_HOURS', '48'))
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
