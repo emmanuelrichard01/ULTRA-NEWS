@@ -810,9 +810,21 @@ def ensure_briefing_audio(
     if mastered is None:
         raise last_err or TTSUnavailable("All configured TTS providers failed")
 
-    # Identify the snapshot key for immutable object naming + DB persistence.
-    snapshot = BriefingSnapshot.objects.order_by("-created_at").first()
-    cache_key = briefing.get("cache_key") or (snapshot.cache_key if snapshot else "latest")
+    # Identify the exact matching global snapshot for immutable object naming + DB persistence,
+    # so concurrent regional (`briefing:v2:*`) requests never hijack global audio attachment.
+    target_key = briefing.get("cache_key") or ""
+    snapshot = (
+        BriefingSnapshot.objects.filter(cache_key=target_key).first()
+        if target_key
+        else None
+    )
+    if snapshot is None:
+        snapshot = (
+            BriefingSnapshot.objects.filter(cache_key__startswith="briefing:v1:")
+            .order_by("-created_at")
+            .first()
+        )
+    cache_key = target_key or (snapshot.cache_key if snapshot else "latest")
     object_key = _audio_object_key(cache_key)
 
     public_url = store.upload_mp3(object_key, mastered.mp3_bytes)

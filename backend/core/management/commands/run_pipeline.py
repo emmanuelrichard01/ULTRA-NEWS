@@ -286,19 +286,16 @@ class Command(BaseCommand):
         """
         from core.models import Story
         from core.services.briefing_audio import ensure_story_audio
-        from core.services.tts import KokoroTTSProvider, get_tts_providers
+        from core.services.tts import get_tts_providers
 
         slugs = [item["slug"] for item in (briefing.get("items") or []) if item.get("slug")][:limit]
         if not slugs:
             return 0
 
-        providers = []
-        kokoro = KokoroTTSProvider()
-        if kokoro.is_available():
-            providers.append(kokoro)
-        for p in get_tts_providers():
-            if not any(getattr(x, "name", None) == getattr(p, "name", None) for x in providers):
-                providers.append(p)
+        providers = sorted(
+            get_tts_providers(),
+            key=lambda p: 0 if getattr(p, "name", "") == "kokoro" else 1,
+        )
         if not providers:
             return 0
 

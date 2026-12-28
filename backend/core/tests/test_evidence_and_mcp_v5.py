@@ -775,3 +775,29 @@ def test_backfill_evidence_v5_with_seed():
     rendered = out.getvalue()
     assert "Source registry synced:" in rendered
     assert "Trust graph" in rendered
+
+
+@pytest.mark.django_db
+def test_warm_story_audio_prioritizes_kokoro_over_gemini(monkeypatch, rich_evidence_corpus):
+    from core.management.commands.run_pipeline import Command as PipelineCommand
+
+    story = rich_evidence_corpus["story"]
+    seen_order = []
+
+    class FakeGemini:
+        name = "gemini"
+
+    class FakeKokoro:
+        name = "kokoro"
+
+    def fake_ensure(st, *, provider="default", **kwargs):
+        seen_order.append([getattr(p, "name", "") for p in provider])
+        return {"url": f"https://cdn.example/briefings/story-{st.slug}.mp3"}
+
+    monkeypatch.setattr("core.services.tts.get_tts_providers", lambda: [FakeGemini(), FakeKokoro()])
+    monkeypatch.setattr("core.services.briefing_audio.ensure_story_audio", fake_ensure)
+
+    voiced = PipelineCommand()._warm_story_audio({"items": [{"slug": story.slug}]}, limit=3)
+    assert voiced == 1
+    assert seen_order == [["kokoro", "gemini"]]
+

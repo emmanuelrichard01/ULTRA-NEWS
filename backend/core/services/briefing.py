@@ -124,15 +124,49 @@ def _window_stories(
 
     region_norm = (region or "").strip().lower()
     if region_norm and region_norm != "global":
-        reg_q = Q()
+        from django.db.models import Count
+
+        reg_source_q = Q()
         if region_norm == "nigeria":
-            reg_q |= Q(articles__source__country__iexact="NG")
-            reg_q |= Q(articles__source__country__icontains="nigeria")
+            reg_source_q |= Q(articles__source__country__iexact="NG")
+            reg_source_q |= Q(articles__source__country__icontains="nigeria")
         else:
-            reg_q |= Q(articles__source__region__iexact=region_norm)
-        for kw in REGION_KEYWORDS.get(region_norm, ()):
-            reg_q |= Q(title__icontains=kw) | Q(summary__icontains=kw)
-        qs = qs.filter(reg_q).distinct()
+            reg_source_q |= Q(articles__source__region__iexact=region_norm)
+
+        reg_kw_q = Q()
+        keywords = REGION_KEYWORDS.get(region_norm, ())
+        for kw in keywords:
+            reg_kw_q |= Q(title__icontains=kw) | Q(summary__icontains=kw)
+
+        qs = (
+            qs.filter(reg_source_q | reg_kw_q)
+            .annotate(
+                regional_sources=Count(
+                    "articles__source__publisher_domain",
+                    filter=reg_source_q,
+                    distinct=True,
+                )
+            )
+            .distinct()
+        )
+        candidates = list(
+            qs.order_by("-regional_sources", "-independent_count", "-last_updated_at", "-id")[
+                : BRIEFING_STORIES * 4
+            ]
+        )
+
+        def _regional_rank(story):
+            hay = f"{story.title or ''} {story.summary or ''}".lower()
+            kw_hit = any(kw in hay for kw in keywords)
+            reg_src = getattr(story, "regional_sources", 0) or 0
+            share = reg_src / max(story.independent_count, 1)
+            # Rank explicitly about-the-region or regionally native clusters ahead
+            # of global wire stories that only 1 regional outlet reprinted.
+            tier = 2 if (kw_hit or share >= 0.5) else (1 if reg_src >= 2 else 0)
+            return (tier, reg_src, story.independent_count, story.last_updated_at, story.id)
+
+        candidates.sort(key=_regional_rank, reverse=True)
+        return _apply_diversity_cap(candidates, BRIEFING_STORIES, max_per_category=2)
 
     candidates = list(
         qs.order_by('-independent_count', '-last_updated_at', '-id')[: BRIEFING_STORIES * 3]
