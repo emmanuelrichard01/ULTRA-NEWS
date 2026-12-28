@@ -50,7 +50,10 @@ const SECONDARY = [
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [stuck, setStuck] = useState(false);
-  const pathname = usePathname();
+  const rawPathname = usePathname();
+  // Next.js 16 ISR revalidation on Vercel can serialize the root route's
+  // canonical path as "/index" in the Flight payload (`"c":["","index"]`).
+  const pathname = !rawPathname || rawPathname === '/index' ? '/' : rawPathname;
   const { open: openAsk } = useAsk();
   const mastheadRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLUListElement>(null);
@@ -168,7 +171,7 @@ export default function Navbar() {
             ref={barRef}
             className="pb-scrollbar relative flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,#000_74%,transparent_98%)] sm:pr-0 sm:[mask-image:none]"
           >
-            <GlassSlidingLens containerRef={barRef} activeKey={pathname} variant="nav" />
+            <GlassSlidingLens containerRef={barRef} activeKey={pathname} variant="nav" as="li" />
             {EDITIONS.map((edition) => (
               <BarLink
                 key={edition.slug || 'wire'}
@@ -238,7 +241,7 @@ export default function Navbar() {
         <div
           id="mobile-menu"
           hidden={!isOpen}
-          className="animate-fade-in absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] overflow-y-auto border-t border-[var(--glass-border)] bg-[var(--background)]/97 px-4 py-6 backdrop-blur-2xl sm:px-6 lg:hidden"
+          className="animate-fade-in absolute inset-x-0 top-full h-[calc(100dvh-var(--header-h))] overflow-y-auto border-t border-[var(--glass-border)] bg-[var(--background)] px-4 py-6 sm:px-6 lg:hidden"
         >
           <p className="eyebrow mb-3">Editions</p>
           <ul className="space-y-1">
@@ -325,7 +328,7 @@ function BarLink({
         href={href}
         aria-current={active ? 'page' : undefined}
         style={hue ? ({ '--bar-hue': hue } as React.CSSProperties) : undefined}
-        className={`relative flex h-[var(--header-h)] items-center whitespace-nowrap px-3 text-[13px] transition-colors after:absolute after:inset-x-3.5 after:bottom-[6px] after:h-[2px] after:origin-center after:rounded-full after:bg-[var(--bar-hue,var(--foreground))] after:transition-transform after:duration-300 after:ease-[var(--ease-out)] ${
+        className={`relative flex h-[var(--header-h)] items-center whitespace-nowrap px-3 text-[13px] transition-colors after:absolute after:inset-x-4 after:bottom-[3px] after:h-[2px] after:origin-center after:rounded-full after:bg-[var(--bar-hue,var(--foreground))] after:transition-transform after:duration-300 after:ease-[var(--ease-out)] ${
           active
             ? 'text-[var(--foreground)] after:scale-x-100'
             : 'text-[var(--foreground-muted)] after:scale-x-0 hover:text-[var(--foreground)] hover:after:scale-x-50'

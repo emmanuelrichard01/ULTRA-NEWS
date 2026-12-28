@@ -41,6 +41,8 @@ interface GlassSlidingLensProps {
   selector?: string;
   /** Optional variant: 'pill' for segmented tracks, 'nav' for sticky section bar. */
   variant?: "pill" | "nav";
+  /** Element tag to render (`"li"` keeps HTML5 list structure valid inside `<ul>`). */
+  as?: "span" | "li";
   className?: string;
 }
 
@@ -49,9 +51,10 @@ export function GlassSlidingLens({
   activeKey,
   selector = '[aria-pressed="true"], [aria-current="page"], [data-glass-active="true"]',
   variant = "pill",
+  as = "span",
   className = "",
 }: GlassSlidingLensProps) {
-  const anchorRef = React.useRef<HTMLSpanElement>(null);
+  const anchorRef = React.useRef<HTMLElement | null>(null);
   const [geom, setGeom] = React.useState<{
     left: number;
     top: number;
@@ -132,20 +135,37 @@ export function GlassSlidingLens({
   const topOffset = isNav ? geom.top + Math.max(0, (geom.height - 32) / 2) : geom.top;
   const heightPx = isNav ? Math.min(32, geom.height) : geom.height;
 
+  const sharedProps = {
+    "aria-hidden": true as const,
+    className: `glass-lens pointer-events-none absolute left-0 top-0 ${
+      as === "li" ? "list-none" : ""
+    } ${geom.animated ? "glass-lens-animated" : ""} ${
+      isNav ? "glass-lens-nav" : "glass-lens-pill"
+    } ${geom.ready ? "opacity-100" : "opacity-0"} ${className}`,
+    style: {
+      width: `${geom.width}px`,
+      height: `${heightPx}px`,
+      transform: `translate3d(${geom.left}px, ${topOffset}px, 0)`,
+    },
+  };
+
+  if (as === "li") {
+    return (
+      <li
+        ref={(node) => {
+          anchorRef.current = node;
+        }}
+        {...sharedProps}
+      />
+    );
+  }
+
   return (
     <span
-      ref={anchorRef}
-      aria-hidden="true"
-      className={`glass-lens pointer-events-none absolute left-0 top-0 ${
-        geom.animated ? "glass-lens-animated" : ""
-      } ${isNav ? "glass-lens-nav" : "glass-lens-pill"} ${
-        geom.ready ? "opacity-100" : "opacity-0"
-      } ${className}`}
-      style={{
-        width: `${geom.width}px`,
-        height: `${heightPx}px`,
-        transform: `translate3d(${geom.left}px, ${topOffset}px, 0)`,
+      ref={(node) => {
+        anchorRef.current = node;
       }}
+      {...sharedProps}
     />
   );
 }
