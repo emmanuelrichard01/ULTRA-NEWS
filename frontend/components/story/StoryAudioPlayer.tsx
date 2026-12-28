@@ -579,79 +579,42 @@ function StoryBroadcastDock({ storyTitle }: { storyTitle: string }) {
     <div
       role="region"
       aria-label="Story brief audio player"
-      className="fixed inset-x-0 bottom-3 z-40 mx-auto max-w-2xl px-3 sm:bottom-5 sm:px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[max(env(safe-area-inset-bottom),0.85rem)] sm:px-6"
     >
       <div
         {...dockPointer}
-        className="glass-panel rounded-2xl border border-[var(--border-strong)] px-3.5 py-3 shadow-[var(--shadow-lg)] sm:px-4"
+        className="glass-dialog animate-sheet-up pointer-events-auto w-full max-w-xl rounded-[22px] border border-[var(--glass-border-strong)] px-3.5 py-3 sm:px-5 sm:py-3.5"
       >
-        <div className="flex items-center justify-between gap-2">
+        {/* Top row: full-width active chapter + title on left, voice badge + close on right */}
+        <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="live-dot shrink-0" aria-hidden="true" />
-              <span className="font-data truncate text-[10.5px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                {formatVoiceBadge(ctx.audio, ctx.mode)} · {activeItem?.label ?? 'Brief'}
+              <span className="font-data rounded-[6px] bg-[var(--accent)]/14 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                {activeItem?.label ?? 'Brief'}
+              </span>
+              <span className="font-data truncate text-[10.5px] uppercase tracking-[0.06em] text-[var(--foreground-subtle)]">
+                {formatVoiceBadge(ctx.audio, ctx.mode)}
               </span>
             </div>
-            <p className="mt-0.5 truncate text-[13px] font-medium text-[var(--foreground)]">
+            <p className="mt-1 truncate text-[13px] font-medium text-[var(--foreground)]">
               {activeItem?.title || storyTitle}
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => ctx.skipBy(-15)}
-              aria-label={ctx.mode === 'mp3' ? 'Rewind 15 seconds' : 'Previous section'}
-              className="font-data flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-            >
-              {ctx.mode === 'mp3' ? '-15' : '‹'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void ctx.togglePlay()}
-              aria-label={ctx.isPlaying ? 'Pause' : 'Play'}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition-transform active:scale-95"
-            >
-              {ctx.isPlaying ? (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <rect x="6" y="4" width="4" height="16" rx="1" />
-                  <rect x="14" y="4" width="4" height="16" rx="1" />
-                </svg>
-              ) : (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => ctx.skipBy(15)}
-              aria-label={ctx.mode === 'mp3' ? 'Forward 15 seconds' : 'Next section'}
-              className="font-data flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-            >
-              {ctx.mode === 'mp3' ? '+15' : '›'}
-            </button>
-            <button
-              type="button"
-              onClick={ctx.cycleSpeed}
-              title="Playback speed"
-              className="font-data h-8 rounded-full border border-[var(--border)] px-2 text-[11px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-            >
-              {ctx.speed}×
-            </button>
-            <button
-              type="button"
-              onClick={ctx.dismiss}
-              aria-label="Close audio player"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-            >
-              ✕
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={ctx.dismiss}
+            aria-label="Close audio player"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--foreground-subtle)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
         </div>
 
-        {/* Scrubber bar (MP3) or progress track (Voice Desk fallback) */}
+        {/* Middle row: scrubber bar (MP3) or progress track (Voice Desk fallback) */}
         <div className="mt-2.5 flex items-center gap-2.5">
           <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
             {ctx.mode === 'mp3' ? formatTime(ctx.currentTime) : `${ctx.activeChapterIndex + 1}/${Math.max(1, chapterItems.length)}`}
@@ -680,28 +643,74 @@ function StoryBroadcastDock({ storyTitle }: { storyTitle: string }) {
           </span>
         </div>
 
-        {/* Chapter jump pills */}
-        {chapterItems.length > 1 && (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {chapterItems.map((ch, idx) => {
-              const active = idx === ctx.activeChapterIndex;
-              return (
-                <button
-                  key={ch.key}
-                  type="button"
-                  onClick={() => ctx.jumpToChapter(idx)}
-                  className={`font-data rounded-full px-2.5 py-1 text-[10.5px] transition-colors ${
-                    active
-                      ? 'bg-[var(--foreground)] text-[var(--background)]'
-                      : 'border border-[var(--border)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  {ch.label}
-                </button>
-              );
-            })}
+        {/* Bottom row: transport controls + chapter jump pills */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => ctx.skipBy(-15)}
+              aria-label={ctx.mode === 'mp3' ? 'Rewind 15 seconds' : 'Previous section'}
+              className="font-data flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]/70 text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {ctx.mode === 'mp3' ? '-15' : '‹'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void ctx.togglePlay()}
+              aria-label={ctx.isPlaying ? 'Pause' : 'Play'}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] transition-transform active:scale-95"
+            >
+              {ctx.isPlaying ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                </svg>
+              ) : (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => ctx.skipBy(15)}
+              aria-label={ctx.mode === 'mp3' ? 'Forward 15 seconds' : 'Next section'}
+              className="font-data flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]/70 text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {ctx.mode === 'mp3' ? '+15' : '›'}
+            </button>
+            <button
+              type="button"
+              onClick={ctx.cycleSpeed}
+              title="Playback speed"
+              className="font-data h-8 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-2.5 text-[11px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {ctx.speed}×
+            </button>
           </div>
-        )}
+
+          {chapterItems.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {chapterItems.map((ch, idx) => {
+                const active = idx === ctx.activeChapterIndex;
+                return (
+                  <button
+                    key={ch.key}
+                    type="button"
+                    onClick={() => ctx.jumpToChapter(idx)}
+                    className={`font-data rounded-full px-2.5 py-1 text-[10.5px] transition-colors ${
+                      active
+                        ? 'bg-[var(--foreground)] text-[var(--background)]'
+                        : 'border border-[var(--border)] bg-[var(--surface)]/65 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                    }`}
+                  >
+                    {ch.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

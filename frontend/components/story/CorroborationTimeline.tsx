@@ -68,34 +68,32 @@ export default function CorroborationTimeline({
         <p className="eyebrow">
           Evidence · {viewMode === 'publication' ? 'publication order' : 'reported event time'}
         </p>
-        {hasEvents && (
-          <div className="inline-flex rounded-full border border-[var(--border)] p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('publication')}
-              aria-pressed={viewMode === 'publication'}
-              className={`font-data rounded-full px-2.5 py-1 text-[11px] transition-colors ${
-                viewMode === 'publication'
-                  ? 'bg-[var(--foreground)] text-[var(--background)]'
-                  : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              Publication time
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('event')}
-              aria-pressed={viewMode === 'event'}
-              className={`font-data rounded-full px-2.5 py-1 text-[11px] transition-colors ${
-                viewMode === 'event'
-                  ? 'bg-[var(--foreground)] text-[var(--background)]'
-                  : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              Event time ({eventTimeline.length})
-            </button>
-          </div>
-        )}
+        <div className="inline-flex rounded-full border border-[var(--border)] p-0.5">
+          <button
+            type="button"
+            onClick={() => setViewMode('publication')}
+            aria-pressed={viewMode === 'publication'}
+            className={`font-data rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+              viewMode === 'publication'
+                ? 'bg-[var(--foreground)] text-[var(--background)]'
+                : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+            }`}
+          >
+            Publication time
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('event')}
+            aria-pressed={viewMode === 'event'}
+            className={`font-data rounded-full px-2.5 py-1 text-[11px] transition-colors ${
+              viewMode === 'event'
+                ? 'bg-[var(--foreground)] text-[var(--background)]'
+                : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+            }`}
+          >
+            {hasEvents ? `Event time (${eventTimeline.length})` : 'Event time'}
+          </button>
+        </div>
       </div>
 
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -126,26 +124,34 @@ export default function CorroborationTimeline({
         )}
       </p>
 
-      {viewMode === 'event' && hasEvents ? (
-        <ol className="relative space-y-5 border-l border-[var(--border)] pl-6">
-          {eventTimeline.map((ev, idx) => (
-            <li key={idx} className="relative">
-              <span
-                className="absolute -left-[29px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--accent)] bg-[var(--background)]"
-                aria-hidden="true"
-              />
-              <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-data text-[12px] font-semibold text-[var(--foreground)]">
-                  {ev.when}
-                </span>
-                <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-                  per {ev.source}
-                </span>
-              </div>
-              <p className="text-body-sm mt-1 text-[var(--foreground-muted)]">{ev.event}</p>
-            </li>
-          ))}
-        </ol>
+      {viewMode === 'event' ? (
+        hasEvents ? (
+          <ol className="relative space-y-5 border-l border-[var(--border)] pl-6">
+            {eventTimeline.map((ev, idx) => (
+              <li key={idx} className="relative">
+                <span
+                  className="absolute -left-[29px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--accent)] bg-[var(--background)]"
+                  aria-hidden="true"
+                />
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-data text-[12px] font-semibold text-[var(--foreground)]">
+                    {ev.when}
+                  </span>
+                  <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+                    per {ev.source}
+                  </span>
+                </div>
+                <p className="text-body-sm mt-1 text-[var(--foreground-muted)]">{ev.event}</p>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-[13px] text-[var(--foreground-muted)]">
+            No distinct earlier event dates were explicitly stated in this cluster’s reporting yet.
+            Switch back to <strong className="text-[var(--foreground)]">Publication time</strong> to inspect
+            newsroom publication order and corroboration lag.
+          </div>
+        )
       ) : (
         <>
 

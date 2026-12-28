@@ -11,10 +11,10 @@ import {
   BriefingChapterButton,
 } from '@/components/BriefingAudioPlayer';
 import {
-  BRIEFING_REGIONS,
   BriefingExportButtons,
   BriefingRegionBar,
 } from '@/components/BriefingControls';
+import { BRIEFING_REGIONS } from '@/lib/briefing-regions';
 import ShareMenu from '@/components/ShareMenu';
 import { RankedList } from '@/components/cards';
 import { fetchBriefing } from '@/lib/api';

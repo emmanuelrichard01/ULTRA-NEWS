@@ -2,22 +2,13 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { BRIEFING_REGIONS } from '@/lib/briefing-regions';
 import type { Briefing } from '@/lib/types';
 
 /**
  * BriefingControls — regional edition pills and one-click sourced Markdown/JSON
  * export for `/briefing` (Blueprint §10.3 & §15).
  */
-
-export const BRIEFING_REGIONS = [
-  { id: 'global', label: 'Global' },
-  { id: 'africa', label: 'Africa' },
-  { id: 'nigeria', label: 'Nigeria' },
-  { id: 'europe', label: 'Europe' },
-  { id: 'americas', label: 'Americas' },
-  { id: 'asia', label: 'Asia' },
-  { id: 'middle-east', label: 'Middle East' },
-] as const;
 
 function briefingToMarkdown(briefing: Briefing): string {
   const lines = [
