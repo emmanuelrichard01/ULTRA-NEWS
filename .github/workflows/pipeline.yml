@@ -10,9 +10,9 @@ name: Pipeline — ingest, cluster, momentum
 
 on:
   schedule:
-    # Every 30 minutes. GitHub's scheduler is best-effort and lags under load,
-    # so treat this as a floor rather than a guarantee.
-    - cron: '*/30 * * * *'
+    # Every 30 minutes on off-peak minutes (:11 and :41) to avoid GitHub
+    # Actions' :00/:30 scheduler contention drops.
+    - cron: '11,41 * * * *'
   workflow_dispatch:
 
 # A run that overruns its slot must not race the next one: two clusterers

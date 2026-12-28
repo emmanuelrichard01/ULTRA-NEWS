@@ -25,7 +25,7 @@ name: Keepalive — keep the free instance warm
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 concurrency:

@@ -232,6 +232,34 @@ def is_commerce(url: str, title: str = "") -> bool:
     return bool(_COMMERCE_TITLE.search(title or ""))
 
 
+def is_non_latin_script(text: str, *, min_alpha: int = 6, min_latin_ratio: float = 0.65) -> bool:
+    """
+    True when a headline is predominantly written in a non-Latin Unicode script
+    (e.g. Devanagari, Arabic, CJK, Cyrillic).
+
+    Our embedding model (`BAAI/bge-small-en-v1.5`) uses an English WordPiece
+    vocabulary that maps non-Latin characters to `[UNK]`, causing unrelated
+    foreign-script articles to collapse to 0.90-0.97 cosine similarity and
+    false-merge into bogus clusters. Filtering at ingestion (and guarding in
+    `verify_event_match`) prevents both front-page pollution and `[UNK]`-collapse
+    false corroboration while preserving accented European Latin names.
+    """
+    import unicodedata
+
+    if not text:
+        return False
+    alpha = 0
+    latin = 0
+    for ch in text:
+        if ch.isalpha():
+            alpha += 1
+            if "LATIN" in unicodedata.name(ch, ""):
+                latin += 1
+    if alpha < min_alpha:
+        return False
+    return (latin / alpha) < min_latin_ratio
+
+
 def looks_like_video_page(url: str) -> bool:
     """A URL whose path marks it as a video page (/video/, /videos/, /watch/)."""
     try:
@@ -359,7 +387,11 @@ class RSSScraper(BaseScraper):
 
         # `skip_urls` is either a set, or a lookup called with this feed's URLs
         # only — resolved AFTER the conditional GET, so a 304 costs nothing.
-        entries = [e for e in entries if not is_commerce(e['url'], e.get('title', ''))]
+        entries = [
+            e for e in entries
+            if not is_commerce(e['url'], e.get('title', ''))
+            and not is_non_latin_script(e.get('title', ''))
+        ]
         if len(entries) > MAX_FEED_ENTRIES:
             entries.sort(key=lambda e: e['published_date'], reverse=True)
             entries = entries[:MAX_FEED_ENTRIES]

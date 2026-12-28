@@ -321,6 +321,17 @@ def verify_event_match(
       cross-encoder reranking to decide whether both headlines describe ONE
       real-world event.
     """
+    from core.services.scraper import is_non_latin_script
+
+    if is_non_latin_script(title_a) or is_non_latin_script(title_b):
+        return VerificationResult(
+            matched=False,
+            raw_cosine=cosine_sim,
+            adjusted_score=0.0,
+            stage="non_latin_guard",
+            reasons=("non_latin_unk_collapse_guard",),
+        )
+
     if cosine_sim < GRAY_ZONE_FLOOR:
         return VerificationResult(
             matched=False,
