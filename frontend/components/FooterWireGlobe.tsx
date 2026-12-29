@@ -172,12 +172,6 @@ export default function FooterWireGlobe() {
         ref={frameRef}
         className="footer-spatial-stage relative overflow-hidden rounded-2xl border border-white/12 bg-[linear-gradient(160deg,rgba(255,255,255,0.045)_0%,rgba(255,255,255,0.015)_48%,rgba(0,0,0,0.28)_100%)] shadow-[inset_0_1px_0_rgb(255_255_255/0.1),0_28px_64px_-24px_rgb(0_0_0/0.8)]"
       >
-        {/* Architectural registration corner crosshairs */}
-        <span className="footer-corner-tick left-2.5 top-2.5" aria-hidden="true" />
-        <span className="footer-corner-tick right-2.5 top-2.5" aria-hidden="true" />
-        <span className="footer-corner-tick bottom-2.5 left-2.5" aria-hidden="true" />
-        <span className="footer-corner-tick bottom-2.5 right-2.5" aria-hidden="true" />
-
         {/* Top Spatial Telemetry HUD */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
@@ -264,10 +258,16 @@ export default function FooterWireGlobe() {
 
         {/* 3D Sphere-Projected ASCII Web Component Canvas Stage */}
         <div
-          className="relative h-[268px] w-full sm:h-[304px]"
+          className="relative h-[272px] w-full sm:h-[308px]"
           data-cursor="inspect"
           data-cursor-label={telemetry.dragging ? 'Orbiting' : 'Drag · Ping'}
         >
+          {/* Architectural registration crosshairs cleanly framing the 3D viewport */}
+          <span className="footer-corner-tick left-3 top-3" aria-hidden="true" />
+          <span className="footer-corner-tick right-3 top-3" aria-hidden="true" />
+          <span className="footer-corner-tick bottom-8 left-3" aria-hidden="true" />
+          <span className="footer-corner-tick bottom-8 right-3" aria-hidden="true" />
+
           {/* Subtle floor horizon glow underneath the hovering 3D sphere */}
           <div
             aria-hidden="true"
@@ -281,7 +281,7 @@ export default function FooterWireGlobe() {
             className="relative z-[1] h-full w-full"
           />
 
-          {/* Quiet floating interaction hint in bottom-left of canvas */}
+          {/* Quiet floating interaction hint in bottom corners of canvas */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute bottom-2.5 left-4 z-10 flex items-center gap-2 font-data text-[10px] text-[#f4f1ec]/45"
@@ -326,17 +326,17 @@ export default function FooterWireGlobe() {
             })}
           </div>
 
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <p className="min-w-0 truncate text-[#f4f1ec]/68">
-              <span className="font-data mr-1.5 text-[10.5px] uppercase tracking-[0.06em] text-[#8fc3ee]">
+          <div className="mt-2.5 flex items-center justify-between gap-3 text-[12px]">
+            <p className="min-w-0 flex-1 truncate text-[#f4f1ec]/68">
+              <span className="font-data text-[10.5px] uppercase tracking-[0.06em] text-[#8fc3ee]">
                 {currentRegion.hub}
               </span>
-              <span className="hidden sm:inline">— {currentRegion.summary}</span>
+              <span className="hidden md:inline"> — {currentRegion.summary}</span>
             </p>
             <Link
               href={briefingHref}
               data-cursor="read"
-              className="group font-data inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#f4f1ec]/88 transition-colors hover:text-[#8fc3ee]"
+              className="group font-data inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#f4f1ec]/90 transition-colors hover:text-[#8fc3ee]"
             >
               <span>{currentRegion.label} briefing</span>
               <span className="nudge-arrow inline-block" aria-hidden="true">

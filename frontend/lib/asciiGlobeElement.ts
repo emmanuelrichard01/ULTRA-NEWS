@@ -1110,14 +1110,33 @@ export function registerUltraWireGlobe(): void {
         ctx.fillStyle = `rgba(${colorRgb}, ${Math.min(1, 0.78 + z * 0.22).toFixed(3)})`;
         ctx.fillText(isHovered ? '◉' : '◆', sx, sy);
 
-        // Show clean minimalist bureau label for hovered bureau OR top-facing hubs
+        // Show clean minimalist bureau label pill for hovered bureau OR top-facing hubs
         if (isHovered || (z > 0.68 && (bureau.id === 'lagos' || bureau.id === 'london' || bureau.id === 'nyc' || bureau.id === 'tokyo' || bureau.id === 'doha' || bureau.id === 'sydney'))) {
-          ctx.font = `500 ${(isHovered ? 10.5 : 9.2).toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
+          const label = bureau.city.toUpperCase();
+          const fontSize = isHovered ? 10.2 : 9.0;
+          ctx.font = `500 ${fontSize.toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
+          const textW = ctx.measureText(label).width;
+          const padX = 4.5;
+          const pillW = textW + padX * 2;
+          const pillH = fontSize + 5;
+          const pillX = sx + 7;
+          const pillY = sy - pillH / 2;
+
+          ctx.fillStyle = isHovered ? 'rgba(14, 13, 12, 0.88)' : 'rgba(14, 13, 12, 0.72)';
+          ctx.strokeStyle = isHovered
+            ? `rgba(${colorRgb}, 0.55)`
+            : 'rgba(244, 241, 236, 0.14)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.roundRect(pillX, pillY, pillW, pillH, 3.5);
+          ctx.fill();
+          ctx.stroke();
+
           ctx.textAlign = 'left';
           ctx.fillStyle = isHovered
             ? 'rgba(244, 241, 236, 0.98)'
-            : `rgba(244, 241, 236, ${Math.min(0.76, (z - 0.55) * 1.6).toFixed(2)})`;
-          ctx.fillText(bureau.city.toUpperCase(), sx + 8, sy + 0.5);
+            : `rgba(244, 241, 236, ${Math.min(0.88, (z - 0.52) * 1.8).toFixed(2)})`;
+          ctx.fillText(label, pillX + padX, sy + 0.5);
           ctx.textAlign = 'center';
         }
       }
