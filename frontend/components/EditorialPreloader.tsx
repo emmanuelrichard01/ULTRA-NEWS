@@ -21,7 +21,7 @@ import { BrandGlyph } from './BrandMark';
  */
 
 const SESSION_KEY = 'ultranews:intro:v1';
-const HOLD_MS = 640;
+const HOLD_MS = 820;
 const EXIT_MS = 460;
 
 type Phase = 'idle' | 'playing' | 'exiting' | 'done';
@@ -76,7 +76,7 @@ export default function EditorialPreloader() {
         // Ignore storage errors.
       }
 
-      const holdDuration = forceReplay ? 740 : HOLD_MS;
+      const holdDuration = forceReplay ? 980 : HOLD_MS;
       holdTimer.current = setTimeout(() => {
         document.documentElement.dataset.intro = 'exiting';
         setPhase('exiting');

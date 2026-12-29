@@ -1,15 +1,11 @@
 "use client";
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { AskSparkle } from '@/components/AskTrigger';
 import { useAsk } from '@/components/AskProvider';
 import CorroborationMeter from '@/components/CorroborationMeter';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
-import DossierExport from './DossierExport';
-import ShareMenu from '@/components/ShareMenu';
-import { storyEvidence } from '@/lib/share';
 import { describeCorroboration } from '@/lib/corroboration';
 import { coverageSpread } from '@/lib/spread';
 import { relativeTime } from '@/lib/time';
@@ -45,7 +41,6 @@ export default function StoryRail({
   lastUpdatedAt,
   brokenBy,
   sections,
-  story,
 }: StoryRailProps) {
   const { open } = useAsk();
   const [active, setActive] = useState<string | null>(sections[0]?.id ?? null);
@@ -173,40 +168,6 @@ export default function StoryRail({
         )}
       </section>
 
-      {/* ------------------------------------------------ actions */}
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          data-cursor="ask"
-          onClick={() => open({ story: { slug, title } })}
-          className="pill pill-solid group w-full justify-center"
-        >
-          <AskSparkle className="transition-transform duration-500 [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
-          Ask about this story
-        </button>
-        <div className="flex gap-2">
-          <StoryAudioTrigger label="Listen" className="flex-1 justify-center" />
-          <ShareMenu
-            path={`/story/${slug}`}
-            title={title}
-            evidence={storyEvidence(independentCount)}
-            cardPath={`/story/${slug}/opengraph-image`}
-          />
-        </div>
-        <Link
-          href={`/verify?q=${encodeURIComponent(title)}`}
-          data-cursor="verify"
-          className="pill pill-outline w-full justify-center text-[12px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
-        >
-          Verify claim in workbench →
-        </Link>
-        {story && (
-          <div className="pt-0.5">
-            <DossierExport story={story} className="w-full justify-center" />
-          </div>
-        )}
-      </div>
-
       {/* ------------------------------------------------ contents */}
       {sections.length > 1 && (
         <nav aria-labelledby="toc-heading" className="border-t border-[var(--border)] pt-4">
@@ -249,6 +210,20 @@ export default function StoryRail({
           </ol>
         </nav>
       )}
+
+      {/* ------------------------------------------------ compact sticky actions */}
+      <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4">
+        <button
+          type="button"
+          data-cursor="ask"
+          onClick={() => open({ story: { slug, title } })}
+          className="pill pill-solid group flex-1 justify-center !py-2 text-[12.5px]"
+        >
+          <AskSparkle className="transition-transform duration-500 [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
+          Ask
+        </button>
+        <StoryAudioTrigger label="Listen" className="flex-1 justify-center text-[12.5px]" />
+      </div>
     </div>
   );
 }

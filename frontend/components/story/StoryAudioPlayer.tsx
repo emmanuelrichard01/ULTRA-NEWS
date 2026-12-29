@@ -564,7 +564,7 @@ export function StoryAudioTrigger({
       onClick={() => void ctx.togglePlay()}
       disabled={ctx.isFetchingStudio}
       aria-pressed={ctx.isPlaying}
-      className={`glass-control pill group relative overflow-hidden !py-2 text-[13px] disabled:opacity-80 ${
+      className={`glass-control pill group relative overflow-hidden !px-3.5 !py-2 text-[13px] disabled:opacity-80 ${
         ctx.isPlaying ? 'border-[var(--accent)]/45 text-[var(--foreground)]' : 'text-[var(--foreground)]'
       } ${className}`}
     >
