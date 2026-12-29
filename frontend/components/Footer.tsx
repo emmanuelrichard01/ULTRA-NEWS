@@ -96,8 +96,8 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Band 2 — Clean 4-Column Architectural Directory */}
-        <div className="grid gap-10 border-t border-white/10 py-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-10">
+        {/* Band 2 — Clean Architectural Directory (2x2 on mobile, 4-column on desktop) */}
+        <div className="grid grid-cols-2 gap-x-6 gap-y-9 border-t border-white/10 py-10 lg:grid-cols-4 lg:gap-10">
           <Column id="footer-editions" title="Editions">
             <ul className="space-y-2.5">
               <li>
@@ -121,7 +121,7 @@ export default function Footer() {
           </Column>
 
           <Column id="footer-beats" title="Beats">
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+            <ul className="grid grid-cols-1 gap-y-2 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-2.5">
               {TOPICS.map((topic) => (
                 <li key={topic.slug} className="min-w-0">
                   <Link href={`/${topic.slug}`} className={`${linkClass} block truncate`}>

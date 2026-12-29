@@ -210,7 +210,7 @@ export default function FooterWireGlobe() {
         <div
           role="group"
           aria-label="Focus globe on region"
-          className="pb-scrollbar flex min-w-0 items-center gap-4 overflow-x-auto"
+          className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
         >
           {GLOBE_REGIONS.map((region) => {
             const isSelected = activeRegion === region.id;
