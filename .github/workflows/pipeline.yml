@@ -131,7 +131,7 @@ jobs:
       - name: Ingest, cluster, refresh momentum
         # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
         # default of 10 would spend 12 minutes of a 25-minute budget on it.
-        run: python manage.py run_pipeline --workers 8 --synthesize 4 --story-audio 3 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
+        run: python manage.py run_pipeline --workers 8 --synthesize 4 --story-audio 8 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}

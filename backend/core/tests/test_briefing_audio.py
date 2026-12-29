@@ -5,10 +5,12 @@ timestamps, Podcast RSS feed, TTS provider adapters, and backfill pagination.
 from __future__ import annotations
 
 import io
+import json
 import math
 import struct
 import wave
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,18 +20,27 @@ from django.utils import timezone
 
 from core.management.commands.backfill_news import paginated_feed_url, supports_pagination
 from core.models import Article, BriefingSnapshot, Source, Story
+from core.services import briefing_audio
 from core.services.briefing import build_briefing
 from core.services.briefing_audio import (
+    MAX_TTS_CLIP_CHARS,
+    TTS_CONTEXT_STYLES,
     build_spoken_segments,
+    build_story_spoken_segments,
     ensure_briefing_audio,
+    ensure_story_audio,
+    get_cached_tts_clip_bytes,
     normalize_for_speech,
+    prepare_clip_segments,
     synthesize_briefing_segments,
+    synthesize_spoken_clip,
 )
 from core.services.llm import LLMResponse
 from core.services.tts import (
     TARGET_SAMPLE_RATE,
     GeminiTTSProvider,
     SynthesizedAudio,
+    TTSUnavailable,
     _wav_or_pcm_to_mono_pcm16,
     get_tts_provider,
 )
@@ -53,9 +64,11 @@ class _StubTTSProvider:
     def __init__(self, seconds_per_segment: float = 0.6):
         self.seconds = seconds_per_segment
         self.calls: list[str] = []
+        self.styles: list[str | None] = []
 
     def synthesize(self, text: str, *, voice=None, style=None) -> SynthesizedAudio:
         self.calls.append(text)
+        self.styles.append(style)
         return SynthesizedAudio(
             pcm_bytes=_tone_pcm(self.seconds),
             sample_rate=TARGET_SAMPLE_RATE,
@@ -411,3 +424,403 @@ def test_backfill_pagination_helpers_and_ai_registry_sources():
     ):
         assert expected_name in by_name
         assert by_name[expected_name]["publisher_domain"] == expected_domain
+
+
+def test_build_story_spoken_segments_natural_openings_and_transitions():
+    # 1) Multi-source (orig >= 3) with full dossier sections
+    multi = SimpleNamespace(
+        slug="fed-rate-hold",
+        title="U.S. Federal Reserve holds rates at 4.25% amid $2.4B shift",
+        summary="Central bankers held rates steady [1].",
+        independent_count=4,
+        original_reporting_count=3,
+        ai_summary={
+            "consensus_lead": "Central bankers left benchmark rates unchanged at 4.25% after a $2.4B shift [1].",
+            "key_facts": [
+                {"fact": "Rates stay at 4.25%.", "sources": ["Reuters", "BBC", "AP"]},
+            ],
+            "discrepancies": ["Bloomberg points to June while Reuters points to July."],
+            "primary_alignment": "Aligns with the official FOMC release.",
+            "open_questions": ["Will core inflation ease before summer?"],
+        },
+    )
+    segs = build_story_spoken_segments(multi)
+    assert [s["section"] for s in segs] == ["brief", "facts", "discrepancies", "primary", "questions", "ledger"]
+    assert segs[0]["text"].startswith("From the Ultra News desk: ")
+    assert "3 independent newsrooms are reporting this story." in segs[0]["text"]
+    assert segs[1]["text"].startswith("Here are the key confirmed details.")
+    assert segs[2]["text"].startswith("Where outlets diverge in their framing.")
+    assert segs[3]["text"].startswith("Checking the reporting against primary documents.")
+    assert segs[4]["text"].startswith("Questions still unanswered on the wire.")
+    assert segs[5]["text"] == "Full source links and the claim ledger are available below."
+
+    # 2) Developing (orig == 2)
+    developing = SimpleNamespace(
+        slug="chip-accord",
+        title="Semiconductor exporters agree on new safety standard",
+        summary="Two delegations signed the compliance framework in Brussels.",
+        independent_count=2,
+        original_reporting_count=2,
+        ai_summary={},
+    )
+    dev_segs = build_story_spoken_segments(developing)
+    assert dev_segs[0]["text"].startswith("Developing on the Ultra News desk: ")
+    assert "Two independent newsrooms have confirmed the core details." in dev_segs[0]["text"]
+
+    # 3) Syndicated wire reprints (ind >= 2, reprints > 0)
+    reprint_story = SimpleNamespace(
+        slug="port-tariff-wire",
+        title="Regional port authority adjusts container fee",
+        summary="A syndicated dispatch says port fees rose by 3%.",
+        independent_count=4,
+        original_reporting_count=1,
+        ai_summary={},
+    )
+    rep_segs = build_story_spoken_segments(reprint_story)
+    assert "While 4 outlets are carrying this report, 3 appear to be wire reprints tracing back to 1 original source." in rep_segs[0]["text"]
+
+    # 4) Single-source story with duplicate headline/lead avoids repeating the headline
+    single = SimpleNamespace(
+        slug="local-grid-outage",
+        title="Regional grid operator reports substation fault in coastal district",
+        summary="Regional grid operator reports substation fault in coastal district overnight.",
+        independent_count=1,
+        original_reporting_count=1,
+        ai_summary={},
+    )
+    single_segs = build_story_spoken_segments(single)
+    assert len(single_segs) == 2
+    assert single_segs[0]["text"].startswith("An early single-source report from the Ultra News desk. ")
+    assert "This has not yet been independently corroborated by a second newsroom." in single_segs[0]["text"]
+    assert single_segs[0]["text"].lower().count("regional grid operator reports substation fault") == 1
+
+
+def test_ensure_story_audio_falls_back_to_django_cache_when_r2_unavailable_or_failing():
+    cache.clear()
+    saved_calls: list[list[str]] = []
+
+    class _FakeStory:
+        id = 77
+        slug = "ephemeral-story-brief"
+        title = "Central bank unveils new digital clearing rail"
+        summary = "Officials confirmed a 24h pilot for instant interbank settlement."
+        independent_count = 3
+        original_reporting_count = 3
+        ai_summary: dict = {}
+
+        def save(self, update_fields=None):
+            saved_calls.append(list(update_fields or []))
+
+    # 1) Legacy TTS stub with single-arg synthesize(text) + storage=None -> ephemeral cache MP3
+    class _LegacyTTS:
+        name = "legacy-studio"
+        default_voice = "Charon"
+
+        def __init__(self):
+            self.calls = 0
+
+        def synthesize(self, text: str) -> SynthesizedAudio:
+            self.calls += 1
+            return SynthesizedAudio(
+                pcm_bytes=_tone_pcm(0.25),
+                sample_rate=TARGET_SAMPLE_RATE,
+                provider=self.name,
+                model="legacy-v1",
+                voice=self.default_voice,
+            )
+
+    story = _FakeStory()
+    tts = _LegacyTTS()
+    audio = ensure_story_audio(story, provider=tts, storage=None)
+    assert audio is not None
+    assert audio["url"].startswith("/api/v1/tts/clip/")
+    assert audio["url"].endswith(".mp3")
+    assert saved_calls == []
+    assert "audio" not in story.ai_summary
+    clip_id = audio["url"].rsplit("/", 1)[-1].removesuffix(".mp3")
+    cached_mp3 = get_cached_tts_clip_bytes(clip_id)
+    assert cached_mp3 is not None and len(cached_mp3) > 500
+
+    # Second call with storage=None hits ephemeral cache (0 extra TTS calls)
+    calls_after_first = tts.calls
+    audio_again = ensure_story_audio(story, provider=tts, storage=None)
+    assert audio_again == audio
+    assert tts.calls == calls_after_first
+
+    # 2) R2 storage raises error -> STILL returns cached ephemeral studio MP3 without saving to story
+    class _BrokenStorage:
+        def upload_mp3(self, object_key: str, mp3_bytes: bytes) -> str:
+            raise RuntimeError("R2 503 Service Unavailable")
+
+    audio_r2_err = ensure_story_audio(story, force=True, provider=_StubTTSProvider(0.25), storage=_BrokenStorage())
+    assert audio_r2_err is not None
+    assert audio_r2_err["url"].startswith("/api/v1/tts/clip/")
+    assert saved_calls == []
+    assert "audio" not in story.ai_summary
+    cache.clear()
+
+
+def test_prepare_clip_segments_strips_markdown_caps_and_chunks_cleanly():
+    raw = (
+        "## Wire Room Assessment\n"
+        "- **Key finding**: [Reuters](https://reuters.com/a) and *AP* reported a $1.5B shift [1, 2].\n"
+        "- Inflation moved 3.2% over 12h in the U.S.\n\n"
+        "```json\n{\"raw_code\": true}\n```\n\n"
+        + " ".join(
+            f"Independent newsrooms verified milestone number {i} in the regional energy agreement."
+            for i in range(1, 55)
+        )
+    )
+    chunks = prepare_clip_segments(raw)
+    assert 1 <= len(chunks) <= 4
+    joined = " ".join(chunks)
+    assert len(joined) <= MAX_TTS_CLIP_CHARS
+    assert "```" not in joined
+    assert "raw_code" not in joined
+    assert "**" not in joined
+    assert "https://" not in joined
+    assert "[1" not in joined
+    assert "1.5 billion dollars" in joined
+    assert "3.2 percent" in joined
+    assert "12 hours" in joined
+    assert "Reuters" in joined
+    # Every chunk stays cleanly bounded and ends at a sentence/clause boundary.
+    assert joined.endswith((".", "!", "?"))
+
+
+def test_synthesize_spoken_clip_r2_cache_style_forwarding_and_daily_budget(monkeypatch):
+    cache.clear()
+    tts = _StubTTSProvider(seconds_per_segment=0.3)
+    storage = _StubAudioStorage()
+    sample_text = (
+        "**Verdict**: Corroborated by 3 independent newsrooms [1][2]. "
+        "Officials confirmed the $2.4B accord at [BBC](https://bbc.co.uk/news)."
+    )
+
+    first = synthesize_spoken_clip(sample_text, context="verify", provider=tts, storage=storage)
+    assert first is not None
+    assert first["cached"] is False
+    assert first["context"] == "verify"
+    assert first["url"].startswith("https://ultra-news-audio.example.workers.dev/briefings/clip-verify-")
+    assert first["url"].endswith(".mp3")
+    assert len(storage.uploads) == 1
+    assert tts.styles == [TTS_CONTEXT_STYLES["verify"]]
+    # Style prompt MUST NOT appear inside spoken transcript text.
+    assert all("fact-checking desk anchor" not in spoken for spoken in tts.calls)
+    assert "[1" not in tts.calls[0]
+    assert "2.4 billion dollars" in tts.calls[0]
+
+    # Second call is a cache hit -> 0 extra TTS calls, 0 extra uploads
+    second = synthesize_spoken_clip(sample_text, context="verify", provider=tts, storage=storage)
+    assert second is not None
+    assert second["cached"] is True
+    assert second["url"] == first["url"]
+    assert len(tts.calls) == 1
+    assert len(storage.uploads) == 1
+
+    # Daily safety budget blocks NEW cache misses once reached, never blocking cache hits!
+    monkeypatch.setattr(briefing_audio, "MAX_TTS_DAILY_CLIPS", 1)
+    blocked = synthesize_spoken_clip(
+        "A completely different uncached Wire Room question about trade policy.",
+        context="ask",
+        provider=tts,
+        storage=storage,
+    )
+    assert blocked is None
+    still_hit = synthesize_spoken_clip(sample_text, context="verify", provider=tts, storage=storage)
+    assert still_hit is not None and still_hit["cached"] is True
+    cache.clear()
+
+
+def test_synthesize_spoken_clip_forwards_style_to_gemini_speech_metadata():
+    """Verify end-to-end that context style reaches Gemini `speech_metadata.style`, not `text`."""
+    cache.clear()
+    raw_pcm = _tone_pcm(0.2, rate=24000)
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(raw_pcm)
+
+    fake_part = MagicMock()
+    fake_part.inline_data.data = wav_buf.getvalue()
+    fake_part.inline_data.mime_type = "audio/wav"
+    fake_resp = MagicMock()
+    fake_resp.candidates = [MagicMock(content=MagicMock(parts=[fake_part]))]
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = fake_resp
+
+    provider = GeminiTTSProvider("test-key", voice="Charon")
+    provider._client = fake_client
+
+    clip = synthesize_spoken_clip(
+        "Three newsrooms confirmed the agreement today [1].",
+        context="ask",
+        provider=provider,
+        storage=None,
+    )
+    assert clip is not None
+    assert clip["provider"] == "gemini"
+    assert clip["voice"] == "Charon"
+    assert clip["url"].startswith("/api/v1/tts/clip/")
+
+    _, kwargs = fake_client.models.generate_content.call_args
+    part = kwargs["contents"].parts[0]
+    assert part.text == "Three newsrooms confirmed the agreement today."
+    assert part.speech_metadata.style == TTS_CONTEXT_STYLES["ask"]
+    cache.clear()
+
+
+def test_synthesize_spoken_clip_failover_and_lock_guard():
+    cache.clear()
+
+    class _FailingTTS:
+        name = "gemini"
+        default_voice = "Charon"
+
+        def synthesize(self, text: str, *, voice=None, style=None):
+            raise TTSUnavailable("429 quota")
+
+    backup = _StubTTSProvider(0.25)
+    clip = synthesize_spoken_clip(
+        "Backup provider handles synthesis cleanly when primary hits quota.",
+        context="brief",
+        provider=[_FailingTTS(), backup],
+        storage=None,
+    )
+    assert clip is not None
+    assert clip["provider"] == "stub-tts"
+    assert backup.styles == [TTS_CONTEXT_STYLES["brief"]]
+
+    # Held concurrency lock returns None without calling TTS
+    tts_locked = _StubTTSProvider(0.25)
+    text = "Concurrent request lock test payload for studio voice."
+    # Compute expected lock key by inspecting clip_id after pre-locking via monkeypatch?
+    # Simpler: set lock using exact deterministic formula.
+    chunks = prepare_clip_segments(text)
+    import hashlib
+
+    joined = "\n\n".join(chunks)
+    clip_id = hashlib.blake2s(
+        f"v1:ask:stub-tts:Anchor:{joined}".encode("utf-8"),
+        digest_size=8,
+    ).hexdigest()
+    cache.set(f"tts_clip_lock:{clip_id}", "1", timeout=60)
+    assert synthesize_spoken_clip(text, context="ask", provider=tts_locked, storage=None) is None
+    assert tts_locked.calls == []
+    cache.clear()
+
+
+def test_get_cached_tts_clip_bytes_strict_hex_validation():
+    cache.clear()
+    cache.set("tts_clip_bytes:0123456789abcdef", b"ID3fake-mp3-data", timeout=60)
+    assert get_cached_tts_clip_bytes("0123456789abcdef") == b"ID3fake-mp3-data"
+    for bad_id in (
+        "",
+        "0123456789abcde",
+        "0123456789abcdef0",
+        "0123456789ABCDEF",
+        "../0123456789ab",
+        "0123456789abcdef\n",
+        "zzzzzzzzzzzzzzzz",
+    ):
+        assert get_cached_tts_clip_bytes(bad_id) is None
+    cache.clear()
+
+
+def test_tts_speak_and_clip_http_endpoints_and_story_audio_url_resolution(monkeypatch):
+    cache.clear()
+    client = Client()
+
+    # 1) Validation: empty / too short / too long -> 400
+    for bad_text in ("", "   ", "hi", "a" * 4001):
+        resp = client.post(
+            "/api/v1/tts/speak",
+            data=json.dumps({"text": bad_text, "context": "ask"}),
+            content_type="application/json",
+        )
+        assert resp.status_code == 400
+
+    # 2) Valid request with ephemeral fallback resolves relative URL -> absolute URL and streams MP3
+    tts = _StubTTSProvider(0.25)
+    monkeypatch.setattr(briefing_audio, "get_tts_providers", lambda: [tts])
+    monkeypatch.setattr(briefing_audio, "get_audio_storage", lambda: None)
+
+    resp = client.post(
+        "/api/v1/tts/speak",
+        data=json.dumps({
+            "text": "The Wire Room confirms two independent newsrooms reported the agreement.",
+            "context": "ask",
+        }),
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["available"] is True
+    assert body["url"].startswith("http://testserver/api/v1/tts/clip/")
+    assert body["url"].endswith(".mp3")
+    assert body["audio"]["url"] == body["url"]
+    assert body["provider"] == "stub-tts"
+
+    # Fetch the streamed MP3 bytes from /api/v1/tts/clip/{clip_id}.mp3
+    clip_path = body["url"].removeprefix("http://testserver")
+    mp3_resp = client.get(clip_path)
+    assert mp3_resp.status_code == 200
+    assert mp3_resp["Content-Type"] == "audio/mpeg"
+    assert mp3_resp["Accept-Ranges"] == "bytes"
+    assert mp3_resp["Cache-Control"] == "public, max-age=1800"
+    assert len(mp3_resp.content) > 500
+
+    # Byte-range request returns 206 Partial Content
+    range_resp = client.get(clip_path, HTTP_RANGE="bytes=0-15")
+    assert range_resp.status_code == 206
+    assert len(range_resp.content) == 16
+    assert range_resp["Content-Range"] == f"bytes 0-15/{len(mp3_resp.content)}"
+
+    # Missing or invalid clip ID -> 404
+    assert client.get("/api/v1/tts/clip/0000000000000000.mp3").status_code == 404
+    assert client.get("/api/v1/tts/clip/INVALID_ID.mp3").status_code == 404
+
+    # 3) No providers -> available: False cleanly
+    monkeypatch.setattr(briefing_audio, "get_tts_providers", lambda: [])
+    unavail = client.post(
+        "/api/v1/tts/speak",
+        data=json.dumps({"text": "Another uncached verdict when TTS is offline.", "context": "verify"}),
+        content_type="application/json",
+    )
+    assert unavail.status_code == 200
+    assert unavail.json() == {"available": False, "audio": None}
+
+    # 4) GET /api/v1/stories/{slug}/audio resolves relative ephemeral URL to absolute URI
+    import api.api as api_mod
+
+    fake_story = SimpleNamespace(
+        id=99,
+        slug="ephemeral-endpoint-story",
+        title="Headline for ephemeral story",
+        summary="Lead paragraph for ephemeral story audio test.",
+        independent_count=2,
+        original_reporting_count=2,
+        ai_summary={},
+    )
+    monkeypatch.setattr(api_mod, "get_object_or_404", lambda _qs, slug: fake_story)
+    monkeypatch.setattr(
+        briefing_audio,
+        "ensure_story_audio",
+        lambda _story: {
+            "url": "/api/v1/tts/clip/0123456789abcdef.mp3",
+            "format": "audio/mpeg",
+            "duration_sec": 4.2,
+            "provider": "gemini",
+            "voice": "Charon",
+            "chapters": [],
+        },
+    )
+    story_audio_resp = client.get("/api/v1/stories/ephemeral-endpoint-story/audio")
+    assert story_audio_resp.status_code == 200
+    story_audio_body = story_audio_resp.json()
+    assert story_audio_body["available"] is True
+    assert story_audio_body["audio"]["url"] == "http://testserver/api/v1/tts/clip/0123456789abcdef.mp3"
+    cache.clear()
+

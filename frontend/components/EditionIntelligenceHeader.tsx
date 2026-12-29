@@ -161,7 +161,7 @@ function RecordIntelligence({ stories }: { stories: StoryDetail[] }) {
                 >
                   <div className="mb-2 flex h-14 items-end">
                     <div
-                      className="w-full rounded-[2px] transition-all duration-300"
+                      className="w-full rounded-[2px] transition-[height,opacity,background-color] duration-300"
                       style={{
                         height: `${heightPct}%`,
                         backgroundColor:
@@ -185,8 +185,12 @@ function RecordIntelligence({ stories }: { stories: StoryDetail[] }) {
           </div>
 
           {activeBin && activeBin.items.length > 0 && (
-            <div className="mt-3 border-l-2 border-[var(--verified-teal)] bg-[var(--surface-elevated)] px-3 py-2.5">
-              <p className="font-data mb-1.5 text-[10.5px] uppercase tracking-[0.06em] text-[var(--verified-teal)]">
+            <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2.5">
+              <p className="font-data mb-1.5 inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.06em] text-[var(--verified-teal)]">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--verified-teal)]"
+                />
                 {activeBin.label} ({activeBin.count}{' '}
                 {activeBin.count === 1 ? 'story' : 'stories'})
               </p>
@@ -533,7 +537,7 @@ function DevelopingRadar({ stories }: { stories: StoryDetail[] }) {
                     onMouseEnter={() => setHoveredIdx(i)}
                     onFocus={() => setHoveredIdx(i)}
                     onClick={() => router.push(`/story/${d.story.slug}`)}
-                    className="cursor-pointer transition-opacity focus:outline-none"
+                    className="cursor-pointer transition-opacity focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                   />
                 </g>
               );

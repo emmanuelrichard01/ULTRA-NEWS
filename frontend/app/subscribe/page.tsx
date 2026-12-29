@@ -33,7 +33,7 @@ export default function SubscribePage() {
   return (
     <div className="mx-auto max-w-3xl">
       <header className="border-b border-[var(--border)] pb-10">
-        <h1 className="text-display-2xl font-display animate-fade-in-up text-[var(--foreground)]">Subscribe</h1>
+        <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">Subscribe</h1>
         <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
           One feed per edition. Every item states how many independent outlets
           stand behind the story, so the corroboration count travels with it into

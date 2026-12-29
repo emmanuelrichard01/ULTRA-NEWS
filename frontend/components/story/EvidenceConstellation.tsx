@@ -484,7 +484,7 @@ export default function EvidenceConstellation({
                     stroke={colorForKind(pub.kind)}
                     strokeWidth={isFocused ? 2.6 : 1.5}
                     strokeOpacity={isFocused ? 0.92 : isHighlighted ? 0.42 : 0.1}
-                    className="transition-all duration-200"
+                    className="transition-[opacity,transform,fill,stroke] duration-200"
                   />
                 );
               })}
@@ -714,7 +714,7 @@ export default function EvidenceConstellation({
                               : 'var(--border-strong)'
                         }
                         strokeWidth={selected ? 1.6 : 1}
-                        className="transition-all duration-200"
+                        className="transition-[opacity,transform,fill,stroke] duration-200"
                       />
 
                       {active && (
@@ -898,7 +898,7 @@ export default function EvidenceConstellation({
                                 })
                               }
                               aria-label={`${ev.outlet}: ${ev.stance} — inspect evidence`}
-                              className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-transform hover:scale-110 ${
+                              className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-transform [@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 ${
                                 isSelected ? 'ring-2 ring-[var(--foreground)] ring-offset-1 ring-offset-[var(--surface-elevated)]' : ''
                               }`}
                             >

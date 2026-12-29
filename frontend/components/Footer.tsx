@@ -1,54 +1,98 @@
 import Link from 'next/link';
 
-import { EDITIONS, editionHref } from '@/lib/editions';
-import { CATEGORY_MAP } from '@/lib/types';
+import { EDITIONS_BY_SLUG, editionHref } from '@/lib/editions';
+import { CATEGORY_MAP, topicHue } from '@/lib/types';
+import { FooterBackToTop, FooterCommandCard } from './FooterActions';
 
 /**
- * The closing band.
+ * The closing band — 2027 darkroom editorial platform colophon.
  *
- * Set on the inverse ground, as the reference layouts do, so the page has an
- * unmistakable end — after an open-ended feed that matters. The nameplate is
- * set very large because this is the one place the brand gets room; the
- * masthead spends its space on the date and the action instead.
+ * Set on the fixed inverse darkroom ground (`#0e0d0c`), bridged from daylight
+ * archival paper via `.footer-bridge` and `.prism-hairline`, so every page ends
+ * with unmistakable editorial weight. Keeps zero client JavaScript of its own:
+ * only the interactive MCP copy / Wire Room / Back-to-top controls live in the
+ * sibling `FooterActions` client boundary.
  *
- * Carries what nowhere else does: the meter legend (the meter appears on every
- * card and was never explained where a reader would pass), and the two
- * sentences on what the count cannot tell you.
+ * Carries what nowhere else does: the corroboration meter + wire-syndication
+ * collapse legend, live platform pointers, the full directory of editions,
+ * beats, evidence surfaces, developer interfaces, and the epistemic pledge on
+ * what a corroboration count can and cannot tell you.
  */
 
-const ABOUT_LINKS = [
-  { name: 'Verify a claim', href: '/verify' },
-  { name: 'Sources & RSS', href: '/rss' },
-  { name: 'Corrections ledger', href: '/corrections' },
-  { name: 'Methodology & MCP', href: '/methodology' },
-  { name: 'How it works', href: '/about' },
-  { name: 'Privacy', href: '/privacy' },
-  { name: 'Terms', href: '/terms' },
+const PLATFORM_STATUS = [
+  { label: 'Evidence Graph v5', href: '/methodology', live: true },
+  { label: '13/13 Eval Gates', href: '/methodology', live: false },
+  { label: '56 Monitored Feeds', href: '/sources', live: false },
+  { label: 'MCP 5.0.0 Live', href: '/methodology#mcp', live: false },
 ];
 
 const LEGEND = [
-  { filled: 1, color: 'rgb(255 255 255 / 0.55)', label: '1 outlet', meaning: 'Reported once. Not yet confirmed.' },
-  { filled: 2, color: 'var(--signal-amber)', label: '2 outlets', meaning: 'A second newsroom has confirmed it.' },
-  { filled: 4, color: '#7fb6e6', label: '3+ outlets', meaning: 'Independently corroborated.' },
+  {
+    filled: 1,
+    color: 'rgb(244 241 236 / 0.62)',
+    label: '1 outlet',
+    meaning: 'Reported once. Not yet confirmed.',
+  },
+  {
+    filled: 2,
+    color: 'var(--signal-amber)',
+    label: '2 outlets',
+    meaning: 'A second newsroom has confirmed it.',
+  },
+  {
+    filled: 4,
+    color: 'var(--verified-teal)',
+    label: '3+ outlets',
+    meaning: 'Independently corroborated.',
+  },
 ];
+
+const EDITION_ORDER = ['', 'record', 'developing'] as const;
+
+const ORDERED_EDITIONS = EDITION_ORDER.map((slug) => EDITIONS_BY_SLUG[slug]).filter(Boolean);
 
 const TOPICS = Object.entries(CATEGORY_MAP).map(([slug, info]) => ({
   slug,
   name: info.displayName,
 }));
 
-function Column({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+const PLATFORM_LINKS = [
+  { name: 'Verify a claim', href: '/verify' },
+  { name: 'Source transparency', href: '/sources' },
+  { name: 'Corrections ledger', href: '/corrections' },
+  { name: 'Methodology & evals', href: '/methodology' },
+  { name: 'RSS & OPML feeds', href: '/rss' },
+];
+
+function Column({
+  id,
+  title,
+  badge,
+  children,
+}: {
+  id: string;
+  title: string;
+  badge?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <nav aria-labelledby={id}>
-      <h2 id={id} className="font-display mb-4 text-[22px] text-white">
-        {title}
+    <nav aria-labelledby={id} className="min-w-0">
+      <h2
+        id={id}
+        className="font-display mb-4 flex items-baseline gap-2 text-[21px] leading-tight text-[#f4f1ec]"
+      >
+        <span>{title}</span>
+        {badge ? (
+          <span className="font-data text-[11px] font-normal tabular-nums text-[#f4f1ec]/55">{badge}</span>
+        ) : null}
       </h2>
       {children}
     </nav>
   );
 }
 
-const linkClass = 'text-[14px] text-white/60 transition-colors hover:text-white';
+const linkClass =
+  'text-[13.5px] leading-snug text-[#f4f1ec]/72 transition-colors hover:text-[#f4f1ec]';
 
 export default function Footer() {
   return (
@@ -58,95 +102,220 @@ export default function Footer() {
       <div className="footer-bridge" aria-hidden="true" />
       <div className="prism-hairline" aria-hidden="true" />
 
-      {/* Fixed darkroom inks: dark in both themes for an unmistakable close. */}
-      <footer className="bg-[#0e0d0c] text-[#f4f1ec]">
-        <div className="mx-auto max-w-[var(--page-max)] px-4 pb-12 pt-16 sm:px-6">
+      {/* Fixed darkroom inks + scoped `.dark` token polarity so `--verified-teal`,
+          `--signal-amber`, `--topic-*`, and focus rings render at calibrated
+          darkroom luminance in both Light and Dark themes. */}
+      <footer className="dark relative overflow-x-clip bg-[#0e0d0c] text-[#f4f1ec]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(58%_100%_at_18%_0%,rgba(106,168,223,0.065),transparent_70%),radial-gradient(48%_90%_at_86%_0%,rgba(227,166,80,0.045),transparent_68%)]"
+        />
+
+        <div className="relative mx-auto max-w-[var(--page-max)] px-4 pb-12 pt-14 sm:px-6 sm:pt-16">
+          {/* Band 1 — Architectural Masthead & Command Band */}
           <div className="flex flex-col gap-10 border-b border-white/10 pb-12 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <Link href="/" aria-label="Ultra News home" className="inline-block">
-                <span className="font-display block text-[clamp(3.5rem,11vw,8.5rem)] leading-[0.9] tracking-[-0.03em]">
-                  Ultra <span className="italic text-[#f4f1ec]/55">News</span>
+            <div className="min-w-0 flex-1">
+              <Link href="/" aria-label="Ultra News home" translate="no" className="group inline-block">
+                <span className="font-display block text-[clamp(3.25rem,9vw,7.5rem)] leading-[0.9] tracking-[-0.03em] text-[#f4f1ec]">
+                  Ultra{' '}
+                  <span className="italic text-[#f4f1ec]/58 transition-colors duration-300 group-hover:text-[#f4f1ec]/80">
+                    News
+                  </span>
                 </span>
               </Link>
-              <p className="mt-5 max-w-md text-[15px] leading-relaxed text-[#f4f1ec]/65">
-                Coverage of the same event, grouped by independent newsrooms
-                standing behind it.
+
+              <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-[#f4f1ec]/72">
+                Evidence-first news intelligence — grouping global coverage by independent
+                reporting origins, collapsing wire syndication, and auditing every claim openly.
               </p>
+
+              {/* Live Platform Status Strip */}
+              <div
+                aria-label="Platform capabilities"
+                className="mt-6 flex flex-wrap items-center gap-2"
+              >
+                {PLATFORM_STATUS.map((item) => (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.035] px-3 py-1 text-[11px] text-[#f4f1ec]/78 transition-colors hover:border-white/28 hover:bg-white/[0.08] hover:text-[#f4f1ec]"
+                  >
+                    {item.live ? (
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--verified-teal)]"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <span>{item.label}</span>
+                  </Link>
+                ))}
+              </div>
             </div>
-            <p className="font-display text-[26px] leading-tight text-[#f4f1ec]/85 lg:text-right">
-              Every story, counted.
-              <br />
-              Every outlet, named.
-            </p>
+
+            <div className="w-full min-w-0 lg:w-[400px] lg:shrink-0">
+              <FooterCommandCard />
+            </div>
           </div>
 
-          <div className="grid gap-12 py-12 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
-            <section aria-labelledby="footer-legend">
-              <h2 id="footer-legend" className="font-display mb-4 text-[22px] text-[#f4f1ec]">
-                Reading the count
+          {/* Band 2 — 5-Column Architectural Directory */}
+          <div className="grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.45fr_0.95fr_1.05fr_1fr_1fr] lg:gap-8 xl:gap-10">
+            {/* Col 1 — Reading the Evidence */}
+            <section
+              aria-labelledby="footer-legend"
+              className="min-w-0 sm:col-span-2 lg:col-span-1"
+            >
+              <h2
+                id="footer-legend"
+                className="font-display mb-4 text-[21px] leading-tight text-[#f4f1ec]"
+              >
+                Reading the Evidence
               </h2>
               <ul className="space-y-3">
                 {LEGEND.map((row) => (
-                  <li key={row.label} className="flex items-center gap-3">
-                    <span className="flex items-end gap-[2px]" aria-hidden="true">
+                  <li key={row.label} className="flex items-start gap-3">
+                    <span className="mt-[3px] flex shrink-0 items-end gap-[2px]" aria-hidden="true">
                       {[0, 1, 2, 3].map((i) => (
                         <span
                           key={i}
                           className="w-[3px] rounded-[1px]"
                           style={{
                             height: `${6 + i * 2}px`,
-                            backgroundColor: i < row.filled ? row.color : 'rgb(255 255 255 / 0.14)',
+                            backgroundColor:
+                              i < row.filled ? row.color : 'rgb(255 255 255 / 0.14)',
                           }}
                         />
                       ))}
                     </span>
-                    <span className="font-data w-20 shrink-0 text-[12px] tabular-nums text-[#f4f1ec]/85">{row.label}</span>
-                    <span className="text-[13px] text-[#f4f1ec]/55">{row.meaning}</span>
+                    <span className="font-data w-[74px] shrink-0 text-[12px] tabular-nums text-[#f4f1ec]/90">
+                      {row.label}
+                    </span>
+                    <span className="min-w-0 text-[12.5px] leading-snug text-[#f4f1ec]/65">
+                      {row.meaning}
+                    </span>
                   </li>
                 ))}
               </ul>
+
+              {/* Wire-Syndication Collapse Visual Legend */}
+              <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.025] p-3.5">
+                <p className="font-data text-[10px] font-semibold uppercase tracking-[0.1em] text-[#f4f1ec]/65">
+                  Wire-syndication collapse
+                </p>
+                <div
+                  className="mt-2.5 flex h-[5px] w-full items-stretch gap-[2px] overflow-hidden rounded-full"
+                  aria-hidden="true"
+                >
+                  <span className="w-[62%] rounded-l-full bg-[var(--verified-teal)]" />
+                  <span className="flex-1 rounded-r-full bg-[var(--signal-amber)]/85" />
+                </div>
+                <ul className="mt-2.5 space-y-1.5 text-[12px] leading-snug">
+                  <li className="flex items-center gap-2 text-[#f4f1ec]/85">
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--verified-teal)]"
+                      aria-hidden="true"
+                    />
+                    <span>Original newsroom</span>
+                  </li>
+                  <li className="flex items-start gap-2 text-[#f4f1ec]/65">
+                    <span
+                      className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--signal-amber)]"
+                      aria-hidden="true"
+                    />
+                    <span>Wire reprint (collapsed to 1 origin)</span>
+                  </li>
+                </ul>
+              </div>
             </section>
 
+            {/* Col 2 — Editions */}
             <Column id="footer-editions" title="Editions">
-              <ul className="space-y-3">
+              <ul className="space-y-3.5">
                 <li>
-                  <Link href="/briefing" className={`${linkClass} block`}>
+                  <Link href="/briefing" className={`${linkClass} block font-medium text-[#f4f1ec]/88`}>
                     The Briefing
                   </Link>
-                  <span className="text-[12px] text-[#f4f1ec]/40">Today, confirmed, in two minutes</span>
+                  <span className="mt-0.5 block text-[12px] leading-snug text-[#f4f1ec]/58">
+                    Today, confirmed, in two minutes
+                  </span>
                 </li>
-                {EDITIONS.map((edition) => (
+                {ORDERED_EDITIONS.map((edition) => (
                   <li key={edition.slug || 'wire'}>
-                    <Link href={editionHref(edition)} className={`${linkClass} block`}>
+                    <Link
+                      href={editionHref(edition)}
+                      className={`${linkClass} block font-medium text-[#f4f1ec]/88`}
+                    >
                       {edition.name}
                     </Link>
-                    <span className="text-[12px] text-[#f4f1ec]/40">{edition.rubric}</span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-[#f4f1ec]/58">
+                      {edition.rubric}
+                    </span>
                   </li>
                 ))}
               </ul>
             </Column>
 
-            <Column id="footer-topics" title="Topics">
+            {/* Col 3 — All 9 Beats */}
+            <Column id="footer-beats" title="Beats" badge={String(TOPICS.length)}>
               <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5">
                 {TOPICS.map((topic) => (
-                  <li key={topic.slug}>
-                    <Link href={`/${topic.slug}`} className={linkClass}>
-                      {topic.name}
+                  <li key={topic.slug} className="min-w-0">
+                    <Link
+                      href={`/${topic.slug}`}
+                      className={`${linkClass} group inline-flex max-w-full items-center gap-2`}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full transition-transform duration-200 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-125"
+                        style={{ backgroundColor: topicHue(topic.slug) }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{topic.name}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
             </Column>
 
-            <Column id="footer-about" title="About">
+            {/* Col 4 — Evidence Platform */}
+            <Column id="footer-platform" title="Evidence Platform">
               <ul className="space-y-2.5">
-                {ABOUT_LINKS.map((link) => (
+                {PLATFORM_LINKS.map((link) => (
                   <li key={link.href}>
                     <Link href={link.href} className={linkClass}>
                       {link.name}
                     </Link>
                   </li>
                 ))}
+              </ul>
+            </Column>
+
+            {/* Col 5 — Developers & Open Source */}
+            <Column id="footer-developers" title="Developers & Open Source">
+              <ul className="space-y-2.5">
+                <li>
+                  <Link href="/methodology#mcp" className={linkClass}>
+                    Remote MCP 5.0.0
+                  </Link>
+                </li>
+                <li>
+                  <a
+                    href="https://ultra-news-emc.koyeb.app/api/v1/methodology/evals"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={linkClass}
+                  >
+                    Public eval JSON ↗
+                  </a>
+                </li>
+                <li>
+                  <a href="/llms.txt" className={`${linkClass} font-data text-[12.5px]`}>
+                    llms.txt
+                  </a>
+                </li>
+                <li>
+                  <a href="/llms-full.txt" className={`${linkClass} font-data text-[12.5px]`}>
+                    llms-full.txt
+                  </a>
+                </li>
                 <li>
                   <a
                     href="https://github.com/emmanuelrichard01/ULTRA-NEWS"
@@ -157,12 +326,27 @@ export default function Footer() {
                     Source code ↗
                   </a>
                 </li>
+                <li>
+                  <Link href="/about" className={linkClass}>
+                    How it works
+                  </Link>
+                </li>
+                <li className="flex items-center gap-2 pt-0.5 text-[13px] text-[#f4f1ec]/58">
+                  <Link href="/privacy" className={linkClass}>
+                    Privacy
+                  </Link>
+                  <span aria-hidden="true">·</span>
+                  <Link href="/terms" className={linkClass}>
+                    Terms
+                  </Link>
+                </li>
               </ul>
             </Column>
           </div>
 
-          <div className="flex flex-col gap-4 border-t border-white/10 pt-6 sm:flex-row sm:items-start sm:justify-between">
-            <div className="max-w-2xl space-y-2 text-[13px] leading-relaxed text-[#f4f1ec]/50">
+          {/* Band 3 — Epistemic Pledge & Colophon */}
+          <div className="flex flex-col gap-5 border-t border-white/10 pt-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl space-y-2 text-[13px] leading-relaxed text-[#f4f1ec]/60">
               <p>
                 Ultra News links to reporting; it does not republish it. All
                 articles remain the work and property of the newsrooms that
@@ -176,7 +360,13 @@ export default function Footer() {
                 either, because original reporting always starts at a single newsroom.
               </p>
             </div>
-            <p className="font-data shrink-0 text-[11px] text-[#f4f1ec]/45">MIT licensed</p>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 lg:shrink-0">
+              <p className="font-data text-[11px] tracking-[0.02em] text-[#f4f1ec]/60">
+                MIT Licensed · Open Journalism Infrastructure
+              </p>
+              <FooterBackToTop />
+            </div>
           </div>
         </div>
       </footer>

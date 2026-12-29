@@ -12,8 +12,12 @@ Key architectural property:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
+import json
 import logging
+import math
+import os
 import re
 import shutil
 import subprocess
@@ -29,6 +33,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from core.services.tts import (
+    DEFAULT_ANCHOR_STYLE,
     TARGET_CHANNELS,
     TARGET_SAMPLE_RATE,
     TARGET_SAMPLE_WIDTH,
@@ -43,10 +48,33 @@ logger = logging.getLogger(__name__)
 PAUSE_AFTER_INTRO_SEC = 0.42
 PAUSE_BETWEEN_STORIES_SEC = 0.62
 PAUSE_BEFORE_OUTRO_SEC = 0.48
+PAUSE_BETWEEN_CLIP_PARAGRAPHS_SEC = 0.35
 TRAILING_PAD_SEC = 0.25
 
 # Broadcast loudness target (EBU R128 / podcast standard).
 MP3_BITRATE = "64k"
+
+# On-demand Universal Studio TTS clip cache, budget, and delivery styles.
+# Styles are passed exclusively via `provider.synthesize(..., style=...)` so
+# Gemini 3.8 TTS places them in `speech_metadata.style` and never speaks them.
+TTS_CLIP_CACHE_VERSION = "v1"
+MAX_TTS_CLIP_CHARS = 3200
+MAX_TTS_DAILY_CLIPS = int(os.environ.get("MAX_TTS_DAILY_CLIPS", "250"))
+TTS_CLIP_R2_META_TTL = 86400
+TTS_CLIP_EPHEMERAL_TTL = 1800
+_CLIP_ID_RE = re.compile(r"\A[a-f0-9]{16}\Z")
+
+TTS_CONTEXT_STYLES: dict[str, str] = {
+    "ask": (
+        "calm, warm, articulate broadcast news analyst answering a reader's question "
+        "directly; crisp diction, conversational pacing, natural emphasis"
+    ),
+    "verify": (
+        "measured, authoritative fact-checking desk anchor delivering an evidence verdict "
+        "clearly and neutrally; crisp diction, steady cadence"
+    ),
+    "brief": DEFAULT_ANCHOR_STYLE,
+}
 
 # --- Spoken-text normalization patterns -----------------------------------
 _CITATION_RE = re.compile(r"\s*[\[\u3010\uff3b]\s*\d+(?:\s*,\s*\d+)*\s*[\]\u3011\uff3d]")
@@ -347,6 +375,9 @@ class MasteredBriefingAudio:
 def synthesize_briefing_segments(
     segments: list[dict[str, Any]],
     provider: TTSProvider,
+    *,
+    style: Optional[str] = None,
+    pause_between_segments: Optional[float] = None,
 ) -> MasteredBriefingAudio:
     """
     Synthesize each briefing segment individually, stitch with broadcast
@@ -368,7 +399,10 @@ def synthesize_briefing_segments(
         if not text:
             continue
 
-        synth = provider.synthesize(text)
+        if style is not None:
+            synth = provider.synthesize(text, style=style)
+        else:
+            synth = provider.synthesize(text)
         pcm = _resample_pcm_with_ffmpeg(synth.pcm_bytes, synth.sample_rate, TARGET_SAMPLE_RATE)
         frames = len(pcm) // (TARGET_SAMPLE_WIDTH * TARGET_CHANNELS)
         seg_dur = frames / float(TARGET_SAMPLE_RATE)
@@ -399,6 +433,8 @@ def synthesize_briefing_segments(
         is_last = idx == len(segments) - 1
         if is_last:
             pause = TRAILING_PAD_SEC
+        elif pause_between_segments is not None:
+            pause = pause_between_segments
         elif seg.get("kind") == "intro":
             pause = PAUSE_AFTER_INTRO_SEC
         elif idx + 1 < len(segments) and segments[idx + 1].get("kind") == "outro":
@@ -504,17 +540,399 @@ def _story_audio_object_key(story_slug: str, content_hash: str) -> str:
     return f"briefings/story-{safe_slug}-{content_hash}.mp3"
 
 
+_CODE_FENCE_RE = re.compile(r"```[\s\S]*?```")
+_UNCLOSED_FENCE_RE = re.compile(r"```[^\n]*")
+_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_CITATION_LINK_RE = re.compile(r"\s*\[\s*\d+(?:\s*,\s*\d+)*\s*\]\([^)]*\)")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_HEADING_PREFIX_RE = re.compile(r"^\s{0,3}#{1,6}\s+")
+_MD_LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+_MD_QUOTE_PREFIX_RE = re.compile(r"^\s*>\s*")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _ensure_terminal_punctuation(text: str, default: str = ".") -> str:
+    cleaned = text.strip()
+    if not cleaned:
+        return ""
+    if cleaned[-1] in ".!?":
+        return cleaned
+    return f"{cleaned}{default}"
+
+
+def _resolve_providers(provider: Any) -> list[TTSProvider]:
+    if provider == "default":
+        return get_tts_providers()
+    if isinstance(provider, (list, tuple)):
+        return [p for p in provider if p is not None]
+    if provider is None:
+        return []
+    return [provider]
+
+
+def _clean_markdown_paragraphs(text: str) -> list[str]:
+    """
+    Strip markdown syntax (code fences, images, links, headings, lists, quotes,
+    bold/italic) and inline citations while preserving paragraph boundaries for
+    natural spoken narration.
+    """
+    if not text:
+        return []
+
+    cleaned = _CODE_FENCE_RE.sub("\n", text)
+    cleaned = _UNCLOSED_FENCE_RE.sub(" ", cleaned)
+    cleaned = _MD_IMAGE_RE.sub("", cleaned)
+    cleaned = _MD_CITATION_LINK_RE.sub("", cleaned)
+    cleaned = _MD_LINK_RE.sub(r"\1", cleaned)
+    cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+
+    paragraphs: list[str] = []
+    for block in re.split(r"\n\s*\n+", cleaned):
+        raw_lines = [ln for ln in block.split("\n") if ln.strip()]
+        if not raw_lines:
+            continue
+        parts: list[str] = []
+        for idx, line in enumerate(raw_lines):
+            is_structured = bool(
+                _MD_HEADING_PREFIX_RE.match(line)
+                or _MD_LIST_PREFIX_RE.match(line)
+                or _MD_QUOTE_PREFIX_RE.match(line)
+            )
+            stripped = _MD_HEADING_PREFIX_RE.sub("", line)
+            stripped = _MD_QUOTE_PREFIX_RE.sub("", stripped)
+            stripped = _MD_LIST_PREFIX_RE.sub("", stripped)
+            spoken = normalize_for_speech(stripped)
+            if not spoken:
+                continue
+            next_is_structured = idx + 1 < len(raw_lines) and bool(
+                _MD_HEADING_PREFIX_RE.match(raw_lines[idx + 1])
+                or _MD_LIST_PREFIX_RE.match(raw_lines[idx + 1])
+            )
+            if (is_structured or next_is_structured) and spoken[-1] not in ".!?:;":
+                spoken = f"{spoken}."
+            parts.append(spoken)
+        if parts:
+            para = _ensure_terminal_punctuation(" ".join(parts))
+            if para:
+                paragraphs.append(para)
+    return paragraphs
+
+
+def _split_long_unit(text: str, max_len: int) -> list[str]:
+    """Split an overly long sentence cleanly at clause or word boundaries."""
+    if len(text) <= max_len:
+        return [text]
+    units: list[str] = []
+    remaining = text.strip()
+    while len(remaining) > max_len:
+        window = remaining[: max_len + 1]
+        cut = max(window.rfind("; "), window.rfind(", "), window.rfind(": "))
+        if cut < max_len // 2:
+            cut = window.rfind(" ")
+        if cut <= 0:
+            cut = max_len
+        elif remaining[cut] in ",;:":
+            cut += 1
+        piece = remaining[:cut].strip()
+        if piece:
+            units.append(piece)
+        remaining = remaining[cut:].strip()
+    if remaining:
+        units.append(remaining)
+    return units
+
+
+def _cap_paragraphs_at_sentence(
+    paragraphs: list[str],
+    max_chars: int = MAX_TTS_CLIP_CHARS,
+) -> list[str]:
+    """Cap normalized paragraphs cleanly at a sentence boundary <= max_chars."""
+    capped: list[str] = []
+    total = 0
+
+    for para in paragraphs:
+        sep = 1 if capped else 0
+        if total + sep + len(para) <= max_chars:
+            capped.append(para)
+            total += sep + len(para)
+            continue
+
+        sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(para) if s.strip()]
+        fitting: list[str] = []
+        for sent in sentences:
+            s_sep = 1 if (capped or fitting) else 0
+            if total + s_sep + len(sent) <= max_chars:
+                fitting.append(sent)
+                total += s_sep + len(sent)
+            else:
+                break
+        if fitting:
+            capped.append(" ".join(fitting))
+        elif not capped:
+            budget = max(1, max_chars - 1)
+            window = para[: budget + 1]
+            cut = window.rfind(" ")
+            snippet = (para[:cut] if cut > budget // 2 else para[:budget]).rstrip(" ,;:-")
+            if snippet:
+                capped.append(_ensure_terminal_punctuation(snippet))
+        break
+
+    return capped
+
+
+def _chunk_clip_paragraphs(
+    paragraphs: list[str],
+    *,
+    max_segments: int = 4,
+    target_min: int = 600,
+    target_max: int = 900,
+) -> list[str]:
+    """
+    Group capped paragraphs into 1..4 natural spoken segments (~600-900 chars each)
+    for crisp Gemini 3.8 TTS pacing with natural breath pauses.
+    """
+    if not paragraphs:
+        return []
+
+    total_chars = sum(len(p) for p in paragraphs) + max(0, len(paragraphs) - 1)
+    if total_chars <= target_max:
+        return [" ".join(paragraphs)]
+
+    desired = min(max_segments, max(2, math.ceil(total_chars / 800.0)))
+
+    units: list[str] = []
+    for para in paragraphs:
+        if len(para) <= target_max:
+            units.append(para)
+        else:
+            for sent in _SENTENCE_SPLIT_RE.split(para):
+                sent = sent.strip()
+                if not sent:
+                    continue
+                units.extend(_split_long_unit(sent, target_max))
+
+    remaining_chars = sum(len(u) for u in units) + max(0, len(units) - 1)
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+
+    for unit in units:
+        sep = 1 if current else 0
+        slots_left = desired - len(chunks)
+        ideal = math.ceil(remaining_chars / slots_left) if slots_left > 1 else target_max
+        limit = max(target_min, min(target_max, ideal))
+
+        if current and slots_left > 1 and current_len + sep + len(unit) > limit:
+            chunks.append(" ".join(current))
+            remaining_chars -= current_len + 1
+            current = [unit]
+            current_len = len(unit)
+        else:
+            current.append(unit)
+            current_len += sep + len(unit)
+
+    if current:
+        chunks.append(" ".join(current))
+
+    return chunks
+
+
+def prepare_clip_segments(
+    text: str,
+    *,
+    max_chars: int = MAX_TTS_CLIP_CHARS,
+) -> list[str]:
+    """Clean markdown, normalize speech tokens, cap at sentence boundary, and chunk into 1..4 segments."""
+    paragraphs = _clean_markdown_paragraphs(text)
+    if not paragraphs:
+        return []
+    capped = _cap_paragraphs_at_sentence(paragraphs, max_chars=max_chars)
+    return _chunk_clip_paragraphs(capped)
+
+
+def get_cached_tts_clip_bytes(clip_id: str) -> Optional[bytes]:
+    """Return ephemeral mastered MP3 bytes for a validated 16-hex clip ID."""
+    if not isinstance(clip_id, str) or not _CLIP_ID_RE.match(clip_id):
+        return None
+    data = cache.get(f"tts_clip_bytes:{clip_id}")
+    if isinstance(data, (bytes, bytearray)) and data:
+        return bytes(data)
+    return None
+
+
+def _consume_daily_tts_clip_budget() -> bool:
+    """Atomically reserve one slot against the daily studio TTS clip budget."""
+    if MAX_TTS_DAILY_CLIPS <= 0:
+        return False
+    today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+    daily_key = f"tts_daily_clips:{today_str}"
+    try:
+        if cache.add(daily_key, 1, timeout=86400):
+            return True
+        try:
+            count = cache.incr(daily_key)
+        except ValueError:
+            cache.set(daily_key, 1, timeout=86400)
+            return True
+        return count <= MAX_TTS_DAILY_CLIPS
+    except Exception:  # noqa: BLE001 - fail open on transient cache hiccup
+        logger.warning("Daily TTS clip budget cache unavailable; allowing synthesis.")
+        return True
+
+
+def synthesize_spoken_clip(
+    text: str,
+    *,
+    context: str = "ask",
+    provider: Any = "default",
+    storage: Any = "default",
+) -> Optional[dict[str, Any]]:
+    """
+    Universal on-demand Studio Broadcast TTS for Ask AI, Verify verdicts, and
+    short briefs. Uses the same Gemini 3.8 Flash TTS (`Charon`) -> Kokoro
+    fallback chain and -16 LUFS ffmpeg mastering pipeline as `/briefing`.
+
+    Uses a 2-tier cache (Cloudflare R2 CDN when configured, Django cache
+    ephemeral MP3 fallback otherwise) keyed deterministically by version,
+    context, voice hint, and normalized text. Never embeds style prompts in
+    the spoken transcript.
+    """
+    providers = _resolve_providers(provider)
+    if not providers:
+        return None
+
+    clean_context = context if context in TTS_CONTEXT_STYLES else "ask"
+    chosen_style = TTS_CONTEXT_STYLES[clean_context]
+
+    chunks = prepare_clip_segments(text, max_chars=MAX_TTS_CLIP_CHARS)
+    if not chunks:
+        return None
+
+    joined_text = "\n\n".join(chunks)
+    primary = providers[0]
+    voice_hint = f"{getattr(primary, 'name', 'tts')}:{getattr(primary, 'default_voice', '')}"
+    clip_id = hashlib.blake2s(
+        f"{TTS_CLIP_CACHE_VERSION}:{clean_context}:{voice_hint}:{joined_text}".encode("utf-8"),
+        digest_size=8,
+    ).hexdigest()
+
+    meta_key = f"tts_clip_meta:{clip_id}"
+    bytes_key = f"tts_clip_bytes:{clip_id}"
+
+    # 2-tier cache hit check — never consumes daily budget.
+    cached_meta = cache.get(meta_key)
+    if isinstance(cached_meta, dict) and cached_meta.get("url"):
+        cached_url = str(cached_meta["url"])
+        if cached_url.startswith(("http://", "https://")) or cache.get(bytes_key):
+            return {**cached_meta, "cached": True}
+
+    lock_key = f"tts_clip_lock:{clip_id}"
+    if not cache.add(lock_key, "1", timeout=60):
+        return None
+
+    try:
+        if not _consume_daily_tts_clip_budget():
+            logger.warning(
+                "Daily studio TTS clip budget reached (%d); skipping clip %s.",
+                MAX_TTS_DAILY_CLIPS,
+                clip_id,
+            )
+            return None
+
+        segments = [
+            {
+                "n": idx + 1,
+                "kind": "clip",
+                "slug": None,
+                "label": f"{idx + 1:02d}",
+                "title": f"Segment {idx + 1}",
+                "text": chunk,
+            }
+            for idx, chunk in enumerate(chunks)
+        ]
+
+        mastered: Optional[MasteredBriefingAudio] = None
+        for candidate in providers:
+            try:
+                mastered = synthesize_briefing_segments(
+                    segments,
+                    candidate,
+                    style=chosen_style,
+                    pause_between_segments=PAUSE_BETWEEN_CLIP_PARAGRAPHS_SEC,
+                )
+                break
+            except TTSUnavailable as exc:
+                logger.warning(
+                    "Clip TTS provider %s failed for %s (%s); trying next.",
+                    getattr(candidate, "name", type(candidate).__name__),
+                    clip_id,
+                    str(exc)[:160],
+                )
+        if mastered is None:
+            return None
+
+        store = get_audio_storage() if storage == "default" else storage
+        public_url: Optional[str] = None
+        meta_ttl = TTS_CLIP_EPHEMERAL_TTL
+
+        if store is not None:
+            object_key = f"briefings/clip-{clean_context}-{clip_id}.mp3"
+            try:
+                public_url = store.upload_mp3(object_key, mastered.mp3_bytes)
+                if public_url:
+                    meta_ttl = TTS_CLIP_R2_META_TTL
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Clip R2 upload failed for %s (%s); falling back to cached clip.",
+                    clip_id,
+                    str(exc)[:160],
+                )
+                public_url = None
+
+        if not public_url:
+            cache.set(bytes_key, mastered.mp3_bytes, timeout=TTS_CLIP_EPHEMERAL_TTL)
+            public_url = f"/api/v1/tts/clip/{clip_id}.mp3"
+            meta_ttl = TTS_CLIP_EPHEMERAL_TTL
+
+        clip_meta: dict[str, Any] = {
+            "clip_id": clip_id,
+            "context": clean_context,
+            "url": public_url,
+            "format": "audio/mpeg",
+            "duration_sec": mastered.duration_sec,
+            "size_bytes": len(mastered.mp3_bytes),
+            "provider": mastered.provider,
+            "model": mastered.model,
+            "voice": mastered.voice,
+            "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+            "cached": False,
+        }
+        cache.set(meta_key, clip_meta, timeout=meta_ttl)
+        return clip_meta
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Studio clip synthesis failed for %s: %s", clip_id, str(exc)[:200])
+        return None
+    finally:
+        with contextlib.suppress(Exception):
+            cache.delete(lock_key)
+
+
 def build_story_spoken_segments(story) -> list[dict[str, Any]]:
     """
-    Build a broadcast-ready, conversational anchor script for a single Story page.
+    Build a broadcast-ready, conversational BBC/NPR-style anchor script for a
+    single Story page (both multi-source dossiers and single-source reports).
 
-    Replaces robotic verbatim DOM reading with natural spoken transitions,
-    pronunciation normalization (`$4.2B`, `%`, acronyms, stripped citations),
-    and section-aligned chapters (`brief`, `facts`, `discrepancies`, `primary`,
-    `questions`) so listeners can jump straight to any part of the dossier.
+    Replaces robotic verbatim DOM reading with warm spoken openings and smooth
+    transitions, pronunciation normalization (`$4.2B`, `%`, acronyms, stripped
+    citations), and section-aligned chapters (`brief`, `facts`, `discrepancies`,
+    `primary`, `questions`) so listeners can jump straight to any part of the dossier.
     """
     ai = story.ai_summary if isinstance(getattr(story, "ai_summary", None), dict) else {}
-    lead_raw = (ai.get("consensus_lead") or getattr(story, "summary", "") or getattr(story, "title", "")).strip()
+    lead_raw = (
+        ai.get("consensus_lead")
+        or getattr(story, "summary", "")
+        or getattr(story, "title", "")
+    ).strip()
     if not lead_raw:
         return []
 
@@ -522,26 +940,68 @@ def build_story_spoken_segments(story) -> list[dict[str, Any]]:
     orig = min(int(getattr(story, "original_reporting_count", ind) or ind), ind)
     reprints = max(ind - orig, 0)
 
+    title_clean = normalize_for_speech(getattr(story, "title", "")).rstrip(".!?")
+    lead_clean = _ensure_terminal_punctuation(normalize_for_speech(lead_raw))
+
+    # Avoid reading the headline and lead back-to-back if they start with the same 32 chars.
+    duplicate_headline = (
+        not title_clean
+        or lead_clean.lower()[:32] == title_clean.lower()[:32]
+    )
+
     if orig >= 3:
-        status_phrase = f"Corroborated across {orig} independent reporting origins."
+        if duplicate_headline:
+            intro_body = (
+                f"From the Ultra News desk. {orig} independent newsrooms are "
+                f"reporting this story. {lead_clean}"
+            )
+        else:
+            intro_body = (
+                f"From the Ultra News desk: {title_clean}. {orig} independent "
+                f"newsrooms are reporting this story. {lead_clean}"
+            )
     elif orig == 2:
-        status_phrase = "Developing story, confirmed by 2 independent reporting origins."
+        if duplicate_headline:
+            intro_body = (
+                "Developing on the Ultra News desk. Two independent newsrooms "
+                f"have confirmed the core details. {lead_clean}"
+            )
+        else:
+            intro_body = (
+                f"Developing on the Ultra News desk: {title_clean}. Two independent "
+                f"newsrooms have confirmed the core details. {lead_clean}"
+            )
     elif ind >= 2 and reprints > 0:
-        status_phrase = (
-            f"Carried by {ind} publishers, though {reprints} appear to be syndicated wire copies "
-            f"from {orig} original report."
+        reprint_clause = (
+            "1 appears to be a wire reprint"
+            if reprints == 1
+            else f"{reprints} appear to be wire reprints"
         )
+        source_word = "original source" if orig == 1 else "original sources"
+        if duplicate_headline:
+            intro_body = (
+                f"From the Ultra News desk. While {ind} outlets are carrying this "
+                f"report, {reprint_clause} tracing back to {orig} {source_word}. "
+                f"{lead_clean}"
+            )
+        else:
+            intro_body = (
+                f"From the Ultra News desk: {title_clean}. While {ind} outlets are "
+                f"carrying this report, {reprint_clause} tracing back to {orig} "
+                f"{source_word}. {lead_clean}"
+            )
     else:
-        status_phrase = "Single-source report on the wire, not yet independently corroborated."
-
-    title_clean = normalize_for_speech(getattr(story, "title", ""))
-    lead_clean = normalize_for_speech(lead_raw)
-
-    # Avoid reading the headline and lead back-to-back if they start identically.
-    if lead_clean.lower()[:32] == title_clean.lower()[:32]:
-        intro_body = f"Ultra News story brief. {status_phrase} {lead_clean}"
-    else:
-        intro_body = f"Ultra News story brief: {title_clean.rstrip('.!?')}. {status_phrase} {lead_clean}"
+        if duplicate_headline:
+            intro_body = (
+                "An early single-source report from the Ultra News desk. This has "
+                f"not yet been independently corroborated by a second newsroom. {lead_clean}"
+            )
+        else:
+            intro_body = (
+                f"An early single-source report from the Ultra News desk: {title_clean}. "
+                "This has not yet been independently corroborated by a second newsroom. "
+                f"{lead_clean}"
+            )
 
     segments: list[dict[str, Any]] = [
         {
@@ -564,21 +1024,24 @@ def build_story_spoken_segments(story) -> list[dict[str, Any]]:
         fact_sentences = []
         for kf in key_facts:
             fact_text = normalize_for_speech(str(kf["fact"])).rstrip(".!?")
+            if not fact_text:
+                continue
             sources = kf.get("sources") or []
             if len(sources) >= 2:
-                fact_sentences.append(f"{fact_text}, noted by {len(sources)} outlets.")
+                fact_sentences.append(f"{fact_text}, reported by {len(sources)} outlets.")
             else:
                 fact_sentences.append(f"{fact_text}.")
-        segments.append({
-            "n": chapter_n,
-            "kind": "story",
-            "slug": getattr(story, "slug", None),
-            "section": "facts",
-            "label": "Facts",
-            "title": "Key Confirmed Facts",
-            "text": "Key facts in the reporting: " + " ".join(fact_sentences),
-        })
-        chapter_n += 1
+        if fact_sentences:
+            segments.append({
+                "n": chapter_n,
+                "kind": "story",
+                "slug": getattr(story, "slug", None),
+                "section": "facts",
+                "label": "Facts",
+                "title": "Key Confirmed Facts",
+                "text": "Here are the key confirmed details. " + " ".join(fact_sentences),
+            })
+            chapter_n += 1
 
     discrepancies = [
         normalize_for_speech(str(d)).rstrip(".!?") + "."
@@ -593,7 +1056,7 @@ def build_story_spoken_segments(story) -> list[dict[str, Any]]:
             "section": "discrepancies",
             "label": "Disputed",
             "title": "Where Outlets Disagree",
-            "text": "Where reporting diverges: " + " ".join(discrepancies),
+            "text": "Where outlets diverge in their framing. " + " ".join(discrepancies),
         })
         chapter_n += 1
 
@@ -606,7 +1069,10 @@ def build_story_spoken_segments(story) -> list[dict[str, Any]]:
             "section": "primary",
             "label": "Primary",
             "title": "Against Primary Sources",
-            "text": f"Compared against primary documents: {primary_alignment}",
+            "text": (
+                "Checking the reporting against primary documents. "
+                f"{_ensure_terminal_punctuation(primary_alignment)}"
+            ),
         })
         chapter_n += 1
 
@@ -623,16 +1089,11 @@ def build_story_spoken_segments(story) -> list[dict[str, Any]]:
             "section": "questions",
             "label": "Open",
             "title": "Still Unanswered",
-            "text": "Still unanswered on the wire: " + " ".join(open_questions),
+            "text": "Questions still unanswered on the wire. " + " ".join(open_questions),
         })
         chapter_n += 1
 
-    outro_text = (
-        f"That completes the story brief across {orig} original report"
-        f"{'s' if orig != 1 else ''}"
-        + (f" and {reprints} syndicated wire cop{'ies' if reprints != 1 else 'y'}" if reprints else "")
-        + ". Inspect the claim ledger and original outlet links below for full provenance."
-    )
+    outro_text = "Full source links and the claim ledger are available below."
     segments.append({
         "n": -1,
         "kind": "outro",
@@ -655,14 +1116,13 @@ def ensure_story_audio(
     """
     On-demand, permanently cached broadcast audio for a single Story brief.
 
-    Synthesizes ONCE per distinct spoken script hash, caches metadata inside
-    `story.ai_summary['audio']`, and serves via Cloudflare R2 ($0 egress).
-    Returns None cleanly when TTS/storage/ffmpeg is unavailable so the UI
-    degrades transparently to the chapter-aware normalized Web Speech player.
+    Synthesizes ONCE per distinct spoken script hash, uploads to Cloudflare R2
+    ($0 egress), and persists metadata inside `story.ai_summary['audio']`.
+    When R2 storage is unconfigured or an upload fails, caches the mastered MP3
+    bytes in Django cache (`tts_clip_bytes:{clip_id}`, TTL 1800s) and returns an
+    ephemeral `/api/v1/tts/clip/{clip_id}.mp3` URL without persisting it into
+    `story.ai_summary['audio']`, so studio neural audio still plays cleanly.
     """
-    import hashlib
-    import json
-
     segments = build_story_spoken_segments(story)
     if not segments:
         return None
@@ -677,20 +1137,28 @@ def ensure_story_audio(
     if existing and existing.get("url") and existing.get("script_hash") == script_hash and not force:
         return existing
 
-    if provider == "default":
-        providers = get_tts_providers()
-    elif isinstance(provider, (list, tuple)):
-        providers = [p for p in provider if p is not None]
-    elif provider is None:
-        providers = []
-    else:
-        providers = [provider]
-
-    store = get_audio_storage() if storage == "default" else storage
-    if not providers or store is None:
+    providers = _resolve_providers(provider)
+    if not providers:
         return None
 
-    lock_key = f"story_audio_lock:{story.id}:{script_hash}"
+    store = get_audio_storage() if storage == "default" else storage
+    story_slug = getattr(story, "slug", "story") or "story"
+    ephemeral_clip_id = hashlib.blake2s(
+        f"story:{TTS_CLIP_CACHE_VERSION}:{story_slug}:{script_hash}".encode("utf-8"),
+        digest_size=8,
+    ).hexdigest()
+
+    if store is None and not force:
+        cached_meta = cache.get(f"tts_clip_meta:{ephemeral_clip_id}")
+        if (
+            isinstance(cached_meta, dict)
+            and cached_meta.get("url")
+            and cache.get(f"tts_clip_bytes:{ephemeral_clip_id}")
+        ):
+            return cached_meta
+
+    story_ident = getattr(story, "id", None) or story_slug
+    lock_key = f"story_audio_lock:{story_ident}:{script_hash}"
     if not cache.add(lock_key, "1", timeout=90):
         # Another worker is already synthesising this exact brief.
         return existing if (existing and existing.get("url")) else None
@@ -705,17 +1173,62 @@ def ensure_story_audio(
                 logger.warning(
                     "Story TTS provider %s failed for '%s' (%s); trying next.",
                     getattr(candidate, "name", type(candidate).__name__),
-                    story.slug,
+                    story_slug,
                     str(exc)[:160],
                 )
         if mastered is None:
             return None
 
-        object_key = _story_audio_object_key(story.slug, script_hash)
-        public_url = store.upload_mp3(object_key, mastered.mp3_bytes)
+        public_url: Optional[str] = None
+        persisted_to_r2 = False
+        if store is not None:
+            object_key = _story_audio_object_key(story_slug, script_hash)
+            try:
+                public_url = store.upload_mp3(object_key, mastered.mp3_bytes)
+                persisted_to_r2 = bool(public_url)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Story R2 audio upload failed for '%s' (%s); falling back to cached clip.",
+                    story_slug,
+                    str(exc)[:180],
+                )
+                public_url = None
 
+        if persisted_to_r2 and public_url:
+            audio_meta = {
+                "url": public_url,
+                "format": "audio/mpeg",
+                "duration_sec": mastered.duration_sec,
+                "size_bytes": len(mastered.mp3_bytes),
+                "provider": mastered.provider,
+                "model": mastered.model,
+                "voice": mastered.voice,
+                "script_hash": script_hash,
+                "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+                "chapters": mastered.chapters,
+            }
+
+            ai["audio"] = audio_meta
+            story.ai_summary = ai
+            story.save(update_fields=["ai_summary"])
+
+            with contextlib.suppress(Exception):
+                from core.invalidation import invalidate_story
+
+                invalidate_story(story_slug)
+
+            return audio_meta
+
+        # Ephemeral fallback when R2 is unconfigured or unreachable: serve
+        # mastered studio MP3 from Django cache without persisting ephemeral
+        # URLs into `story.ai_summary['audio']`.
+        cache.set(
+            f"tts_clip_bytes:{ephemeral_clip_id}",
+            mastered.mp3_bytes,
+            timeout=TTS_CLIP_EPHEMERAL_TTL,
+        )
         audio_meta = {
-            "url": public_url,
+            "url": f"/api/v1/tts/clip/{ephemeral_clip_id}.mp3",
             "format": "audio/mpeg",
             "duration_sec": mastered.duration_sec,
             "size_bytes": len(mastered.mp3_bytes),
@@ -726,19 +1239,14 @@ def ensure_story_audio(
             "generated_at": datetime.now(tz=timezone.utc).isoformat(),
             "chapters": mastered.chapters,
         }
-
-        ai["audio"] = audio_meta
-        story.ai_summary = ai
-        story.save(update_fields=["ai_summary"])
-
-        with contextlib.suppress(Exception):
-            from core.invalidation import invalidate_story
-
-            invalidate_story(story.slug)
-
+        cache.set(
+            f"tts_clip_meta:{ephemeral_clip_id}",
+            audio_meta,
+            timeout=TTS_CLIP_EPHEMERAL_TTL,
+        )
         return audio_meta
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Story audio generation failed for '%s': %s", story.slug, str(exc)[:200])
+        logger.warning("Story audio generation failed for '%s': %s", story_slug, str(exc)[:200])
         return None
     finally:
         with contextlib.suppress(Exception):

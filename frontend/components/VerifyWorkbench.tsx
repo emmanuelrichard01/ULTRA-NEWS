@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import { useGlassPointer } from '@/components/LiquidGlass';
+import ListenButton from '@/components/story/ListenButton';
 import { verifyClaim } from '@/lib/api';
 import { relativeTime } from '@/lib/time';
 import type {
@@ -315,6 +316,66 @@ function verificationToMarkdown(res: ClaimVerificationResult): string {
     for (const lim of res.limitations) lines.push(`- ${lim}`);
   }
   return lines.join('\n');
+}
+
+function buildVerdictNarration(res: ClaimVerificationResult): string {
+  const overallLabel = (
+    STATUS_STYLE[res.expanded_status] ??
+    STATUS_STYLE[res.verdict] ??
+    STATUS_STYLE.not_seen_on_wire
+  ).label;
+  const parts: string[] = [
+    `Verification verdict: ${overallLabel}. Evidence strength is ${res.evidence_strength}, freshness is ${res.freshness}, and coverage is ${res.coverage_completeness}.`,
+  ];
+
+  const primaryMatch = res.lead_match ?? res.related_matches[0] ?? null;
+  const maxSubOrigins = res.sub_claims.reduce(
+    (max, sc) => Math.max(max, sc.independence_group_count || 0),
+    0
+  );
+  const originCount =
+    primaryMatch?.original_reporting_count ??
+    primaryMatch?.independent_count ??
+    maxSubOrigins;
+  const reprints = primaryMatch?.wire_reprints ?? 0;
+
+  if (originCount > 0) {
+    const originPhrase = `${originCount} independent reporting ${originCount === 1 ? 'origin' : 'origins'}`;
+    if (reprints > 0) {
+      parts.push(
+        `Based on ${originPhrase}, with ${reprints} syndicated wire ${reprints === 1 ? 'reprint' : 'reprints'} collapsed.`
+      );
+    } else {
+      parts.push(`Based on ${originPhrase}.`);
+    }
+  }
+
+  if (res.note?.trim()) {
+    parts.push(res.note.trim());
+  }
+
+  if (res.syndication_warning?.trim()) {
+    parts.push(res.syndication_warning.trim());
+  }
+
+  if (res.sub_claims.length > 0) {
+    res.sub_claims.slice(0, 6).forEach((sc, i) => {
+      const subLabel = (
+        STATUS_STYLE[sc.expanded_status] ??
+        STATUS_STYLE[sc.status] ??
+        STATUS_STYLE.not_seen_on_wire
+      ).label;
+      const scOrigins = sc.independence_group_count || 0;
+      const originPhrase =
+        scOrigins > 0
+          ? `${scOrigins} independent ${scOrigins === 1 ? 'origin' : 'origins'}`
+          : 'no independent origins on the wire';
+      const officialNote = sc.primary_source_only ? ', attributed or official source only' : '';
+      parts.push(`Claim ${i + 1}: ${subLabel}, ${originPhrase}${officialNote}. ${sc.text.trim()}`);
+    });
+  }
+
+  return parts.join(' ');
 }
 
 function downloadText(filename: string, content: string, mime: string) {
@@ -952,6 +1013,11 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     ? STATUS_STYLE[result.expanded_status] ?? STATUS_STYLE[result.verdict] ?? STATUS_STYLE.not_seen_on_wire
     : null;
 
+  const verdictNarration = useMemo(
+    () => (result ? buildVerdictNarration(result) : ''),
+    [result]
+  );
+
   const indexedSubClaims = useMemo(
     () =>
       (result?.sub_claims ?? []).map((sc, originalIndex) => ({
@@ -977,12 +1043,14 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
         </label>
         <textarea
           id="claim-input"
+          name="claim"
+          autoComplete="off"
           rows={3}
           maxLength={500}
           value={claim}
           onChange={(e) => setClaim(e.target.value)}
           placeholder="e.g. Central bank held benchmark rates steady while inflation slowed for a third consecutive month"
-          className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--foreground)] focus:outline-none"
+          className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/30"
         />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1080,7 +1148,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
       {error && (
         <div
           role="alert"
-          className="mt-5 border-l-2 border-[var(--wire-red)] bg-[var(--wire-red)]/8 px-4 py-3 text-[13.5px] text-[var(--foreground)]"
+          className="mt-5 rounded-xl border border-[var(--wire-red)]/35 bg-[var(--wire-red)]/8 px-4 py-3 text-[13.5px] text-[var(--foreground)]"
         >
           {error}
         </div>
@@ -1112,7 +1180,16 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                {verdictNarration && (
+                  <ListenButton
+                    text={verdictNarration}
+                    context="verify"
+                    title="Claim Verification Verdict"
+                    label="Listen to verdict"
+                    className="max-w-full"
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => void handleCopyShareLink()}

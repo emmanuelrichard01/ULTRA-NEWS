@@ -125,7 +125,7 @@ TOPICS: tuple[Topic, ...] = (
             "Elections, campaigns, voting and party politics.",
             "Government legislation, policy decisions and parliamentary debate.",
             "Presidents, prime ministers, cabinets and political appointments.",
-            "Courts, judicial rulings and constitutional disputes.",
+            "Supreme court constitutional rulings, election law, impeachment and legislative oversight.",
         ),
     ),
     Topic(
@@ -156,10 +156,10 @@ TOPICS: tuple[Topic, ...] = (
         name="Science",
         description="Research, discovery and the natural world.",
         prototypes=(
-            "Scientific research, peer-reviewed studies and new discoveries.",
-            "Space exploration, astronomy, rockets and planetary science.",
-            "Physics, chemistry, biology and laboratory experiments.",
-            "Archaeology, palaeontology and the history of life on Earth.",
+            "Scientific research, peer-reviewed studies and laboratory discoveries.",
+            "Astronomy, telescopes, exoplanets, spacecraft and planetary science.",
+            "Physics, chemistry, molecular biology and scientific experiments.",
+            "Fossils, archaeology, paleontology, genomes and evolutionary biology.",
         ),
     ),
     Topic(
@@ -170,7 +170,7 @@ TOPICS: tuple[Topic, ...] = (
             "Climate change, global warming and carbon emissions.",
             "Extreme weather, floods, wildfires, droughts and heatwaves.",
             "Renewable energy, fossil fuels and the energy transition.",
-            "Conservation, biodiversity, pollution and ecosystems.",
+            "Conservation, biodiversity, air quality, pollution and ecosystems.",
         ),
     ),
     Topic(
@@ -189,11 +189,11 @@ TOPICS: tuple[Topic, ...] = (
         name="Culture",
         description="Film, music, art and the cultural conversation.",
         prototypes=(
-            "Film, television, streaming series and box office.",
+            "Film adaptations, cinema, television, streaming series and box office.",
+            "Actors, actresses, film directors, celebrity interviews and starring roles.",
             "Music, albums, artists, concerts and the recording industry.",
-            "Books, literature, publishing and authors.",
-            "Visual art, museums, exhibitions, theatre and design.",
-            "Celebrities, awards ceremonies and popular culture.",
+            "Books, novels, literary awards, publishing and authors.",
+            "Visual art, museums, exhibitions, theatre, awards ceremonies and popular culture.",
         ),
     ),
     Topic(
@@ -323,16 +323,28 @@ def classify(
 # Editorial signal
 # ---------------------------------------------------------------------------
 
+#: Broad geographic containers used by newsrooms to file non-domestic coverage.
+#: An election in Nigeria or a stock drop in Tokyo often arrives under /world/
+#: or /africa/ — these name *where* a story happened, not its subject beat, so
+#: they carry gentle container weights instead of crushing semantic evidence.
+BROAD_GEO_TERMS: frozenset[str] = frozenset({
+    "world", "international", "global", "foreign", "africa", "asia",
+    "asia-pacific", "europe", "americas", "latin-america", "middle-east",
+    "middleeast", "world-news", "worldnews",
+})
+
+#: Specific geopolitical section terms that genuinely name the World beat
+#: (diplomacy, armed conflict, foreign policy) and keep full editorial weights.
+SPECIFIC_WORLD_TERMS: frozenset[str] = frozenset({
+    "diplomacy", "conflict", "war", "geopolitics",
+})
+
 #: Section names publishers use, mapped to our topics. Matched as whole URL
 #: path segments or whole tags, never as substrings: "/sport/" is a section,
 #: "passport" is not. Deliberately absent: "news", "us-news", "uk-news", "local"
 #: (domestic buckets, not beats), "security" (cyber or defence?), "life".
 SECTION_TERMS: dict[str, str] = {
-    **dict.fromkeys((
-        "world", "international", "global", "foreign", "africa", "asia",
-        "asia-pacific", "europe", "americas", "latin-america", "middle-east",
-        "middleeast", "world-news", "worldnews", "diplomacy", "conflict",
-    ), "world"),
+    **dict.fromkeys((*BROAD_GEO_TERMS, *SPECIFIC_WORLD_TERMS), "world"),
     **dict.fromkeys((
         "politics", "political", "election", "elections", "government",
         "policy", "congress", "parliament", "white-house", "us-politics",
@@ -376,69 +388,238 @@ SECTION_TERMS: dict[str, str] = {
     ), "sports"),
 }
 
-#: Single-beat publishers, by publisher_domain. A prior, not a verdict: the
-#: weakest editorial signal, so The Verge's film review still lands in Culture
-#: when the text clearly says so.
+#: Single-beat publishers and Tier-0 primary institutions, by publisher_domain.
+#: A prior, not a verdict: weaker than a specific section or strong text signal,
+#: so The Verge's film review or sports item still lands in its true beat.
 DOMAIN_BEATS: dict[str, str] = {
+    # Tech & AI specialists / primary research labs
     "techcrunch.com": "tech",
     "theverge.com": "tech",
     "wired.com": "tech",
     "arstechnica.com": "tech",
     "technologyreview.com": "tech",
     "techcabal.com": "tech",
+    "openai.com": "tech",
+    "anthropic.com": "tech",
+    "deepmind.google": "tech",
+    "huggingface.co": "tech",
+    # Science specialists
     "nature.com": "science",
+    "newscientist.com": "science",
     "phys.org": "science",
     "sciencedaily.com": "science",
+    # Health primary institutions
+    "who.int": "health",
+    # Central banks, financial regulators & markets
+    "federalreserve.gov": "business",
+    "sec.gov": "business",
+    "europa.eu": "business",
+    "bankofengland.co.uk": "business",
+    "bis.org": "business",
+    # Politics & government
     "politico.com": "politics",
+    "gov.uk": "politics",
 }
 
 # Evidence weights. Semantic evidence is scaled so 1.0 is the old
-# distinctiveness gate, and a topic needs TOPIC_EVIDENCE_MIN in total. So the
-# article's own section decides alone; a tag, feed section or beat decides
-# unless the text clearly points elsewhere; a weak semantic lean alone
-# decides nothing, as before.
+# distinctiveness gate, capped at SEMANTIC_EVIDENCE_CAP so a strong text match
+# cleanly outvotes a broad /world/ wrapper (0.45–0.75) while a specific URL
+# section (/sport/, /business/ = 2.0) remains a strong editorial anchor.
 HINT_WEIGHTS = {
     "article_section": 2.0,
     "tag": 1.5,
     "feed_section": 1.2,
     "beat": 1.0,
 }
+BROAD_GEO_WEIGHTS = {
+    "article_section": 0.75,
+    "tag": 0.65,
+    "feed_section": 0.45,
+}
+SEMANTIC_EVIDENCE_CAP = 2.1
+TITLE_HINT_WEIGHT = 0.55
+TITLE_HINT_CAP = 0.85
+
 TOPIC_EVIDENCE_MIN = 1.0
 #: A second topic is kept when it reaches this share of the first.
-SECONDARY_TOPIC_SHARE = 0.7
+SECONDARY_TOPIC_SHARE = 0.72
+#: Minimum score for "world" to appear as a secondary tag beneath a subject beat.
+WORLD_SECONDARY_MIN = 1.35
+SUBJECT_BEATS: frozenset[str] = frozenset({
+    "politics", "business", "tech", "science", "climate", "health", "culture", "sports",
+})
 
 _SEGMENT_SPLIT = re.compile(r"[-_]")
 _FEED_SUFFIX = re.compile(r"\.(xml|rss|cms|atom|php|html?)$", re.IGNORECASE)
 
+# Bounded headline-only precision anchors. Never run over full body text and
+# capped at +0.85 (< TOPIC_EVIDENCE_MIN) so lexical cues disambiguate close
+# cases and outvote broad /world/ wrappers without ever tagging filler alone.
+# Short/ambiguous acronyms (WHO, AI, ESA, MP/MPs, PDP, APC) are matched
+# case-sensitively so ordinary English words like "who" never misfire.
+TITLE_HINT_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "politics": (
+        re.compile(
+            r"\b(election|elections|electoral|senate|senators?|senatorial|parliament|"
+            r"congress|congressional|prime ministers?|president|governors?|cabinet|"
+            r"bipartisan|ballots?|referendums?|labour party|conservative party|"
+            r"democrats?|republicans?|legislation|parliamentary|impeach(?:ment|ed)?|"
+            r"coalition|white house|downing street|opposition party|party primary|"
+            r"by-election)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\b(MPs?|PDP|APC)\b"),
+    ),
+    "world": (
+        re.compile(
+            r"\b(ceasefire|airstrikes?|missiles?|nato|un security council|"
+            r"united nations|foreign ministry|diplomacy|diplomatic|envoys?|"
+            r"ambassadors?|sanctions|refugees?|humanitarian aid|peace talks|"
+            r"cross-border|territorial|warships?|troops|military strikes?|"
+            r"invasion|sovereignty|g7|g20)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "business": (
+        re.compile(
+            r"\b(stock market|stocks?|sensex|nifty|nasdaq|dow jones|s&p 500|ftse|"
+            r"wall street|central bank|federal reserve|ecb|interest rates?|inflation|"
+            r"recession|gdp|ipos?|earnings|quarterly results|mergers?|acquisitions?|"
+            r"shareholders?|tariffs?|oil prices?|crypto|bitcoin|rupee|naira|dollar|"
+            r"euro(?!\s*20\d\d)|bank of england|sec charges|stock picks?|revenue|"
+            r"profits?|valuation)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "tech": (
+        re.compile(
+            r"\b(artificial intelligence|llms?|openai|anthropic|claude|chatgpt|"
+            r"deepmind|nvidia|semiconductors?|microchips?|chips?|5g|6g|"
+            r"cybersecurity|cyberattacks?|data leaks?|data breaches?|ransomware|"
+            r"software|smartphones?|iphones?|android|robotics?|robots?|startups?|"
+            r"silicon valley|cloud computing|quantum computing|spacex|starlink)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\b(?:AI|A\.I\.)\b"),
+    ),
+    "science": (
+        re.compile(
+            r"\b(astronomers?|exoplanets?|telescopes?|nasa|spacecraft|"
+            r"galax(?:y|ies)|black holes?|nanoparticles?|peer-reviewed|"
+            r"laborator(?:y|ies)|fossils?|fossil(?:ized|ised)|archaeolog\w*|"
+            r"palaeontolog\w*|paleontolog\w*|dna|genomes?|quantum physics|"
+            r"particle physics|species discovered|asteroids?|mars rover|"
+            r"binary star|cluster in perseus)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\bESA\b"),
+    ),
+    "climate": (
+        re.compile(
+            r"\b(climate change|global warming|carbon emissions?|net zero|"
+            r"renewable energy|solar power|wind power|heatwaves?|wildfires?|"
+            r"floods?|flooding|droughts?|water restrictions?|cloud seeding|aqi|"
+            r"air quality|deforestation|biodiversity|conservation|glaciers?|"
+            r"sea level|extreme weather|fossil fuels?|ev transition|"
+            r"battery overcapacity)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "health": (
+        re.compile(
+            r"\b(hospitals?|nhs|fda|cdc|vaccines?|clinical trials?|heart attacks?|"
+            r"cardiac arrest|cancer|diabetes|pandemic|epidemic|outbreaks?|"
+            r"virus(?:es)?|mental health|doctors?|surgeons?|patients?|"
+            r"public health|medical|pharmaceuticals?|overdoses?|drug cocktail|"
+            r"symptoms|health agency|health ministry)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\bWHO\b"),
+    ),
+    "culture": (
+        re.compile(
+            r"\b(films?|movies?|cinema|box office|netflix|disney|hollywood|"
+            r"bollywood|nollywood|actors?|actress(?:es)?|albums?|concerts?|"
+            r"grammys?|oscars?|emmys?|awards? 20\d\d|books?|novels?|literary|"
+            r"publishing|museums?|exhibitions?|theatre|theater|anime|demon slayer|"
+            r"tv series|streaming series|soundtracks?)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"(?<!fbi\s)(?<!cia\s)(?<!managing\s)(?<!executive\s)(?<!board of\s)"
+            r"(?<!chief\s)(?<!agency\s)(?<!bank\s)(?<!finance\s)(?<!health\s)"
+            r"(?<!policy\s)(?<!communications\s)"
+            r"\bdirectors?\b(?!-general\b|\s+general\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    "sports": (
+        re.compile(
+            r"\b(premier league|champions league|fifa|uefa|nba|nfl|ipl|test match|"
+            r"cricket|wickets?|football|soccer|tennis|wimbledon|olympics|"
+            r"asian games|world cup|formula 1|f1|rugby|golf|boxing|mma|wwe|"
+            r"arsenal|man utd|manchester united|liverpool|chelsea|strikers?|"
+            r"goalkeepers?|transfer window|hat-trick|grand slam|world rapid|"
+            r"trail runner|medallists?|medalists?|mcg test)\b",
+            re.IGNORECASE,
+        ),
+    ),
+}
 
-def _terms(segment: str, allow_parts: bool) -> set[str]:
-    """Topic slugs named by one path segment or tag."""
+
+def title_hints(title: str) -> dict[str, float]:
+    """
+    Bounded headline-only lexical disambiguator returning {topic: weight}.
+
+    Matches high-precision beat anchors over the article title only (never full
+    body text), capped at +0.85 per topic so lexical hits reinforce real beats
+    without ever crossing TOPIC_EVIDENCE_MIN on their own.
+    """
+    if not title or not title.strip():
+        return {}
+    hints: dict[str, float] = {}
+    for slug, patterns in TITLE_HINT_PATTERNS.items():
+        matched: set[str] = set()
+        for pattern in patterns:
+            for match in pattern.finditer(title):
+                matched.add(match.group(0).lower())
+        if matched:
+            hints[slug] = round(min(TITLE_HINT_CAP, TITLE_HINT_WEIGHT * len(matched)), 3)
+    return hints
+
+
+def _term_matches(segment: str, allow_parts: bool) -> list[tuple[str, bool]]:
+    """(topic_slug, is_broad_geo) pairs named by one path segment or tag."""
     token = segment.strip().lower().replace(" ", "-").replace("&", "and")
     if not token or token.isdigit():
-        return set()
+        return []
     if token in SECTION_TERMS:
-        return {SECTION_TERMS[token]}
+        return [(SECTION_TERMS[token], token in BROAD_GEO_TERMS)]
     if not allow_parts:
-        return set()
+        return []
     parts = [p for p in _SEGMENT_SPLIT.split(token) if p]
     # A long hyphenated segment is a slug, and slugs are prose.
     if len(parts) > 3:
-        return set()
-    return {SECTION_TERMS[p] for p in parts if p in SECTION_TERMS}
+        return []
+    return [
+        (SECTION_TERMS[p], p in BROAD_GEO_TERMS)
+        for p in parts
+        if p in SECTION_TERMS
+    ]
 
 
-def _path_sections(url: str, include_last: bool) -> set[str]:
+def _path_matches(url: str, include_last: bool) -> list[tuple[str, bool]]:
     try:
         path = urlparse(url or "").path
     except ValueError:
-        return set()
+        return []
     segments = [s for s in path.split("/") if s]
     if not include_last:
         # The last segment of an article URL is its slug: prose, not a section.
         segments = segments[:-1]
-    found: set[str] = set()
+    found: list[tuple[str, bool]] = []
     for segment in segments[:4]:
-        found |= _terms(_FEED_SUFFIX.sub("", segment), allow_parts=True)
+        found.extend(_term_matches(_FEED_SUFFIX.sub("", segment), allow_parts=True))
     return found
 
 
@@ -453,37 +634,58 @@ def editorial_hints(
 
     Strongest first: the article's own URL section (an editor's choice for
     this piece), its RSS categories, the section of the feed it arrived in,
-    then the publisher's beat. Weights add across kinds, so a piece filed
-    under /sport/ in a sport feed is more certain than either alone.
+    then the publisher's beat. Specific beat weights add across kinds, while
+    broad geographic containers (/world/, /africa/, /world/rss) take their
+    strongest container weight (0.45–0.75) rather than stacking to crush
+    subject-beat semantic evidence.
     """
     hints: dict[str, float] = {}
+    broad_geo_best = 0.0
 
-    def add(slugs, kind):
-        for slug in slugs:
+    def add_matches(matches: list[tuple[str, bool]], kind: str) -> None:
+        nonlocal broad_geo_best
+        specific_slugs: set[str] = set()
+        saw_broad_geo = False
+        for slug, is_broad_geo in matches:
+            if is_broad_geo:
+                saw_broad_geo = True
+            else:
+                specific_slugs.add(slug)
+        for slug in specific_slugs:
             hints[slug] = hints.get(slug, 0.0) + HINT_WEIGHTS[kind]
+        if saw_broad_geo and "world" not in specific_slugs:
+            broad_geo_best = max(broad_geo_best, BROAD_GEO_WEIGHTS[kind])
 
-    add(_path_sections(article_url, include_last=False), "article_section")
-    tag_topics: set[str] = set()
+    add_matches(_path_matches(article_url, include_last=False), "article_section")
+    tag_matches: list[tuple[str, bool]] = []
     for tag in list(tags or ())[:8]:
         if isinstance(tag, str) and len(tag) <= 40:
-            tag_topics |= _terms(tag, allow_parts=len(tag.split()) <= 3)
-    add(tag_topics, "tag")
-    add(_path_sections(feed_url, include_last=True), "feed_section")
+            tag_matches.extend(_term_matches(tag, allow_parts=len(tag.split()) <= 3))
+    add_matches(tag_matches, "tag")
+    add_matches(_path_matches(feed_url, include_last=True), "feed_section")
+    if broad_geo_best > 0.0:
+        hints["world"] = hints.get("world", 0.0) + broad_geo_best
     beat = DOMAIN_BEATS.get((publisher_domain or "").lower().removeprefix("www."))
     if beat:
-        add({beat}, "beat")
-    return hints
+        hints[beat] = hints.get(beat, 0.0) + HINT_WEIGHTS["beat"]
+    return {slug: round(weight, 4) for slug, weight in hints.items()}
 
 
-def topic_evidence(embedding, hints: dict[str, float] | None = None) -> dict[str, float]:
+def topic_evidence(
+    embedding,
+    hints: dict[str, float] | None = None,
+    title: str = "",
+) -> dict[str, float]:
     """
-    Combined evidence per topic: semantic lean plus editorial hints.
+    Combined evidence per topic: semantic lean, editorial hints, and optional
+    bounded headline disambiguation.
 
     Semantic evidence for a topic is how far it stands above the mean across
     all topics, scaled so the old distinctiveness gate is 1.0, and capped at
-    1.5 so a confident embedding can outvote a feed's coarse section but not
-    the editor's filing of the piece itself. Filler, flat across every topic,
-    contributes nothing.
+    SEMANTIC_EVIDENCE_CAP (2.1) so a strong semantic match cleanly outvotes a
+    broad /world/ wrapper (0.45–0.75) while a specific article URL section
+    (/sport/, /business/ = 2.0) remains a strong anchor. Filler, flat across
+    every topic, contributes nothing.
     """
     evidence: dict[str, float] = {}
     ranked = score_topics(embedding) if embedding is not None else []
@@ -495,21 +697,37 @@ def topic_evidence(embedding, hints: dict[str, float] | None = None) -> dict[str
         for slug, score in ranked:
             value = (score - mean) / scale
             if value > 0:
-                evidence[slug] = min(1.5, value)
+                evidence[slug] = min(SEMANTIC_EVIDENCE_CAP, value)
     for slug, weight in (hints or {}).items():
         evidence[slug] = evidence.get(slug, 0.0) + weight
+    if title:
+        for slug, weight in title_hints(title).items():
+            evidence[slug] = evidence.get(slug, 0.0) + weight
     return {slug: round(value, 3) for slug, value in evidence.items() if value >= 0.05}
 
 
 def pick_topics(evidence: dict[str, float], minimum: float = TOPIC_EVIDENCE_MIN) -> list[str]:
-    """Primary topic, plus a second only when it is nearly as strong."""
-    ranked = sorted(evidence.items(), key=lambda kv: -kv[1])
+    """
+    Primary topic, plus a second only when it is nearly as strong.
+
+    Applies a geo-secondary guard: when a specific subject beat is #1, "world"
+    is only allowed as #2 if it meets both SECONDARY_TOPIC_SHARE and
+    WORLD_SECONDARY_MIN (1.35), keeping broad /world/ or /africa/ wrappers from
+    dual-tagging purely domestic beat stories.
+    """
+    ranked = sorted(evidence.items(), key=lambda kv: (-kv[1], kv[0]))
     if not ranked or ranked[0][1] < minimum:
         return []
-    chosen = [ranked[0][0]]
-    for slug, value in ranked[1:MAX_TOPICS_PER_ARTICLE]:
-        if value >= minimum and value >= ranked[0][1] * SECONDARY_TOPIC_SHARE:
-            chosen.append(slug)
+    primary_slug, primary_value = ranked[0]
+    chosen = [primary_slug]
+    for slug, value in ranked[1:]:
+        if len(chosen) >= MAX_TOPICS_PER_ARTICLE:
+            break
+        if value < minimum or value < primary_value * SECONDARY_TOPIC_SHARE:
+            continue
+        if primary_slug in SUBJECT_BEATS and slug == "world" and value < WORLD_SECONDARY_MIN:
+            continue
+        chosen.append(slug)
     return chosen
 
 

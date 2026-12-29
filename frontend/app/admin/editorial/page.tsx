@@ -18,7 +18,7 @@ export default function EditorialAdminPage() {
     <div className="mx-auto w-full max-w-6xl min-w-0 pb-20">
       <header className="mb-8 border-b border-[var(--border)] pb-7">
         <p className="eyebrow mb-4">Restricted Newsroom Desk · Internal Operations</p>
-        <h1 className="text-display-xl font-display animate-fade-in-up text-[var(--foreground)]">
+        <h1 className="text-display-xl font-display text-balance text-[var(--foreground)]">
           Editorial Review <span className="italic text-[var(--foreground-muted)]">Console.</span>
         </h1>
         <p className="text-body-md measure mt-3 text-[var(--foreground-muted)]">

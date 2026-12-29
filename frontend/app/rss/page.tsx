@@ -70,7 +70,7 @@ export default async function SourcesPage() {
       <header className="grid gap-8 border-b border-[var(--border)] pb-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-end">
         <div>
           <p className="eyebrow mb-4">The registry · public, failures included</p>
-          <h1 className="text-display-2xl font-display animate-fade-in-up text-[var(--foreground)]">
+          <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
             Every source, <span className="italic text-[var(--foreground-muted)]">counted.</span>
           </h1>
           <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">

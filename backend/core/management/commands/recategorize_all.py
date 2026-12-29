@@ -84,6 +84,7 @@ class Command(BaseCommand):
                             tags=article.feed_tags or (),
                             publisher_domain=(source.publisher_domain or "") if source else "",
                         ),
+                        title=article.title,
                     )
                 article.topic_scores = evidence or None
                 article_topics[article.pk] = pick_topics(evidence)

@@ -91,7 +91,7 @@ export default function AboutPage() {
   return (
     <div className="mx-auto max-w-6xl">
       <header className="border-b border-[var(--border)] pb-12">
-        <h1 className="text-display-3xl font-display animate-fade-in-up max-w-4xl text-balance text-[var(--foreground)]">
+        <h1 className="text-display-3xl font-display max-w-4xl text-balance text-[var(--foreground)]">
           One number, <span className="italic text-[var(--foreground-muted)]">explained honestly.</span>
         </h1>
         <p className="text-body-lg measure mt-6 text-[var(--foreground-muted)]">

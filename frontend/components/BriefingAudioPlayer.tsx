@@ -367,7 +367,14 @@ export function BriefingAudioTrigger() {
   if (!ctx) return null;
 
   if (!ctx.audio?.url || ctx.audioFailed) {
-    return <ListenButton text={ctx.fallbackText} label="Listen to the briefing" />;
+    return (
+      <ListenButton
+        text={ctx.fallbackText}
+        label="Listen to the briefing"
+        context="brief"
+        title="The Daily Briefing"
+      />
+    );
   }
 
   const totalLabel = ctx.duration > 0 ? formatTime(ctx.duration) : null;
@@ -397,7 +404,7 @@ export function BriefingAudioTrigger() {
             height="13"
             viewBox="0 0 24 24"
             fill="currentColor"
-            className="text-[var(--accent)] transition-transform duration-200 group-hover:scale-110"
+            className="text-[var(--accent)] transition-transform duration-200 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-110"
             aria-hidden="true"
           >
             <path d="M8 5v14l11-7z" />
@@ -657,7 +664,7 @@ function FloatingBroadcastDock() {
             {/* Playhead thumb */}
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-[var(--background)] bg-[var(--accent)] shadow-sm transition-transform group-hover:scale-125"
+              className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-[var(--background)] bg-[var(--accent)] shadow-sm transition-transform duration-150 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-125"
               style={{ left: `${pct}%` }}
             />
           </div>

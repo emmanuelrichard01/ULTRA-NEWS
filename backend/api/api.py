@@ -3,7 +3,7 @@ import logging
 import os
 import secrets
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 import jwt
 import requests
@@ -1270,20 +1270,122 @@ def get_story_audio(request, story_slug: str):
     Serves a permanently cached R2 MP3 + chapter timestamps when already
     synthesised; on first listen, synthesises on demand via the Gemini -> Kokoro
     provider chain, masters to -16 LUFS, uploads to R2, and caches inside
-    `story.ai_summary['audio']`. Always returns normalized `segments` so the
-    browser can degrade gracefully if server TTS/storage is offline.
+    `story.ai_summary['audio']` (or serves from Django cache if R2 is offline).
+    Always returns normalized `segments` so the browser can degrade gracefully
+    if server TTS is offline.
     """
     from core.services.briefing_audio import build_story_spoken_segments, ensure_story_audio
 
     story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
     segments = build_story_spoken_segments(story)
     audio = ensure_story_audio(story)
+    if audio and isinstance(audio.get("url"), str) and audio["url"].startswith("/"):
+        audio = {**audio, "url": request.build_absolute_uri(audio["url"])}
     return {
         "story_slug": story.slug,
         "available": bool(audio and audio.get("url")),
         "audio": audio,
         "segments": segments,
     }
+
+
+class TTSSpeakRequest(Schema):
+    text: str
+    context: Literal["ask", "verify", "brief"] = "ask"
+
+
+@api.post("/tts/speak", response=dict)
+@rate_limit(15, 60)
+def speak_tts_clip(request, payload: TTSSpeakRequest):
+    """
+    Universal on-demand Studio Broadcast TTS for Ask AI (The Wire Room),
+    Verify verdicts, and short briefs.
+
+    Synthesizes via the same Gemini 3.8 Flash TTS (`Charon`) -> Kokoro +
+    -16 LUFS ffmpeg mastering + Cloudflare R2 pipeline as `/briefing`, with
+    2-tier caching and ephemeral Django cache fallback if R2 is unavailable.
+    """
+    from core.services.briefing_audio import synthesize_spoken_clip
+
+    text = (payload.text or "").strip()
+    if len(text) < 5:
+        raise HttpError(400, "Text must be at least 5 characters.")
+    if len(text) > 4000:
+        raise HttpError(400, "Text exceeds maximum length of 4000 characters.")
+
+    clip = synthesize_spoken_clip(text, context=payload.context)
+    if clip and isinstance(clip.get("url"), str) and clip["url"].startswith("/"):
+        clip = {**clip, "url": request.build_absolute_uri(clip["url"])}
+
+    return {
+        "available": bool(clip and clip.get("url")),
+        "audio": clip,
+        **(clip or {}),
+    }
+
+
+@api.api_operation(["GET", "HEAD"], "/tts/clip/{clip_id}.mp3")
+@rate_limit(60, 60)
+def get_tts_clip_audio(request, clip_id: str):
+    """
+    Serve ephemeral studio-mastered MP3 bytes from Django cache when R2 is
+    unavailable or unconfigured, supporting HTTP byte-range streaming.
+    """
+    from django.http import HttpResponse
+
+    from core.services.briefing_audio import get_cached_tts_clip_bytes
+
+    mp3_bytes = get_cached_tts_clip_bytes(clip_id)
+    if not mp3_bytes:
+        raise HttpError(404, "Audio clip not found or expired.")
+
+    total_len = len(mp3_bytes)
+    range_header = (request.headers.get("Range") or "").strip()
+    if range_header.startswith("bytes="):
+        spec = range_header[6:].split(",", 1)[0].strip()
+        start_s, _, end_s = spec.partition("-")
+        try:
+            if start_s == "" and end_s:
+                suffix = int(end_s)
+                if suffix <= 0:
+                    raise ValueError("Invalid suffix range")
+                start = max(0, total_len - suffix)
+                end = total_len - 1
+            else:
+                start = int(start_s)
+                end = int(end_s) if end_s else total_len - 1
+        except ValueError:
+            start, end = -1, -1
+
+        if start < 0 or start >= total_len or end < start:
+            resp = HttpResponse(status=416)
+            resp["Content-Range"] = f"bytes */{total_len}"
+            resp["Accept-Ranges"] = "bytes"
+            return resp
+
+        end = min(end, total_len - 1)
+        chunk = mp3_bytes[start : end + 1]
+        resp = HttpResponse(
+            b"" if request.method == "HEAD" else chunk,
+            status=206,
+            content_type="audio/mpeg",
+        )
+        resp["Content-Range"] = f"bytes {start}-{end}/{total_len}"
+        resp["Content-Length"] = str(len(chunk))
+        resp["Accept-Ranges"] = "bytes"
+        resp["Cache-Control"] = "public, max-age=1800"
+        resp["X-Content-Type-Options"] = "nosniff"
+        return resp
+
+    resp = HttpResponse(
+        b"" if request.method == "HEAD" else mp3_bytes,
+        content_type="audio/mpeg",
+    )
+    resp["Content-Length"] = str(total_len)
+    resp["Accept-Ranges"] = "bytes"
+    resp["Cache-Control"] = "public, max-age=1800"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @api.get("/sources/{domain}/profile", response=dict)

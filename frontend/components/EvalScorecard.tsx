@@ -264,7 +264,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
         <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
             <div>
-              <p className="eyebrow">Continuous Evaluation Harness · Blueprint §12</p>
+              <p className="eyebrow">Automated Evaluation Suite</p>
               <h2
                 id="eval-scorecard-heading"
                 className="text-display-md font-display mt-1 text-[var(--foreground)]"
@@ -307,7 +307,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
     >
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">Continuous Evaluation Harness · Blueprint §12.2–§12.4</p>
+          <p className="eyebrow">Live Verification Benchmarks</p>
           <h2
             id="eval-scorecard-heading"
             className="text-display-lg font-display mt-1 text-[var(--foreground)]"
@@ -502,7 +502,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                       <div className="h-full w-1.5 rounded-full bg-[var(--verified-teal)]" />
                     ) : (
                       <div
-                        className="h-full rounded-full bg-[var(--wire-red)] transition-all"
+                        className="h-full rounded-full bg-[var(--wire-red)] transition-[width] duration-300 ease-[var(--ease-out)]"
                         style={{ width: `${Math.max(4, pct)}%` }}
                       />
                     )}
@@ -517,7 +517,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                     className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
                   >
                     <div
-                      className={`h-full rounded-full transition-all ${barColor}`}
+                      className={`h-full rounded-full transition-[width] duration-300 ease-[var(--ease-out)] ${barColor}`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>

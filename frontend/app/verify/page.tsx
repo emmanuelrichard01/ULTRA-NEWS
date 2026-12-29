@@ -43,8 +43,8 @@ export default async function VerifyPage({ searchParams }: VerifyPageProps) {
   return (
     <div className="mx-auto max-w-4xl pb-20">
       <header className="border-b border-[var(--border)] pb-8">
-        <p className="eyebrow mb-4">Evidence Workbench · Blueprint §4.4</p>
-        <h1 className="text-display-2xl font-display animate-fade-in-up text-[var(--foreground)]">
+        <p className="eyebrow mb-4">Claim Verification</p>
+        <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
           Verify a <span className="italic text-[var(--foreground-muted)]">claim.</span>
         </h1>
         <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">

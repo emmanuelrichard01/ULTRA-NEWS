@@ -51,7 +51,7 @@ export default async function CorrectionsPage({ searchParams }: CorrectionsPageP
     <div className="mx-auto max-w-5xl pb-20">
       <header className="border-b border-[var(--border)] pb-8">
         <p className="eyebrow mb-4">Transparency Ledger · Immutable Revision Archive</p>
-        <h1 className="text-display-2xl font-display animate-fade-in-up text-[var(--foreground)]">
+        <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
           Corrections &amp; <span className="italic text-[var(--foreground-muted)]">revisions.</span>
         </h1>
         <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">

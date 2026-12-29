@@ -96,7 +96,7 @@ export default function WirePulseStrip({
             className="group inline-flex items-center gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2 transition-colors hover:border-[var(--border-hover)]"
           >
             <span
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)]/12 text-[var(--verified-teal)] transition-transform duration-300 group-hover:scale-105"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)]/12 text-[var(--verified-teal)] transition-transform duration-200 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105"
               aria-hidden="true"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
@@ -210,15 +210,17 @@ export default function WirePulseStrip({
           <div className="flex items-center gap-2">
             <input
               id="frontpage-verify-input"
+              name="claim"
               type="text"
+              autoComplete="off"
               value={claim}
               onChange={(e) => setClaim(e.target.value)}
               placeholder="Paste a claim or headline to verify…"
-              className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-1.5 text-[12.5px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--verified-teal)] focus:outline-none"
+              className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-1.5 text-[12.5px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--verified-teal)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/30"
             />
             <button
               type="submit"
-              className="font-data shrink-0 rounded-[var(--radius-sm)] bg-[var(--foreground)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--background)] transition-opacity hover:opacity-85"
+              className="font-data shrink-0 rounded-[var(--radius-sm)] bg-[var(--foreground)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--background)] transition-[opacity,transform,scale] duration-150 ease-[var(--ease-out)] hover:opacity-85 active:scale-[0.97]"
             >
               Verify →
             </button>

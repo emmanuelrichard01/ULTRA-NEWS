@@ -1,10 +1,13 @@
+import { BROWSER_API_URL } from './api';
+
 /**
- * Shared client-side broadcast speech normalization & voice selection.
+ * Shared client-side broadcast speech client, gesture unlock, normalization,
+ * and fallback voice selection.
  *
- * Used by both `StoryAudioPlayer` (Web Speech fallback inside the Liquid Glass
- * broadcast dock) and `ListenButton` (Ask the Wire Room answers) so print copy
- * never reads aloud as "open bracket one", "dollar four point two B", or
- * "U dot S dot".
+ * Used by `StoryAudioPlayer`, `ListenButton` (Ask the Wire Room, Verify
+ * verdicts, Briefing fallback) so every spoken surface shares the same
+ * studio-grade MP3 pipeline with safe browser gesture unlocking and clean
+ * Web Speech fallback when server TTS is offline.
  */
 
 const CURRENCY_NAMES: Record<string, string> = {
@@ -25,6 +28,149 @@ const MAGNITUDE_WORDS: Record<string, string> = {
   tn: 'trillion',
   trillion: 'trillion',
 };
+
+/**
+ * Minimal 46-byte valid 8kHz mono 16-bit PCM silent WAV data URI.
+ * Used to synchronously unlock an `<audio>` element inside a click gesture
+ * before an async TTS fetch completes, preventing Safari/iOS/Chrome
+ * `NotAllowedError` when real MP3 playback starts seconds later.
+ */
+export const SILENT_AUDIO_DATA_URI =
+  'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==';
+
+/**
+ * Synchronously prime an `<audio>` element inside a user gesture without
+ * disrupting an already-loaded real audio URL.
+ */
+export function unlockAudioElement(el: HTMLAudioElement | null): void {
+  if (!el || (el.src && !el.src.startsWith('data:'))) return;
+  try {
+    el.src = SILENT_AUDIO_DATA_URI;
+    el.muted = true;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (el.src.startsWith('data:')) {
+            el.pause();
+            el.currentTime = 0;
+          }
+          el.muted = false;
+        })
+        .catch(() => {
+          el.muted = false;
+        });
+    } else {
+      el.muted = false;
+    }
+  } catch {
+    el.muted = false;
+  }
+}
+
+export type StudioSpeechContext = 'ask' | 'verify' | 'brief';
+
+export interface StudioSpeechClip {
+  url: string;
+  duration_sec: number;
+  provider: string;
+  model: string;
+  voice: string;
+  cached?: boolean;
+}
+
+/**
+ * Format a compact broadcast voice badge (e.g. `gemini` + `Charon` ->
+ * `"Studio AI · Charon"`, `kokoro` + `bm_george` -> `"Kokoro Neural · George"`).
+ */
+export function formatStudioVoiceBadge(provider?: string, voice?: string): string {
+  const normalizedProvider = (provider || '').trim().toLowerCase();
+  const providerLabel =
+    normalizedProvider === 'gemini'
+      ? 'Studio AI'
+      : normalizedProvider === 'kokoro'
+        ? 'Kokoro Neural'
+        : normalizedProvider
+          ? 'Studio'
+          : 'Studio AI';
+  const cleanVoice = (voice || '')
+    .trim()
+    .replace(/^(af|am|bf|bm)_/i, '')
+    .replace(/^./, (c) => c.toUpperCase());
+  return cleanVoice ? `${providerLabel} · ${cleanVoice}` : providerLabel;
+}
+
+const MAX_STUDIO_CACHE_ENTRIES = 24;
+const studioSpeechCache = new Map<string, StudioSpeechClip>();
+
+function getCachedClip(key: string): StudioSpeechClip | undefined {
+  const hit = studioSpeechCache.get(key);
+  if (!hit) return undefined;
+  // Refresh LRU recency.
+  studioSpeechCache.delete(key);
+  studioSpeechCache.set(key, hit);
+  return hit;
+}
+
+function setCachedClip(key: string, clip: StudioSpeechClip): void {
+  if (studioSpeechCache.has(key)) {
+    studioSpeechCache.delete(key);
+  }
+  studioSpeechCache.set(key, clip);
+  while (studioSpeechCache.size > MAX_STUDIO_CACHE_ENTRIES) {
+    const oldestKey = studioSpeechCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    studioSpeechCache.delete(oldestKey);
+  }
+}
+
+/**
+ * Request a studio-grade broadcast MP3 clip from `/api/v1/tts/speak`.
+ * Results are cached in a bounded module-level LRU (24 entries).
+ * Returns `null` when unavailable, aborted, or on network error.
+ */
+export async function requestStudioSpeech(
+  text: string,
+  context: StudioSpeechContext = 'ask',
+  signal?: AbortSignal
+): Promise<StudioSpeechClip | null> {
+  const trimmed = text.trim();
+  if (!trimmed || signal?.aborted) return null;
+
+  const cacheKey = `${context}:${trimmed}`;
+  const cached = getCachedClip(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetch(`${BROWSER_API_URL.replace(/\/+$/, '')}/api/v1/tts/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: trimmed, context }),
+      signal,
+    });
+    if (!res.ok) return null;
+
+    const data: unknown = await res.json();
+    if (!data || typeof data !== 'object') return null;
+    const record = data as Record<string, unknown>;
+    const url = typeof record.url === 'string' && record.url.trim() ? record.url.trim() : '';
+    if (!record.available || !url) return null;
+
+    const rawDuration = Number(record.duration_sec);
+    const clip: StudioSpeechClip = {
+      url,
+      duration_sec: Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0,
+      provider: typeof record.provider === 'string' ? record.provider : 'gemini',
+      model: typeof record.model === 'string' ? record.model : '',
+      voice: typeof record.voice === 'string' ? record.voice : '',
+      cached: typeof record.cached === 'boolean' ? record.cached : undefined,
+    };
+    setCachedClip(cacheKey, clip);
+    return clip;
+  } catch {
+    return null;
+  }
+}
 
 export function normalizeForSpeech(text: string): string {
   if (!text) return '';

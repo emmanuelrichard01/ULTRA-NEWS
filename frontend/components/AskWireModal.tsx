@@ -274,46 +274,54 @@ const WAITING_STAGES = [
 ];
 const STAGE_INTERVAL_MS = 1600;
 
-const VERDICT_STYLE: Record<string, { label: string; badge: string; rail: string }> = {
+const VERDICT_STYLE: Record<string, { label: string; badge: string; dot: string; cardBorder: string }> = {
   corroborated: {
     label: 'Corroborated',
     badge: 'border-[var(--verified-teal)]/45 bg-[var(--verified-teal)]/12 text-[var(--verified-teal)]',
-    rail: 'bg-[var(--verified-teal)]',
+    dot: 'bg-[var(--verified-teal)]',
+    cardBorder: 'border-[var(--verified-teal)]/40',
   },
   developing: {
     label: 'Developing',
     badge: 'border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/12 text-[var(--signal-amber)]',
-    rail: 'bg-[var(--signal-amber)]',
+    dot: 'bg-[var(--signal-amber)]',
+    cardBorder: 'border-[var(--signal-amber)]/40',
   },
   partially_supported: {
     label: 'Partially supported',
     badge: 'border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/12 text-[var(--signal-amber)]',
-    rail: 'bg-[var(--signal-amber)]',
+    dot: 'bg-[var(--signal-amber)]',
+    cardBorder: 'border-[var(--signal-amber)]/40',
   },
   disputed: {
     label: 'Disputed',
     badge: 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/12 text-[var(--wire-red)]',
-    rail: 'bg-[var(--wire-red)]',
+    dot: 'bg-[var(--wire-red)]',
+    cardBorder: 'border-[var(--wire-red)]/40',
   },
   contradicted: {
     label: 'Contradicted',
     badge: 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/12 text-[var(--wire-red)]',
-    rail: 'bg-[var(--wire-red)]',
+    dot: 'bg-[var(--wire-red)]',
+    cardBorder: 'border-[var(--wire-red)]/40',
   },
   unsupported: {
     label: 'Attributed only',
     badge: 'border-[var(--border-strong)] bg-[var(--surface-sunken)] text-[var(--foreground-muted)]',
-    rail: 'bg-[var(--foreground-subtle)]',
+    dot: 'bg-[var(--foreground-subtle)]',
+    cardBorder: 'border-[var(--border-strong)]',
   },
   single_source_unconfirmed: {
     label: 'Single source',
     badge: 'border-[var(--border-strong)] bg-[var(--surface-sunken)] text-[var(--foreground-muted)]',
-    rail: 'bg-[var(--foreground-subtle)]',
+    dot: 'bg-[var(--foreground-subtle)]',
+    cardBorder: 'border-[var(--border-strong)]',
   },
   not_seen_on_wire: {
     label: 'Not seen on wire',
     badge: 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground-subtle)]',
-    rail: 'bg-[var(--border-strong)]',
+    dot: 'bg-[var(--foreground-subtle)]',
+    cardBorder: 'border-[var(--border-strong)]',
   },
 };
 
@@ -453,7 +461,8 @@ function verdictStyleFor(status: string) {
     VERDICT_STYLE[status] ?? {
       label: humanizeToken(status || 'Unknown'),
       badge: 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground-muted)]',
-      rail: 'bg-[var(--border-strong)]',
+      dot: 'bg-[var(--foreground-subtle)]',
+      cardBorder: 'border-[var(--border-strong)]',
     }
   );
 }
@@ -1122,13 +1131,13 @@ function ClaimVerdictCard({
   return (
     <section
       aria-label="Atomic claim verdict"
-      className="relative overflow-hidden rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface-elevated)]/90"
+      className={`overflow-hidden rounded-[12px] border bg-[var(--surface-elevated)]/90 ${style.cardBorder}`}
     >
-      <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] ${style.rail}`} />
-      <div className="space-y-3 p-3.5 pl-4 sm:p-4 sm:pl-5">
+      <div className="space-y-3 p-3.5 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+            <span className="font-data inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} />
               Claim verdict
             </span>
             <span
@@ -1913,7 +1922,7 @@ export default function AskWireModal({
 
   return (
     <div
-      className="animate-fade-in fixed inset-0 z-[60] flex items-end justify-center bg-[rgb(14_13_12/0.58)] backdrop-blur-[8px] sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[6vh]"
+      className="animate-fade-in fixed inset-0 z-[60] flex items-end justify-center overscroll-contain bg-[rgb(14_13_12/0.58)] backdrop-blur-[8px] [animation-duration:150ms] sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[6vh]"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -1922,7 +1931,7 @@ export default function AskWireModal({
         aria-modal="true"
         aria-labelledby="ask-title"
         style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
-        className="glass-dialog ai-border animate-sheet-up sm:animate-fade-in-up relative flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] transition-transform duration-300 ease-[var(--ease-out)] sm:h-auto sm:max-h-[86vh] sm:rounded-[28px]"
+        className="glass-dialog ai-border animate-sheet-up relative flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] transition-transform duration-150 ease-[var(--ease-out)] sm:h-auto sm:max-h-[86vh] sm:animate-fade-in sm:rounded-[28px] sm:[animation-duration:150ms]"
       >
         {/* Instant floating citation preview tooltip (positioned relative to dialogRef
             because backdrop-filter establishes the containing block) */}
@@ -2078,10 +2087,11 @@ export default function AskWireModal({
             </div>
           )}
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="-mx-1.5 flex items-center gap-2 rounded-xl px-1.5 py-1 transition-shadow focus-within:ring-2 focus-within:ring-[var(--accent)]/30 sm:gap-3">
             <input
               ref={inputRef}
               type="text"
+              autoComplete="off"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -2130,7 +2140,7 @@ export default function AskWireModal({
         {/* ----------------------------------------------------------- body */}
         <div
           onScroll={() => citePreview && setCitePreview(null)}
-          className="scroll-slim min-h-0 flex-1 overflow-y-auto px-4 pb-0 pt-5 sm:px-6 sm:pb-5"
+          className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-0 pt-5 sm:px-6 sm:pb-5"
           aria-live="polite"
         >
           {/* Earlier turns (up to 5 kept in thread & persisted in sessionStorage) */}
@@ -2330,12 +2340,12 @@ export default function AskWireModal({
                     <button
                       type="button"
                       onClick={copyBrief}
-                      className="glass-control pill !px-3 !py-1.5 text-[12px] text-[var(--foreground)]"
+                      className="glass-control pill min-w-[162px] justify-center !px-3 !py-1.5 text-[12px] text-[var(--foreground)]"
                     >
                       {copied ? (
                         <>
                           <CheckIcon size={12} className="text-[var(--verified-teal)]" />
-                          Copied Markdown Brief
+                          Copied
                         </>
                       ) : (
                         <>
@@ -2358,7 +2368,12 @@ export default function AskWireModal({
                       )}
                     </button>
 
-                    <ListenButton text={stripInlineMarkdown(state.answer)} label="Listen" />
+                    <ListenButton
+                      text={stripInlineMarkdown(state.answer)}
+                      context="ask"
+                      title={asked || 'The Wire Room Brief'}
+                      label="Listen"
+                    />
 
                     <Link
                       href={`/verify?q=${encodeURIComponent(asked)}`}
@@ -2420,10 +2435,11 @@ export default function AskWireModal({
                     e.preventDefault();
                     followUp(followQuery);
                   }}
-                  className="sticky bottom-0 -mx-4 flex items-center gap-1.5 border-t border-[var(--glass-border)] bg-[var(--glass-bg-strong)] px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 backdrop-blur-xl sm:static sm:mx-0 sm:rounded-[var(--radius-pill)] sm:border sm:border-[var(--glass-border-strong)] sm:bg-[var(--glass-control-bg)] sm:py-1.5 sm:pl-4 sm:pr-1.5 sm:shadow-[inset_0_1px_0_var(--glass-specular),var(--glass-shadow-control)] sm:transition-colors sm:focus-within:border-[var(--foreground)]"
+                  className="sticky bottom-0 -mx-4 flex items-center gap-1.5 border-t border-[var(--glass-border)] bg-[var(--glass-bg-strong)] px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 backdrop-blur-xl sm:static sm:mx-0 sm:rounded-[var(--radius-pill)] sm:border sm:border-[var(--glass-border-strong)] sm:bg-[var(--glass-control-bg)] sm:py-1.5 sm:pl-4 sm:pr-1.5 sm:shadow-[inset_0_1px_0_var(--glass-specular),var(--glass-shadow-control)] sm:transition-[border-color,box-shadow] sm:focus-within:border-[var(--accent)] sm:focus-within:ring-2 sm:focus-within:ring-[var(--accent)]/30"
                 >
                   <input
                     type="text"
+                    autoComplete="off"
                     value={followQuery}
                     onChange={(e) => setFollowQuery(e.target.value)}
                     placeholder={
@@ -2433,7 +2449,7 @@ export default function AskWireModal({
                     }
                     maxLength={500}
                     aria-label="Follow-up question"
-                    className="min-w-0 flex-1 rounded-[var(--radius-pill)] bg-[var(--surface)] px-4 py-2.5 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:outline-none sm:bg-transparent sm:px-0 sm:py-0 sm:text-[15px]"
+                    className="min-w-0 flex-1 rounded-[var(--radius-pill)] bg-[var(--surface)] px-4 py-2.5 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/30 sm:bg-transparent sm:px-0 sm:py-0 sm:text-[15px] sm:focus-visible:ring-0"
                   />
                   <VoiceInput onTranscript={setFollowQuery} onFinal={followUp} />
                   <button

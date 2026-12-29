@@ -223,7 +223,7 @@ export default function StoryRail({
                   <a
                     href={`#${s.id}`}
                     aria-current={isActive ? 'location' : undefined}
-                    className={`-ml-px block border-l-2 py-1 pl-3 text-[12.5px] transition-all duration-300 ${
+                    className={`-ml-px block border-l-2 py-1 pl-3 text-[12.5px] transition-[color,border-color] duration-200 ${
                       isActive
                         ? 'border-[var(--foreground)] font-medium text-[var(--foreground)]'
                         : 'border-transparent text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'

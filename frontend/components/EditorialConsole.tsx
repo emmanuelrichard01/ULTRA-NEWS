@@ -836,7 +836,7 @@ export default function EditorialConsole() {
     return (
       <section
         aria-labelledby="admin-gate-heading"
-        className="animate-fade-in-up overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)]"
+        className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)]"
       >
         <div className="prism-hairline" />
         <div className="grid lg:grid-cols-[1.15fr_1fr]">
@@ -931,7 +931,7 @@ export default function EditorialConsole() {
             >
               Admin API Key (X-Admin-Key)
             </label>
-            <div className="mt-2 flex min-w-0 items-stretch overflow-hidden rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] focus-within:border-[var(--accent)]">
+            <div className="mt-2 flex min-w-0 items-stretch overflow-hidden rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/30">
               <input
                 id="editorial-admin-key"
                 type={showKey ? 'text' : 'password'}
@@ -1027,7 +1027,7 @@ export default function EditorialConsole() {
   ];
 
   return (
-    <div className="min-w-0 space-y-6 animate-fade-in">
+    <div className="min-w-0 space-y-6">
       {/* Terminal Status & Session Bar */}
       <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -1143,10 +1143,11 @@ export default function EditorialConsole() {
                 <input
                   id="editorial-story-search"
                   type="search"
+                  autoComplete="off"
                   value={storyQuery}
                   onChange={(e) => setStoryQuery(e.target.value)}
                   placeholder="Filter by headline or topic…"
-                  className="font-data min-w-0 flex-1 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13px] lg:w-72"
+                  className="font-data min-w-0 flex-1 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13px] lg:w-72"
                 />
                 <button
                   type="submit"
@@ -1200,7 +1201,7 @@ export default function EditorialConsole() {
                   No clusters matched that query. You can still paste any slug directly below.
                 </p>
               ) : (
-                <ul className="scroll-slim max-h-64 divide-y divide-[var(--border)] overflow-y-auto">
+                <ul className="scroll-slim max-h-64 divide-y divide-[var(--border)] overflow-y-auto overscroll-contain">
                   {stories.map((story) => {
                     const isSplitActive = selectedStory?.slug === story.slug;
                     const isMergeSource = cleanMergeSource === story.slug;
@@ -1340,8 +1341,9 @@ export default function EditorialConsole() {
                     value={splitSlugInput}
                     onChange={(e) => setSplitSlugInput(e.target.value)}
                     placeholder="Paste story slug or select above…"
+                    autoComplete="off"
                     spellCheck={false}
-                    className="font-data min-w-0 flex-1 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[12.5px]"
+                    className="font-data min-w-0 flex-1 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[12.5px]"
                   />
                   <button
                     type="submit"
@@ -1493,7 +1495,7 @@ export default function EditorialConsole() {
                         </p>
                       )}
 
-                      <ul className="scroll-slim max-h-80 divide-y divide-[var(--border)] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--background)]">
+                      <ul className="scroll-slim max-h-80 divide-y divide-[var(--border)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--border)] bg-[var(--background)]">
                         {selectedStory.articles.map((article) => {
                           const checked = selectedArticleIds.includes(article.id);
                           const isPrimary = article.source.source_type === 'primary';
@@ -1566,7 +1568,7 @@ export default function EditorialConsole() {
                           onChange={(e) => setSplitNewTitle(e.target.value)}
                           maxLength={500}
                           placeholder="Defaults to earliest selected article headline"
-                          className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                          className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                         />
                       </div>
 
@@ -1593,7 +1595,7 @@ export default function EditorialConsole() {
                             if (splitError) setSplitError(null);
                           }}
                           placeholder="e.g. Distinct follow-up policy announcement merged by headline overlap"
-                          className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                          className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                         />
                       </div>
                     </div>
@@ -1683,8 +1685,9 @@ export default function EditorialConsole() {
                       if (mergeError) setMergeError(null);
                     }}
                     placeholder="Pick “Merge From” above or paste slug…"
+                    autoComplete="off"
                     spellCheck={false}
-                    className="font-data mt-2 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--wire-red)] focus:outline-none sm:text-[12.5px]"
+                    className="font-data mt-2 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:border-[var(--wire-red)] focus-visible:ring-2 focus-visible:ring-[var(--wire-red)]/35 sm:text-[12.5px]"
                   />
                   {cleanMergeSource && (
                     <p className="mt-1.5 text-[12px] text-[var(--foreground-muted)]">
@@ -1728,8 +1731,9 @@ export default function EditorialConsole() {
                       if (mergeError) setMergeError(null);
                     }}
                     placeholder="Pick “Merge Into” above or paste slug…"
+                    autoComplete="off"
                     spellCheck={false}
-                    className="font-data mt-2 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--verified-teal)] focus:outline-none sm:text-[12.5px]"
+                    className="font-data mt-2 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:border-[var(--verified-teal)] focus-visible:ring-2 focus-visible:ring-[var(--verified-teal)]/35 sm:text-[12.5px]"
                   />
                   {cleanMergeTarget && (
                     <p className="mt-1.5 text-[12px] text-[var(--foreground-muted)]">
@@ -1771,7 +1775,7 @@ export default function EditorialConsole() {
                       if (mergeError) setMergeError(null);
                     }}
                     placeholder="e.g. Same press briefing split across English and wire headlines"
-                    className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                    className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                   />
                 </div>
 
@@ -1870,10 +1874,12 @@ export default function EditorialConsole() {
             <input
               id="editorial-source-search"
               type="search"
+              autoComplete="off"
+              spellCheck={false}
               value={sourceSearch}
               onChange={(e) => setSourceSearch(e.target.value)}
               placeholder="Search domain, outlet, owner…"
-              className="font-data mt-3 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[12.5px]"
+              className="font-data mt-3 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[12.5px]"
             />
 
             <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -1912,7 +1918,7 @@ export default function EditorialConsole() {
               </p>
             )}
 
-            <ul className="scroll-slim mt-3 max-h-[28rem] divide-y divide-[var(--border)] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--background)]">
+            <ul className="scroll-slim mt-3 max-h-[28rem] divide-y divide-[var(--border)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--border)] bg-[var(--background)]">
               {sourcesLoading && publishers.length === 0 ? (
                 <li className="space-y-2 p-3">
                   <div className="skeleton h-10 w-full rounded" />
@@ -2122,7 +2128,7 @@ export default function EditorialConsole() {
                         }))
                       }
                       placeholder="e.g. BBC, Reuters Group, Premium Times Group"
-                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                     />
                   </div>
 
@@ -2139,7 +2145,7 @@ export default function EditorialConsole() {
                       onChange={(e) =>
                         setSourceDraft((prev) => ({ ...prev, region: e.target.value }))
                       }
-                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                     >
                       {regionSelectOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -2160,12 +2166,14 @@ export default function EditorialConsole() {
                       id="override-country"
                       type="text"
                       maxLength={64}
+                      autoComplete="off"
+                      spellCheck={false}
                       value={sourceDraft.country}
                       onChange={(e) =>
                         setSourceDraft((prev) => ({ ...prev, country: e.target.value }))
                       }
                       placeholder="e.g. NG, GB, US"
-                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                     />
                   </div>
 
@@ -2182,7 +2190,7 @@ export default function EditorialConsole() {
                       onChange={(e) =>
                         setSourceDraft((prev) => ({ ...prev, source_role: e.target.value }))
                       }
-                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                     >
                       {roleSelectOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -2205,7 +2213,7 @@ export default function EditorialConsole() {
                       onChange={(e) =>
                         setSourceDraft((prev) => ({ ...prev, source_type: e.target.value }))
                       }
-                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                      className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                     >
                       {SOURCE_TYPE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -2277,7 +2285,7 @@ export default function EditorialConsole() {
                       if (sourceOverrideError) setSourceOverrideError(null);
                     }}
                     placeholder="e.g. Verified corporate ownership filing and regional headquarters"
-                    className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:border-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                    className="mt-1.5 w-full min-w-0 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--background)] px-3 py-2 text-[16px] text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus-visible:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 sm:text-[13.5px]"
                   />
                 </div>
 

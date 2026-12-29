@@ -52,7 +52,7 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
       // Sits directly under the sticky section bar (z-50 at top-0) rather than
       // at top-0 itself, where it would slide in behind the bar and never be
       // seen. The hidden state tucks it up under the bar.
-      className={`fixed inset-x-0 top-[calc(var(--header-h)-1px)] z-40 transition-all duration-300 ease-[var(--ease-out)] ${
+      className={`fixed inset-x-0 top-[calc(var(--header-h)-1px)] z-40 transition-[opacity,transform,translate] duration-300 ease-[var(--ease-out)] ${
         isVisible ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-full opacity-0"
       }`}
     >

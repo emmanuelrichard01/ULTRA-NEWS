@@ -170,7 +170,7 @@ export default function FramingCompare({
       {isExpanded && (
         <div
           id={panelId}
-          className="animate-fade-in-up mt-3 space-y-2.5 border-l border-[var(--border-strong)] pl-3.5"
+          className="mt-3 space-y-2.5 border-l border-[var(--border-strong)] pl-3.5"
         >
           {entries.map((frame) => {
             const marks = marksFor(frame.title, distinctive);

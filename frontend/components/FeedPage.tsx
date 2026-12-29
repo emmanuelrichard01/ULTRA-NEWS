@@ -9,6 +9,7 @@ import StoryCard from "@/components/StoryCard";
 import StoryCardSkeleton from "@/components/StoryCardSkeleton";
 import TopicFilter from "@/components/TopicFilter";
 import EditionBar from "@/components/EditionBar";
+import BeatDeskHeader from "@/components/BeatDeskHeader";
 import EditionIntelligenceHeader from "@/components/EditionIntelligenceHeader";
 import FrontPage from "@/components/FrontPage";
 import { OverlayCard } from "@/components/cards";
@@ -90,6 +91,10 @@ interface FeedPageProps {
   };
   /** The beat's pulse, on topic pages. */
   topicPulse?: TopicPulse | null;
+  /** All beats' pulses for the live 9-beat desk switcher on topic pages. */
+  allTopicPulses?: Record<string, TopicPulse> | null;
+  /** UTC ISO timestamp when topic pulse data was generated (hydration-safe labels). */
+  pulseGeneratedAt?: string | null;
 }
 
 function subscribeToLocation(callback: () => void) {
@@ -167,6 +172,8 @@ export default function FeedPage({
   momentumStories = [],
   frontPage,
   topicPulse = null,
+  allTopicPulses = null,
+  pulseGeneratedAt = null,
 }: FeedPageProps) {
   // On a topic page every story is in that topic, so its pill says nothing.
   // Cards show the OTHER topic a story carries instead, which does.
@@ -431,7 +438,15 @@ export default function FeedPage({
   );
 
   return (
-    <div className={`mx-auto ${isFront ? "max-w-[var(--page-max)]" : showSidebar ? "max-w-6xl" : "max-w-5xl"}`}>
+    <div
+      className={`mx-auto ${
+        isFront
+          ? "max-w-[var(--page-max)]"
+          : showSidebar || Boolean(category)
+          ? "max-w-6xl"
+          : "max-w-5xl"
+      }`}
+    >
       {isFront && frontPage && (
         <>
           <h1 className="sr-only">Ultra News — The Wire</h1>
@@ -449,23 +464,50 @@ export default function FeedPage({
       )}
 
       <div className={isFront ? "mt-16 sm:mt-20" : ""}>
-      <EditionBar
-        current={edition}
-        titleOverride={titleOverride}
-        heading={isFront ? "Latest on the wire" : undefined}
-        asSection={isFront}
-        orientation={orientation}
-        status={
-          edition.showStatus && stories.length > 0 ? (
-            <WireStatus stories={stories} totalCount={totalCount} />
-          ) : null
-        }
-        onAsk={() => openAsk()}
-      />
+      {category ? (
+        <BeatDeskHeader
+          category={category}
+          pulse={topicPulse}
+          allPulses={allTopicPulses}
+          totalCount={totalCount}
+          status={
+            edition.showStatus && stories.length > 0 ? (
+              <WireStatus stories={stories} totalCount={totalCount} />
+            ) : null
+          }
+          filterHint={
+            activeFilter && effectiveMinSources > edition.floorOutlets
+              ? activeFilter.hint
+              : null
+          }
+        />
+      ) : (
+        <EditionBar
+          current={edition}
+          titleOverride={titleOverride}
+          heading={isFront ? "Latest on the wire" : undefined}
+          asSection={isFront}
+          orientation={orientation}
+          status={
+            edition.showStatus && stories.length > 0 ? (
+              <WireStatus stories={stories} totalCount={totalCount} />
+            ) : null
+          }
+          onAsk={() => openAsk()}
+        />
+      )}
 
       {/* A topic page describes its beat before listing it. */}
       {category && isDefaultView && !initialCursor && (
-        <TopicInsights category={category} stories={stories} totalCount={totalCount} pulse={topicPulse} />
+        <TopicInsights
+          category={category}
+          stories={stories}
+          leads={leadStories}
+          momentum={momentumStories}
+          totalCount={totalCount}
+          pulse={topicPulse}
+          pulseGeneratedAt={pulseGeneratedAt}
+        />
       )}
 
       {/* Bespoke visual intelligence headers for The Record and Developing */}
@@ -675,7 +717,7 @@ export default function FeedPage({
                   className="pill pill-outline group"
                 >
                   Load more stories
-                  <ArrowDown className="transition-transform duration-300 group-hover:translate-y-0.5" />
+                  <ArrowDown className="hover-fine-down" />
                 </button>
                 <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
                   {stories.length} of {totalCount.toLocaleString("en-US")}

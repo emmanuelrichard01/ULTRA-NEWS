@@ -379,6 +379,7 @@ export function topicHue(slug: string): string {
 export interface TopicPulse {
   today: number;
   confirmed_today: number;
+  corroborated_today?: number;
   daily_average: number;
   /** today / daily_average - 1; null when there is no norm to compare against. */
   change: number | null;
@@ -386,6 +387,9 @@ export interface TopicPulse {
   days: number[];
   leading: { slug: string; title: string; independent_count: number } | null;
   related: string[];
+  original_ratio?: number | null;
+  top_publishers?: { name: string; domain: string; count: number }[];
+  active_regions?: string[];
 }
 
 export interface TopicPulseResponse {

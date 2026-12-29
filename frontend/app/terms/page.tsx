@@ -27,7 +27,7 @@ export default function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <header className="border-b border-[var(--border)] pb-10">
-        <h1 className="text-display-2xl font-display animate-fade-in-up text-[var(--foreground)]">Terms</h1>
+        <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">Terms</h1>
         <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
           Ultra News is an open-source news aggregator, provided free and without
           warranty. Using it means accepting the terms below.

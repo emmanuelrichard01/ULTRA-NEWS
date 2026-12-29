@@ -56,6 +56,7 @@
   --border: #ded9cf;
   --border-strong: #c8c2b6;
   --border-hover: #aca598;
+  scrollbar-color: var(--border-strong) transparent;
 
   /* --------------------------------------------
      2. Typography
@@ -110,6 +111,7 @@
      5. Motion — studio easing vocabulary
      -------------------------------------------- */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-curtain: cubic-bezier(0.76, 0, 0.24, 1);
   --ease-reveal: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -157,6 +159,7 @@
   --border: #2a2824;
   --border-strong: #3d3a34;
   --border-hover: #524e46;
+  scrollbar-color: var(--border-strong) transparent;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
@@ -242,12 +245,15 @@ html {
   -webkit-text-size-adjust: 100%;
   /* Anchor jumps and focus scrolling clear the sticky section bar. */
   scroll-padding-top: calc(var(--header-h) + 1rem);
+  scrollbar-gutter: stable;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist), system-ui, sans-serif;
+  font-optical-sizing: auto;
+  caret-color: var(--accent);
   font-synthesis-weight: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -267,6 +273,7 @@ body {
 .font-display {
   font-family: var(--font-instrument), ui-serif, Georgia, serif;
   font-weight: 400;
+  font-optical-sizing: auto;
   letter-spacing: -0.012em;
   font-feature-settings: "kern", "liga", "onum" 0;
 }
@@ -381,7 +388,6 @@ body {
    -------------------------------------------- */
 html {
   accent-color: var(--accent);
-  scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent;
 }
 
 input,
@@ -408,6 +414,16 @@ a {
 }
 
 @layer base {
+  a,
+  button,
+  summary,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -669,6 +685,17 @@ a {
   }
 }
 
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes marquee {
   0% {
     transform: translateX(0);
@@ -690,6 +717,10 @@ a {
 
 .animate-fade-in-up {
   animation: fade-in-up var(--duration-slow) var(--ease-out) both;
+}
+
+.animate-popover-in {
+  animation: popover-in 160ms var(--ease-out) both;
 }
 
 .animate-marquee {
@@ -1098,7 +1129,7 @@ a {
   transition: background-color var(--duration-normal) var(--ease-out),
     color var(--duration-normal) var(--ease-out),
     border-color var(--duration-normal) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out),
+    transform 120ms var(--ease-out),
     box-shadow var(--duration-normal) var(--ease-out);
 }
 .pill:active {
@@ -1132,6 +1163,32 @@ a {
   a:hover > .nudge-arrow,
   button:hover > .nudge-arrow {
     transform: translateX(3px);
+  }
+}
+
+/* Pointer-gated hover transforms so touch taps never stick in a hovered state. */
+.hover-fine-lift,
+.hover-fine-scale,
+.hover-fine-down,
+.hover-fine-up {
+  transition: transform var(--duration-normal) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hover-fine-lift:hover,
+  .group:hover .hover-fine-lift {
+    transform: translateY(-2px);
+  }
+  .hover-fine-scale:hover,
+  .group:hover .hover-fine-scale {
+    transform: scale(1.06);
+  }
+  .hover-fine-down:hover,
+  .group:hover .hover-fine-down {
+    transform: translateY(2px);
+  }
+  .hover-fine-up:hover,
+  .group:hover .hover-fine-up {
+    transform: translateY(-2px);
   }
 }
 
@@ -1360,7 +1417,7 @@ a {
   transition:
     background-color var(--duration-normal) var(--ease-out),
     border-color var(--duration-normal) var(--ease-out),
-    transform var(--duration-fast) var(--ease-spring),
+    transform 120ms var(--ease-out),
     box-shadow var(--duration-normal) var(--ease-out),
     color var(--duration-normal) var(--ease-out);
 }
@@ -1382,7 +1439,7 @@ a {
 }
 
 .glass-control:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1525,7 +1582,100 @@ a {
     transform 440ms var(--ease-spring),
     opacity 240ms var(--ease-out);
 }
+
+/* --- Apple Materials Accessibility: Reduce Transparency & Increase Contrast ---
+   Gracefully collapse translucent Liquid Glass chrome into opaque solid theme
+   surfaces while preserving both daylight archival paper and `.dark` polarity. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-surface,
+  .glass-dialog,
+  .glass-dock,
+  .glass-control,
+  .glass-track,
+  .glass-card,
+  .glass-lens-nav {
+    background: var(--surface-elevated);
+    border-color: var(--border-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .glass-dock {
+    background: var(--background);
+  }
+
+  .glass-track {
+    background: var(--surface);
+  }
+
+  .glass-control::before,
+  .glass-card::before {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-surface,
+  .glass-dialog,
+  .glass-dock,
+  .glass-control,
+  .glass-track,
+  .glass-card,
+  .glass-lens-nav {
+    background: var(--surface-elevated);
+    border-color: var(--border-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .glass-dock {
+    background: var(--background);
+  }
+
+  .glass-track {
+    background: var(--surface);
+  }
+
+  .glass-control::before,
+  .glass-card::before {
+    display: none;
+  }
+}
 } /* end @layer components */
+
+/* Unlayered token overrides for Reduce Transparency & Increase Contrast so
+   direct `var(--glass-*)` references also become opaque in light and `.dark`. */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  .dark {
+    --glass-bg: var(--surface-elevated);
+    --glass-bg-strong: var(--surface-elevated);
+    --glass-dock-bg: var(--background);
+    --glass-control-bg: var(--surface-elevated);
+    --glass-control-hover: var(--surface);
+    --glass-track-bg: var(--surface);
+    --glass-lens-bg: var(--surface-elevated);
+    --glass-border: var(--border-strong);
+    --glass-border-strong: var(--border-strong);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  .dark {
+    --border: var(--border-strong);
+    --foreground-subtle: var(--slate);
+    --glass-bg: var(--surface-elevated);
+    --glass-bg-strong: var(--surface-elevated);
+    --glass-dock-bg: var(--background);
+    --glass-control-bg: var(--surface-elevated);
+    --glass-control-hover: var(--surface);
+    --glass-track-bg: var(--surface);
+    --glass-lens-bg: var(--surface-elevated);
+    --glass-border: var(--border-strong);
+    --glass-border-strong: var(--foreground);
+  }
+}
 
 /* ============================================
    Liquid Glass Sweeping Theme View Transition
@@ -1625,7 +1775,7 @@ html[data-theme-sweep='running']::view-transition-old(sweep-keep):only-child {
 }
 
 .animate-sheet-up {
-  animation: sheet-up 420ms var(--ease-out) both;
+  animation: sheet-up 340ms var(--ease-drawer) both;
 }
 
 /* A citation is something a thumb has to hit inside running text; 18px is a
@@ -1649,15 +1799,24 @@ button {
 }
 
 /* --------------------------------------------
-   Reduced motion
+   Reduced motion — non-vestibular, gentle opacity/color state changes
    -------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 120ms;
+    --duration-normal: 120ms;
+    --duration-slow: 120ms;
+    --duration-media: 120ms;
+  }
+
   html {
     scroll-behavior: auto;
   }
 
-  .animate-marquee,
+  .animate-popover-in,
   .animate-sheet-up,
+  .animate-fade-in-up,
+  .animate-marquee,
   .skeleton::after,
   .live-dot::after,
   .stream-caret::after,
@@ -1666,24 +1825,62 @@ button {
     animation: none;
   }
 
-  .group:hover .media-frame img {
+  .animate-fade-in {
+    animation: fade-in 120ms ease both;
+  }
+
+  .group:hover .media-frame img,
+  .card-lift:hover,
+  .card-lift:active,
+  .glass-card:hover,
+  .glass-control:active,
+  .pill:active,
+  .group:hover .nudge-arrow,
+  a:hover > .nudge-arrow,
+  button:hover > .nudge-arrow,
+  .hover-fine-lift:hover,
+  .group:hover .hover-fine-lift,
+  .hover-fine-scale:hover,
+  .group:hover .hover-fine-scale,
+  .hover-fine-down:hover,
+  .group:hover .hover-fine-down,
+  .hover-fine-up:hover,
+  .group:hover .hover-fine-up {
     transform: none;
   }
 
-  /* The blanket rule below collapses every animation to 0.01ms, which would
-     park the hairline's sweep at its end keyframe — off screen, leaving no
-     indication at all. Hold it still and visible instead: the point is to say
+  .glass-control,
+  .glass-card,
+  .glass-lens-animated,
+  .pill,
+  .nudge-arrow,
+  .card-lift,
+  .media-frame img,
+  .cite-chip,
+  .theme-toggle-icon,
+  .topic-row,
+  .topic-row::before,
+  .hover-fine-lift,
+  .hover-fine-scale,
+  .hover-fine-down,
+  .hover-fine-up {
+    transition-property: opacity, color, background-color, border-color, box-shadow;
+    transition-duration: 120ms;
+    transition-timing-function: ease;
+  }
+
+  /* Hold the indeterminate hairline still and visible: the point is to say
      "working", not to move. */
   .progress-hairline::after {
     animation: none;
     transform: none;
   }
 
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  [class*='transition-']:not(.transition-none),
+  [class*='after:transition-']::after,
+  [class*='before:transition-']::before {
+    transition-property: opacity, color, background-color, border-color !important;
+    transition-duration: 120ms !important;
+    transition-timing-function: ease !important;
   }
 }

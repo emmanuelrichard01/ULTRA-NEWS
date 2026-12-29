@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import FeedPage from '@/components/FeedPage';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
 import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
-import { fetchStories, fetchLeadStories, fetchTopicPulse } from '@/lib/api';
+import { fetchStories, fetchLeadStories, fetchTopicPulse, fetchMomentumStories } from '@/lib/api';
 import { EDITIONS_BY_SLUG } from '@/lib/editions';
 import { CATEGORY_MAP } from '@/lib/types';
 
@@ -64,12 +64,13 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
 
   const edition = EDITIONS_BY_SLUG[''];
 
-  // Leads are scoped to the topic, so a Climate page leads with the newest
-  // confirmed climate stories rather than with the front page's.
-  const [initialStories, leadStories, pulse] = await Promise.all([
+  // Leads and momentum are scoped to the beat, so each desk leads with the
+  // newest confirmed stories and fastest-accelerating coverage in its own lane.
+  const [initialStories, leadStories, pulse, beatMomentum] = await Promise.all([
     fetchStories({ sort: edition.sort, minSources: edition.minSources, category }),
     fetchLeadStories({ category, limit: 4 }),
     fetchTopicPulse(),
+    fetchMomentumStories({ category, limit: 5 }),
   ]);
 
   const structuredData = {
@@ -109,7 +110,10 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
         taglineOverride={info.description}
         initialStories={initialStories}
         leadStories={leadStories}
+        momentumStories={beatMomentum}
         topicPulse={pulse?.topics[category] ?? null}
+        allTopicPulses={pulse?.topics ?? null}
+        pulseGeneratedAt={pulse?.generated_at ?? null}
       />
     </>
   );

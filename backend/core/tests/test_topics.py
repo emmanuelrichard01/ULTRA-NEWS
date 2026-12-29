@@ -172,3 +172,28 @@ def test_frontend_taxonomy_matches_backend():
         f"taxonomy drift — only in frontend: {frontend_slugs - backend_slugs}; "
         f"only in backend: {backend_slugs - frontend_slugs}"
     )
+
+
+def test_petty_crime_court_headline_is_not_classified_as_politics(embed):
+    """Sharpened politics prototypes separate constitutional rulings from petty crime."""
+    crime = classify(embed("Shoplifter jailed for 12 weeks by magistrates court"))
+    assert all(slug != "politics" for slug, _ in crime), f"petty crime landed in politics: {crime}"
+
+    constitutional = classify(embed("Supreme Court strikes down state election district map"))
+    assert constitutional and constitutional[0][0] == "politics", (
+        f"constitutional ruling missed politics: {constitutional}"
+    )
+
+
+def test_film_adaptation_interview_ranks_culture_over_science(embed):
+    """Culture prototypes should capture actor interviews about film adaptations."""
+    text = (
+        "Samantha Morton says being in The Odyssey 'has changed my life' "
+        "The British actress spoke about starring in Christopher Nolan's "
+        "upcoming film adaptation of Homer's epic."
+    )
+    ranked = score_topics(embed(text))
+    assert ranked and ranked[0][0] == "culture", (
+        f"film adaptation interview ranked as {ranked[:3]}; expected culture first"
+    )
+

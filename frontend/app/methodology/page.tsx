@@ -28,7 +28,7 @@ export default async function MethodologyPage() {
         <p className="eyebrow mb-4">
           Editorial &amp; Technical Specification · {method?.methodology_version ?? 'evidence-graph-v1'}
         </p>
-        <h1 className="text-display-2xl font-display animate-fade-in-up text-[var(--foreground)]">
+        <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
           How evidence is <span className="italic text-[var(--foreground-muted)]">weighed.</span>
         </h1>
         <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">

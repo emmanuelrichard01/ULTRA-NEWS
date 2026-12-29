@@ -325,7 +325,11 @@ def _assign_topics(article: Article) -> None:
 
         # Coupon pages that predate the ingest filter get no topic, so they
         # drop off every topic page.
-        evidence = {} if is_commerce(article.url, article.title) else topic_evidence(article.embedding, hints)
+        evidence = (
+            {}
+            if is_commerce(article.url, article.title)
+            else topic_evidence(article.embedding, hints, title=article.title)
+        )
         article.topic_scores = evidence or None
         article.save(update_fields=['topic_scores'])
 
