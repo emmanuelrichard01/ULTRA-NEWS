@@ -320,6 +320,11 @@ export interface SourceInfo {
   consecutive_failures: number;
   articles_broken_first: number;
   corroboration_rate: number;
+  original_reporting_rate?: number;
+  parent_organization?: string;
+  source_role?: string;
+  country?: string;
+  language?: string;
   article_count: number;
 }
 
@@ -432,6 +437,8 @@ export interface BriefingAudio {
   model: string;
   voice: string;
   chapters: BriefingAudioChapter[];
+  is_previous_edition?: boolean;
+  recorded_at?: string | null;
 }
 
 export interface BriefingDiff {
@@ -465,4 +472,132 @@ export interface Briefing {
   coverage_health?: CoverageHealth;
   sources_incomplete?: boolean;
   changes_since_previous?: BriefingDiff;
+}
+
+// ==========================================================================
+// Evidence Workbench: Claim Verification, Source Profiles, Corrections, Method
+// ==========================================================================
+
+export interface VerificationSubClaim {
+  text: string;
+  status: string;
+  expanded_status: string;
+  evidence_strength: 'high' | 'moderate' | 'limited' | 'insufficient';
+  independence_group_count: number;
+  primary_source_only?: boolean;
+  evidence_sample?: ClaimEvidenceLink[];
+}
+
+export interface VerificationStoryMatch {
+  slug: string;
+  title: string;
+  summary?: string;
+  status: string;
+  independent_count: number;
+  original_reporting_count?: number;
+  wire_reprints?: number;
+  first_seen_at?: string;
+  last_updated_at?: string;
+  categories?: string[];
+  outlets?: string[];
+  raw_similarity?: number;
+  verified_event_match?: boolean;
+  verification_stage?: string;
+}
+
+export interface ClaimVerificationResult {
+  claim: string;
+  generated_at: string;
+  verdict: 'corroborated' | 'developing' | 'single_source_unconfirmed' | 'not_seen_on_wire';
+  expanded_status: string;
+  evidence_strength: 'high' | 'moderate' | 'limited' | 'insufficient';
+  coverage_completeness: 'broad' | 'partial' | 'limited';
+  freshness: 'breaking' | 'recent' | 'aging' | 'stale' | 'unknown';
+  sensitive_category: string | null;
+  sources_incomplete: boolean;
+  note: string;
+  syndication_warning: string | null;
+  sub_claims: VerificationSubClaim[];
+  limitations: string[];
+  methodology_version: string;
+  lead_match: VerificationStoryMatch | null;
+  related_matches: VerificationStoryMatch[];
+}
+
+export interface SourceProfile {
+  generated_at: string;
+  methodology_version: string;
+  identity: {
+    name: string;
+    publisher_domain: string;
+    parent_organization: string;
+    source_type: string;
+    source_role: string;
+    region: string;
+    country: string;
+    language: string;
+    feeds: { name: string; url: string; is_active: boolean }[];
+  };
+  reporting_metrics: {
+    sample_size_articles: number;
+    clustered_articles: number;
+    corroboration_rate: number;
+    original_reporting_rate: number;
+    articles_broken_first: number;
+    syndicated_article_count: number;
+    correction_and_retraction_count: number;
+    total_revision_count: number;
+    topic_specializations: { topic: string; articles: number }[];
+    note: string;
+  };
+  ingestion_health: {
+    is_healthy: boolean;
+    active_feeds: number;
+    total_feeds: number;
+    max_consecutive_failures: number;
+    last_fetched_at: string | null;
+    last_success_at: string | null;
+    last_error: string;
+  };
+}
+
+export interface CorrectionRecord {
+  article_id: number;
+  outlet: string;
+  publisher_domain: string;
+  url: string;
+  story_slug: string | null;
+  story_title: string | null;
+  version_number: number;
+  version_reason: string;
+  correction_note: string;
+  revised_title: string;
+  captured_at: string;
+  source_updated_at: string | null;
+}
+
+export interface CorrectionsResponse {
+  generated_at: string;
+  count: number;
+  corrections: CorrectionRecord[];
+  methodology_version: string;
+}
+
+export interface MethodologyResponse {
+  methodology_version: string;
+  generated_at: string;
+  editorial_principles: string[];
+  legacy_claim_statuses: Record<string, string>;
+  expanded_claim_statuses: Record<string, string>;
+  evaluation_dimensions: {
+    evidence_strength: Record<string, string>;
+    coverage_completeness: Record<string, string>;
+    freshness: Record<string, string>;
+  };
+  independence_policy: Record<string, string>;
+  sensitive_claim_policy: {
+    categories: string[];
+    rule: string;
+  };
+  known_limitations: string[];
 }

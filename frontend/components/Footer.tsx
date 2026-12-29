@@ -17,8 +17,11 @@ import { CATEGORY_MAP } from '@/lib/types';
  */
 
 const ABOUT_LINKS = [
-  { name: 'How it works', href: '/about' },
+  { name: 'Verify a claim', href: '/verify' },
   { name: 'Sources & RSS', href: '/rss' },
+  { name: 'Corrections ledger', href: '/corrections' },
+  { name: 'Methodology & MCP', href: '/methodology' },
+  { name: 'How it works', href: '/about' },
   { name: 'Privacy', href: '/privacy' },
   { name: 'Terms', href: '/terms' },
 ];

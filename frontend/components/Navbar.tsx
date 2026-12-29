@@ -43,7 +43,10 @@ const TOPICS = Object.entries(CATEGORY_MAP).map(([slug, info]) => ({
 }));
 
 const SECONDARY = [
+  { name: 'Verify', href: '/verify' },
   { name: 'Sources', href: '/rss' },
+  { name: 'Corrections', href: '/corrections' },
+  { name: 'Methodology', href: '/methodology' },
   { name: 'How it works', href: '/about' },
 ];
 
@@ -188,6 +191,9 @@ export default function Navbar() {
                 Briefing
               </span>
             </BarLink>
+            <BarLink href="/verify" active={pathname === '/verify'} strong>
+              Verify
+            </BarLink>
             <li aria-hidden="true" className="mx-2 h-4 w-px shrink-0 bg-[var(--border-strong)]" />
             {TOPICS.map((topic) => (
               <BarLink key={topic.slug} href={topic.href} active={pathname === topic.href} hue={topicHue(topic.slug)}>
@@ -295,7 +301,7 @@ export default function Navbar() {
             </div>
           </div>
 
-          <div className="mt-6 flex gap-5 border-t border-[var(--border)] pt-5">
+          <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-[var(--border)] pt-5">
             {SECONDARY.map((item) => (
               <Link key={item.href} href={item.href} className="text-body-sm text-[var(--foreground-muted)]">
                 {item.name}

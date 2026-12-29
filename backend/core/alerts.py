@@ -39,31 +39,57 @@ logger = logging.getLogger(__name__)
 WEBHOOK_TIMEOUT_SECONDS = 10.0
 
 
+SUPPORTED_ALERT_TRIGGERS = frozenset({
+    "corroboration_reached",
+    "dispute_detected",
+    "correction_issued",
+    "primary_source_added",
+})
+
+
 @dataclass(frozen=True)
 class WatchRule:
     name: str
     query: str = ""
     topic: str = ""
+    region: str = ""
     min_sources: int = 2
     original_only: bool = False
     lookback_hours: int = 24
     escalate_delta: int = 0
     max_per_run: int = 5
+    triggers: tuple[str, ...] = ()
+    quiet_hours_utc: tuple[int, int] | None = None
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> WatchRule:
         name = str(raw.get("name") or "").strip()[:100]
         if not name:
             raise ValueError("WatchRule requires a non-empty 'name'")
+        raw_triggers = raw.get("triggers") or []
+        triggers = tuple(
+            str(t).strip().lower()
+            for t in raw_triggers
+            if str(t).strip().lower() in SUPPORTED_ALERT_TRIGGERS
+        )
+        quiet: tuple[int, int] | None = None
+        raw_quiet = raw.get("quiet_hours_utc")
+        if isinstance(raw_quiet, (list, tuple)) and len(raw_quiet) == 2:
+            start_h = max(0, min(23, int(raw_quiet[0])))
+            end_h = max(0, min(23, int(raw_quiet[1])))
+            quiet = (start_h, end_h)
         return cls(
             name=name,
             query=str(raw.get("query") or raw.get("q") or "").strip()[:160],
             topic=str(raw.get("topic") or "").strip().lower()[:64],
+            region=str(raw.get("region") or "").strip().lower()[:32],
             min_sources=max(1, min(20, int(raw.get("min_sources") or 2))),
             original_only=bool(raw.get("original_only", False)),
             lookback_hours=max(1, min(168, int(raw.get("lookback_hours") or 24))),
             escalate_delta=max(0, min(20, int(raw.get("escalate_delta") or 0))),
             max_per_run=max(1, min(20, int(raw.get("max_per_run") or 5))),
+            triggers=triggers,
+            quiet_hours_utc=quiet,
         )
 
 
@@ -150,9 +176,53 @@ def _clean_lead(story) -> str:
     return ""
 
 
+def in_quiet_hours(rule: WatchRule, now=None) -> bool:
+    """Return True when current UTC hour falls inside `rule.quiet_hours_utc`."""
+    if not rule.quiet_hours_utc:
+        return False
+    current_hour = (now or timezone.now()).hour
+    start_h, end_h = rule.quiet_hours_utc
+    if start_h == end_h:
+        return False
+    if start_h < end_h:
+        return start_h <= current_hour < end_h
+    return current_hour >= start_h or current_hour < end_h
+
+
+def describe_trigger_reasons(story, rule: WatchRule) -> list[str]:
+    """Explain why an alert fired in plain, auditable evidence terms (Blueprint §4.6)."""
+    from core.models import ArticleVersion, Source, StoryClaim
+
+    reasons: list[str] = []
+    ind = story.independent_count
+    orig = min(getattr(story, "original_reporting_count", ind) or ind, ind)
+    reasons.append(f"Corroborated by {orig} independent original origin{'s' if orig != 1 else ''} ({ind} total publishers)")
+
+    if StoryClaim.objects.filter(
+        story=story, expanded_status__in=("disputed", "contradicted")
+    ).exists():
+        reasons.append("Active factual dispute or contradiction detected")
+
+    cutoff = timezone.now() - timedelta(hours=rule.lookback_hours)
+    if ArticleVersion.objects.filter(
+        article__story=story,
+        captured_at__gte=cutoff,
+        version_reason__in=(
+            ArticleVersion.VersionReason.CORRECTION,
+            ArticleVersion.VersionReason.RETRACTION,
+        ),
+    ).exists():
+        reasons.append("Publisher correction or retraction logged")
+
+    if story.articles.filter(source__source_type=Source.SourceType.PRIMARY).exists():
+        reasons.append("Official primary-source filing present")
+
+    return reasons
+
+
 def match_rule_stories(rule: WatchRule) -> list:
     """Return matching stories newest-first within the rule's lookback window."""
-    from core.models import Source, Story
+    from core.models import ArticleVersion, Source, Story, StoryClaim
 
     cutoff = timezone.now() - timedelta(hours=rule.lookback_hours)
     qs = (
@@ -168,6 +238,17 @@ def match_rule_stories(rule: WatchRule) -> list:
         qs = qs.filter(original_reporting_count__gte=rule.min_sources)
     if rule.topic:
         qs = qs.filter(categories__slug__iexact=rule.topic)
+    if rule.region and rule.region != "global":
+        if rule.region == "nigeria":
+            qs = qs.filter(
+                Q(articles__source__country__iexact="NG")
+                | Q(articles__source__country__icontains="nigeria")
+                | Q(title__icontains="nigeria")
+                | Q(title__icontains="lagos")
+                | Q(title__icontains="abuja")
+            )
+        else:
+            qs = qs.filter(articles__source__region__iexact=rule.region)
     if rule.query:
         search_q = SearchQuery(rule.query, config="english", search_type="websearch")
         qs = qs.filter(
@@ -175,6 +256,28 @@ def match_rule_stories(rule: WatchRule) -> list:
             | Q(title__icontains=rule.query)
             | Q(summary__icontains=rule.query)
         )
+
+    if rule.triggers:
+        trigger_q = Q()
+        if "corroboration_reached" in rule.triggers:
+            trigger_q |= Q(independent_count__gte=max(rule.min_sources, 2))
+        if "dispute_detected" in rule.triggers:
+            disputed_ids = StoryClaim.objects.filter(
+                expanded_status__in=("disputed", "contradicted")
+            ).values_list("story_id", flat=True)
+            trigger_q |= Q(id__in=disputed_ids)
+        if "correction_issued" in rule.triggers:
+            corrected_ids = ArticleVersion.objects.filter(
+                captured_at__gte=cutoff,
+                version_reason__in=(
+                    ArticleVersion.VersionReason.CORRECTION,
+                    ArticleVersion.VersionReason.RETRACTION,
+                ),
+            ).values_list("article__story_id", flat=True)
+            trigger_q |= Q(id__in=corrected_ids)
+        if "primary_source_added" in rule.triggers:
+            trigger_q |= Q(articles__source__source_type=Source.SourceType.PRIMARY)
+        qs = qs.filter(trigger_q).distinct()
 
     return list(qs.order_by("-independent_count", "-last_updated_at", "-id")[: rule.max_per_run * 3])
 
@@ -293,6 +396,7 @@ def build_generic_webhook_payload(rule: WatchRule, story) -> dict[str, Any]:
     return {
         "event": "ultranews.watchlist.alert",
         "rule": rule.name,
+        "trigger_reasons": describe_trigger_reasons(story, rule),
         "story": {
             "slug": story.slug,
             "url": _story_url(story),
@@ -360,6 +464,7 @@ def dispatch_all_alerts(
         "matched": 0,
         "sent": 0,
         "skipped_duplicate": 0,
+        "skipped_quiet_hours": 0,
         "errors": [],
         "previews": [],
     }
@@ -371,6 +476,10 @@ def dispatch_all_alerts(
 
     try:
         for rule in rules:
+            if not dry_run and in_quiet_hours(rule):
+                summary["skipped_quiet_hours"] += 1
+                continue
+
             candidates = match_rule_stories(rule)
             summary["matched"] += len(candidates)
 
@@ -386,6 +495,7 @@ def dispatch_all_alerts(
                             "slug": story.slug,
                             "title": story.title,
                             "corroboration": _corroboration_badge(story),
+                            "trigger_reasons": describe_trigger_reasons(story, rule),
                             "url": _story_url(story),
                         })
                         summary["sent"] += 1

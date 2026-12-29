@@ -41,9 +41,10 @@ CLUSTER_BACKLOG_DEGRADED = 2000
 # fired on a pipeline that was working, just late. A staleness signal that cries
 # wolf gets ignored, which costs more than having none.
 #
-# 90 minutes is three missed runs — long enough that GitHub's lag alone will not
-# trip it, short enough to catch a pipeline that has actually stopped.
-INGEST_STALE_MINUTES = int(os.environ.get("INGEST_STALE_MINUTES", 90))
+# 240 minutes (4 hours) tolerates GitHub Actions' observed overnight free-tier
+# scheduler gaps (~2–4h) against an hourly cron while still tripping cleanly if
+# the pipeline genuinely stalls. Override via INGEST_STALE_MINUTES on dedicated hosts.
+INGEST_STALE_MINUTES = int(os.environ.get("INGEST_STALE_MINUTES", 240))
 
 logger = logging.getLogger(__name__)
 
@@ -1326,6 +1327,34 @@ def get_methodology_endpoint(request):
     from core.services.evidence import get_methodology
 
     return get_methodology()
+
+
+class VerifyClaimRequest(Schema):
+    claim: str = Field(..., min_length=3, max_length=500)
+    limit: int = Field(5, ge=1, le=10)
+
+
+@api.post("/verify", response=dict)
+@rate_limit(20, 60)
+def verify_claim_endpoint(request, payload: VerifyClaimRequest):
+    """
+    Atomic Claim Verification Workbench endpoint (Blueprint §4.4).
+
+    Decomposes compound claims into atomic propositions, matches them against
+    verified Wire Room story clusters using semantic + entity verification,
+    collapses syndicated wire reprints to one reporting origin, separates
+    official assertions from independent confirmation, and never marks
+    unobserved claims (`not_seen_on_wire`) as false.
+    """
+    from core.mcp import MCPValidationError, _tool_check_claim_corroboration
+
+    try:
+        return _tool_check_claim_corroboration(
+            {"claim": payload.claim.strip(), "limit": payload.limit}
+        )
+    except MCPValidationError as exc:
+        raise HttpError(400, str(exc)) from exc
+
 
 
 # ==========================================================================

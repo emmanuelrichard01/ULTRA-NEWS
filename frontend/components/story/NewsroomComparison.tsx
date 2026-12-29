@@ -1,5 +1,6 @@
 "use client";
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { NewsroomComparison as NewsroomComparisonData } from '@/lib/types';
 
@@ -144,9 +145,12 @@ export default function NewsroomComparison({
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-data text-[13px] font-semibold text-[var(--foreground)]">
+                  <Link
+                    href={`/sources/${encodeURIComponent(n.publisher_domain)}`}
+                    className="font-data text-[13px] font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
+                  >
                     {n.outlet}
-                  </span>
+                  </Link>
                   {n.parent_organization && (
                     <span className="font-data ml-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
                       ({n.parent_organization})

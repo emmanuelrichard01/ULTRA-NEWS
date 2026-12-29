@@ -769,7 +769,12 @@ def ensure_briefing_audio(
         return None
 
     existing_audio = briefing.get("audio")
-    if existing_audio and existing_audio.get("url") and not force:
+    if (
+        existing_audio
+        and existing_audio.get("url")
+        and not existing_audio.get("is_previous_edition")
+        and not force
+    ):
         return existing_audio
 
     if provider == "default":

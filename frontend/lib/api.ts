@@ -351,3 +351,71 @@ export async function fetchBriefing(
     return null;
   }
 }
+
+// ==========================================================================
+// Evidence Platform v5: Claim Verification, Source Profiles, Corrections, Method
+// ==========================================================================
+
+export async function verifyClaim(
+  claim: string,
+  limit = 5
+): Promise<import('./types').ClaimVerificationResult> {
+  const res = await fetch(`${BROWSER_API_URL}/api/v1/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ claim, limit }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(detail || `Verification failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchSourceProfile(
+  domain: string
+): Promise<import('./types').SourceProfile | null> {
+  try {
+    const res = await fetch(
+      `${API_URL}/api/v1/sources/${encodeURIComponent(domain)}/profile`,
+      { headers: serverHeaders(), next: { revalidate: 300 } }
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchCorrections(
+  options: { story?: string; reason?: string; limit?: number } = {}
+): Promise<import('./types').CorrectionsResponse | null> {
+  try {
+    const params = new URLSearchParams();
+    if (options.story) params.set('story', options.story);
+    if (options.reason) params.set('reason', options.reason);
+    if (options.limit) params.set('limit', String(options.limit));
+    const qs = params.toString();
+    const res = await fetch(
+      `${API_URL}/api/v1/corrections${qs ? `?${qs}` : ''}`,
+      { headers: serverHeaders(), next: { revalidate: 120 } }
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMethodology(): Promise<import('./types').MethodologyResponse | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/methodology`, {
+      headers: serverHeaders(),
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}

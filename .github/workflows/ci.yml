@@ -110,6 +110,8 @@ jobs:
       - run: python -m pytest -q --create-db
       - name: Evaluate two-stage clustering benchmark (62 pairs)
         run: python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.85
+      - name: Evaluate v5 editorial evidence & epistemic launch gates
+        run: python manage.py run_evals --strict
 
   frontend-build:
     runs-on: ubuntu-latest

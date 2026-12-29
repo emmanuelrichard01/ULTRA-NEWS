@@ -10,9 +10,9 @@ name: Pipeline — ingest, cluster, momentum
 
 on:
   schedule:
-    # Every 30 minutes on off-peak minutes (:11 and :41) to avoid GitHub
-    # Actions' :00/:30 scheduler contention drops.
-    - cron: '11,41 * * * *'
+    # Hourly at off-peak :17 to minimise GitHub Actions scheduler drops while
+    # keeping news, briefings, and Kokoro-82M audio fresh within free quotas.
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       backfill_days:

@@ -525,7 +525,29 @@ def build_briefing(
                 .first()
             )
             if prev_payload and (prev_payload.get("audio") or {}).get("url"):
-                inherited_audio = prev_payload["audio"]
+                inherited_audio = dict(prev_payload["audio"])
+            else:
+                # Stories rotate hourly; keep serving the latest studio recording
+                # from the last 12h with an explicit prior-edition marker until
+                # the next scheduled pipeline run synthesizes fresh audio.
+                fallback_cutoff = timezone.now() - timedelta(hours=12)
+                for snap_payload in (
+                    BriefingSnapshot.objects.filter(
+                        cache_key__startswith="briefing:v1:",
+                        created_at__gte=fallback_cutoff,
+                    )
+                    .order_by("-created_at")
+                    .values_list("payload", flat=True)[:10]
+                ):
+                    audio_obj = (snap_payload or {}).get("audio")
+                    if isinstance(audio_obj, dict) and audio_obj.get("url"):
+                        inherited_audio = {
+                            **audio_obj,
+                            "is_previous_edition": True,
+                            "recorded_at": audio_obj.get("recorded_at")
+                            or snap_payload.get("generated_at"),
+                        }
+                        break
 
             previous_for_diff = (
                 BriefingSnapshot.objects.filter(cache_key__startswith="briefing:v1:")

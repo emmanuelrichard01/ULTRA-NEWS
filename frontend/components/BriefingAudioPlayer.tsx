@@ -53,7 +53,8 @@ function formatVoiceBadge(audio: BriefingAudio): string {
   const cleanVoice = (audio.voice || "")
     .replace(/^(af|am|bf|bm)_/, "")
     .replace(/^./, (c) => c.toUpperCase());
-  return cleanVoice ? `${providerLabel} · ${cleanVoice}` : providerLabel;
+  const base = cleanVoice ? `${providerLabel} · ${cleanVoice}` : providerLabel;
+  return audio.is_previous_edition ? `${base} · Prior edition` : base;
 }
 
 interface BriefingAudioContextValue {

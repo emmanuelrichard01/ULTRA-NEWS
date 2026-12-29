@@ -801,3 +801,102 @@ def test_warm_story_audio_prioritizes_kokoro_over_gemini(monkeypatch, rich_evide
     assert voiced == 1
     assert seen_order == [["kokoro", "gemini"]]
 
+
+@pytest.mark.django_db
+def test_verify_endpoint_atomic_and_epistemic_honesty(client, rich_evidence_corpus):
+    resp = client.post(
+        "/api/v1/verify",
+        data=json.dumps({
+            "claim": "Mars parliament ratified a lunar tax treaty in 2099 while Jupiter abolished gravity across the outer rings"
+        }),
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["verdict"] == "not_seen_on_wire"
+    assert body["evidence_strength"] == "insufficient"
+    assert len(body["sub_claims"]) == 2
+    assert "not proof that the claim is false" in body["note"].lower()
+
+
+@pytest.mark.django_db
+def test_briefing_prior_edition_audio_continuity_and_refresh(rich_evidence_corpus):
+    # Create an older global snapshot with studio audio for a DIFFERENT digest.
+    BriefingSnapshot.objects.create(
+        cache_key="briefing:v1:2026122901:olddigest1234",
+        window_hours=24,
+        synthesis_type="llm",
+        payload={
+            "generated_at": timezone.now().isoformat(),
+            "items": [],
+            "audio": {
+                "url": "https://cdn.example/briefings/2026122901-olddigest1234.mp3",
+                "provider": "kokoro",
+                "voice": "bm_george",
+                "duration_sec": 95.0,
+                "chapters": [],
+            },
+        },
+    )
+    briefing = build_briefing(provider=None)
+    assert briefing["audio"] is not None
+    assert briefing["audio"]["url"].endswith("olddigest1234.mp3")
+    assert briefing["audio"]["is_previous_edition"] is True
+    assert briefing["audio"]["recorded_at"]
+
+
+@pytest.mark.django_db
+def test_meaningful_watchlist_triggers_and_quiet_hours(rich_evidence_corpus):
+    from datetime import datetime
+    from datetime import timezone as dt_tz
+
+    from core.alerts import AlertChannels, WatchRule, dispatch_all_alerts, in_quiet_hours
+
+    story = rich_evidence_corpus["story"]
+    pt_art = rich_evidence_corpus["articles"]["pt"]
+
+    # Record a formal correction version on the story so correction_issued fires
+    ArticleVersion.objects.create(
+        article=pt_art,
+        version_number=2,
+        title="Correction: CBN keeps rate at 27.5%",
+        excerpt="Editor's note: updated reserve figure.",
+        content_hash="corr-hash-2",
+        version_reason=ArticleVersion.VersionReason.CORRECTION,
+        correction_note="Updated reserve figure",
+    )
+
+    rule = WatchRule.from_dict({
+        "name": "Nigeria Corrections & Primary",
+        "region": "nigeria",
+        "min_sources": 2,
+        "triggers": ["correction_issued", "primary_source_added"],
+        "quiet_hours_utc": [22, 6],
+    })
+    assert in_quiet_hours(rule, datetime(2026, 12, 29, 23, 0, tzinfo=dt_tz.utc)) is True
+    assert in_quiet_hours(rule, datetime(2026, 12, 29, 10, 0, tzinfo=dt_tz.utc)) is False
+
+    res = dispatch_all_alerts([rule], AlertChannels(), dry_run=True)
+    assert res["sent"] == 1
+    preview = res["previews"][0]
+    assert preview["slug"] == story.slug
+    assert any("correction" in r.lower() for r in preview["trigger_reasons"])
+    assert any("primary-source" in r.lower() for r in preview["trigger_reasons"])
+
+
+def test_phase5_run_evals_command_strict_passes():
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    out = StringIO()
+    call_command("run_evals", "--strict", "--json", stdout=out)
+    report = json.loads(out.getvalue())
+    assert report["all_gates_passed"] is True
+    assert report["failed_cases"] == 0
+    assert report["total_cases"] >= 13
+    assert report["metrics"]["false_corroboration_rate"] == 0.0
+    assert report["metrics"]["syndication_collapse_accuracy"] == 1.0
+    assert report["metrics"]["epistemic_honesty_rate"] == 1.0
+
+
