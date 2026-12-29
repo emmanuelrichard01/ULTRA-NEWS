@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { BrandGlyph } from '@/components/BrandMark';
 import { EditorialCard, Reveal, RevealLine } from '@/components/EditorialMotion';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
+import SourceLogo from '@/components/SourceLogo';
 import { ArrowRight } from '@/components/icons';
 import { fetchCorrections } from '@/lib/api';
 import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
@@ -269,9 +270,11 @@ export default async function CorrectionsPage({ searchParams }: CorrectionsPageP
                         <Link
                           href={`/sources/${encodeURIComponent(item.publisher_domain)}`}
                           data-cursor="inspect"
-                          className="font-data truncate text-[12px] font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
+                          data-cursor-label="Publisher"
+                          className="font-data inline-flex items-center gap-1.5 truncate text-[12px] font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
                         >
-                          {item.outlet}
+                          <SourceLogo domain={item.publisher_domain} name={item.outlet} size="sm" />
+                          <span className="truncate">{item.outlet}</span>
                         </Link>
                         <span className="font-data hidden text-[11px] text-[var(--foreground-subtle)] sm:inline">
                           ({item.publisher_domain})

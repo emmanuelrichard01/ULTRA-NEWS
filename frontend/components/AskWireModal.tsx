@@ -7,6 +7,7 @@ import { AskSparkle } from './AskTrigger';
 import type { AskMode, AskRequest } from './AskProvider';
 import CorroborationMeter from './CorroborationMeter';
 import { GlassSlidingLens, useGlassPointer } from './LiquidGlass';
+import { SourceLogoStack } from './SourceLogo';
 import ListenButton from './story/ListenButton';
 import VoiceInput from './VoiceInput';
 import { BROWSER_API_URL } from '@/lib/api';
@@ -1264,6 +1265,14 @@ function CitationCard({
 
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           <CorroborationMeter outlets={cite.independent_count} size="sm" />
+          {cite.outlets && cite.outlets.length > 0 && (
+            <SourceLogoStack
+              sources={cite.outlets}
+              totalCount={cite.independent_count}
+              max={4}
+              size="xs"
+            />
+          )}
           {hasOriginBreakdown && (
             <span className="font-data text-[10.5px] tabular-nums text-[var(--verified-teal)]">
               {cite.original_reporting_count} orig / {cite.independent_count} total

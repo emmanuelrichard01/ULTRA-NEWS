@@ -5,6 +5,7 @@ import { useState, type CSSProperties } from 'react';
 
 import CorroborationMeter from '@/components/CorroborationMeter';
 import { Reveal } from '@/components/EditorialMotion';
+import SourceLogo from '@/components/SourceLogo';
 import { ArrowRight } from '@/components/icons';
 import { BEAT_ORDER, formatRegionLabel } from '@/lib/beat-config';
 import {
@@ -519,19 +520,22 @@ export default function TopicInsights({
                     'truncate text-[13px] font-medium text-[var(--foreground)] transition-colors';
                   return (
                     <li key={`${pub.domain || pub.name}`} className="min-w-0">
-                      <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2">
                         {pub.domain ? (
                           <Link
                             href={`/sources/${encodeURIComponent(pub.domain)}`}
                             data-cursor="inspect"
-                            className={`${nameClass} group inline-flex min-w-0 items-center gap-1 hover:text-[var(--accent)] hover:underline`}
+                            data-cursor-label="Publisher"
+                            className={`${nameClass} group inline-flex min-w-0 items-center gap-2 hover:text-[var(--accent)] hover:underline`}
                             title={`Open ${pub.name} source profile`}
                           >
+                            <SourceLogo domain={pub.domain} name={pub.name} size="sm" />
                             <span className="truncate">{pub.name}</span>
                           </Link>
                         ) : (
-                          <span className={`${nameClass} min-w-0`}>
-                            {pub.name}
+                          <span className={`${nameClass} inline-flex min-w-0 items-center gap-2`}>
+                            <SourceLogo name={pub.name} size="sm" />
+                            <span className="truncate">{pub.name}</span>
                           </span>
                         )}
                         <span className="font-data shrink-0 text-[11px] tabular-nums text-[var(--foreground-subtle)]">

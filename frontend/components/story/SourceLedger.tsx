@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 
 import { GlassSlidingLens } from '@/components/LiquidGlass';
+import SourceLogo from '@/components/SourceLogo';
 import type { StoryArticle } from '@/lib/types';
 import { PlayIcon } from '@/components/icons';
 
@@ -121,10 +122,13 @@ export default function SourceLedger({ articles }: { articles: StoryArticle[] })
           const region = outletArticles[0]?.source.region;
           return (
             <div key={outlet}>
-              <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <SourceLogo domain={domain} name={outlet} size="md" />
                 {domain ? (
                   <Link
                     href={`/sources/${encodeURIComponent(domain)}`}
+                    data-cursor="inspect"
+                    data-cursor-label="Publisher"
                     className="font-data text-[13px] font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--verified-teal)] hover:underline"
                   >
                     {outlet}

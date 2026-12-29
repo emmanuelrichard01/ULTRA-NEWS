@@ -5,6 +5,7 @@ import CitedText from '@/components/CitedText';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
 import CorroborationMeter from '@/components/CorroborationMeter';
 import NewsImage from '@/components/NewsImage';
+import { SourceLogoStack } from '@/components/SourceLogo';
 import {
   BriefingAudioDeck,
   BriefingAudioProvider,
@@ -306,10 +307,21 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
                       </p>
                     )}
 
-                    <p className="font-data mt-3.5 truncate text-[11.5px] text-[var(--foreground-subtle)]">
-                      {lead.sources.slice(0, 4).join(' · ')}
-                      {lead.independent_count > 4 && ` · +${lead.independent_count - 4} more`}
-                    </p>
+                    <div className="mt-3.5 flex min-w-0 items-center gap-2">
+                      {lead.sources.length > 0 && (
+                        <SourceLogoStack
+                          sources={lead.sources}
+                          totalCount={lead.independent_count}
+                          max={4}
+                          size="xs"
+                          showOverflow={false}
+                        />
+                      )}
+                      <p className="font-data min-w-0 truncate text-[11.5px] text-[var(--foreground-subtle)]">
+                        {lead.sources.slice(0, 4).join(' · ')}
+                        {lead.independent_count > 4 && ` · +${lead.independent_count - 4} more`}
+                      </p>
+                    </div>
                   </div>
                 </EditorialCard>
               </div>
@@ -381,11 +393,22 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
                               </p>
                             )}
 
-                            <p className="font-data mt-3 truncate text-[11.5px] text-[var(--foreground-subtle)]">
-                              {item.sources.slice(0, 4).join(' · ')}
-                              {item.independent_count > 4 &&
-                                ` · +${item.independent_count - 4} more`}
-                            </p>
+                            <div className="mt-3 flex min-w-0 items-center gap-2">
+                              {item.sources.length > 0 && (
+                                <SourceLogoStack
+                                  sources={item.sources}
+                                  totalCount={item.independent_count}
+                                  max={4}
+                                  size="xs"
+                                  showOverflow={false}
+                                />
+                              )}
+                              <p className="font-data min-w-0 truncate text-[11.5px] text-[var(--foreground-subtle)]">
+                                {item.sources.slice(0, 4).join(' · ')}
+                                {item.independent_count > 4 &&
+                                  ` · +${item.independent_count - 4} more`}
+                              </p>
+                            </div>
                           </div>
 
                           <div className="media-frame hidden aspect-[4/3] self-start sm:block">

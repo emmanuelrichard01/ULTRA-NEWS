@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { GlassSlidingLens, useGlassPointer } from './LiquidGlass';
+import SourceLogo from './SourceLogo';
 import { CATEGORY_MAP, type SourceInfo } from '@/lib/types';
 import { ArrowDown, ArrowRight, CheckIcon, DownloadIcon } from '@/components/icons';
 
@@ -717,46 +718,54 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
                     className="group block px-4 py-3.5 transition-colors duration-150 hover:bg-[var(--surface)]/75 md:grid md:grid-cols-[minmax(0,2.1fr)_5.5rem_6rem_6rem_7.5rem_6.5rem] md:items-center md:gap-3"
                   >
                     {/* Identity */}
-                    <div className="min-w-0">
-                      <div className="flex items-start justify-between gap-2 md:block">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="truncate text-[14.5px] font-medium text-[var(--foreground)] transition-colors group-hover:text-[var(--accent)]">
-                            {s.name}
+                    <div className="flex min-w-0 items-start gap-3">
+                      <SourceLogo
+                        domain={s.publisher_domain || s.url}
+                        name={s.name}
+                        size="lg"
+                        className="mt-0.5 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2 md:block">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="truncate text-[14.5px] font-medium text-[var(--foreground)] transition-colors group-hover:text-[var(--accent)]">
+                              {s.name}
+                            </span>
+                            {s.source_type === 'primary' && (
+                              <span className="font-data shrink-0 rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--verified-teal)]">
+                                Primary
+                              </span>
+                            )}
+                          </div>
+                          {/* Mobile inline health pill */}
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1.5 md:hidden"
+                            title={h.title}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${h.dot}`} aria-hidden="true" />
+                            <span className="font-data text-[11px] text-[var(--foreground-muted)]">
+                              {h.label}
+                            </span>
                           </span>
-                          {s.source_type === 'primary' && (
-                            <span className="font-data shrink-0 rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--verified-teal)]">
-                              Primary
+                        </div>
+
+                        <div className="font-data mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--foreground-subtle)]">
+                          {s.publisher_domain && (
+                            <span className="truncate text-[var(--foreground-muted)]">
+                              {s.publisher_domain}
                             </span>
                           )}
+                          {s.publisher_domain && <span aria-hidden="true">·</span>}
+                          <span>{tierLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{s.region_label}</span>
+                          {s.parent_organization && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{s.parent_organization}</span>
+                            </>
+                          )}
                         </div>
-                        {/* Mobile inline health pill */}
-                        <span
-                          className="inline-flex shrink-0 items-center gap-1.5 md:hidden"
-                          title={h.title}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${h.dot}`} aria-hidden="true" />
-                          <span className="font-data text-[11px] text-[var(--foreground-muted)]">
-                            {h.label}
-                          </span>
-                        </span>
-                      </div>
-
-                      <div className="font-data mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--foreground-subtle)]">
-                        {s.publisher_domain && (
-                          <span className="truncate text-[var(--foreground-muted)]">
-                            {s.publisher_domain}
-                          </span>
-                        )}
-                        {s.publisher_domain && <span aria-hidden="true">·</span>}
-                        <span>{tierLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{s.region_label}</span>
-                        {s.parent_organization && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate">{s.parent_organization}</span>
-                          </>
-                        )}
                       </div>
                     </div>
 

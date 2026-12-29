@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 
+import SourceLogo from '@/components/SourceLogo';
 import { groupByOutlet } from '@/lib/outlets';
 import type { StoryArticle } from '@/lib/types';
 
@@ -480,8 +481,9 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
         <figcaption className="mt-2.5 flex min-h-[2.75rem] items-start border-t border-[var(--border)] pt-2.5">
           {active ? (
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px]">
-              <span className="font-data font-semibold text-[var(--foreground)]">
-                {active.outlet}
+              <span className="font-data inline-flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
+                <SourceLogo name={active.outlet} size="sm" />
+                <span>{active.outlet}</span>
               </span>
               <span
                 className="font-data rounded-[var(--radius-chip)] px-1.5 py-[1px] text-[10px] font-medium"
@@ -543,7 +545,10 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
                   {s.count}
                 </td>
                 <td className="text-body-sm py-1.5 text-[var(--foreground)]">
-                  {s.outlet}
+                  <span className="inline-flex items-center gap-1.5">
+                    <SourceLogo name={s.outlet} size="xs" />
+                    <span>{s.outlet}</span>
+                  </span>
                   {i === 0 && (
                     <span className="font-data ml-2 text-[11px] text-[var(--accent)]">broke it</span>
                   )}

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { EditorialCard } from '@/components/EditorialMotion';
+import SourceLogo from '@/components/SourceLogo';
 import type { NewsroomComparison as NewsroomComparisonData } from '@/lib/types';
 
 /**
@@ -75,6 +76,7 @@ export default function NewsroomComparison({
             {primarySources.map((src) => (
               <li key={src.publisher_domain} className="text-[13.5px]">
                 <div className="flex flex-wrap items-center gap-2">
+                  <SourceLogo domain={src.publisher_domain} name={src.outlet} size="sm" />
                   <span className="font-data font-semibold text-[var(--foreground)]">{src.outlet}</span>
                   <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
                     {src.region}
@@ -117,13 +119,14 @@ export default function NewsroomComparison({
               type="button"
               onClick={() => toggleDomain(n.publisher_domain)}
               aria-pressed={active}
-              className={`font-data rounded-full border px-2.5 py-1 text-[11px] transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97] ${
+              className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97] ${
                 active
                   ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
                   : 'border-[var(--border)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
               }`}
             >
-              {n.outlet}
+              <SourceLogo domain={n.publisher_domain} name={n.outlet} size="xs" />
+              <span>{n.outlet}</span>
             </button>
           );
         })}
@@ -148,20 +151,23 @@ export default function NewsroomComparison({
           >
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <Link
-                    href={`/sources/${encodeURIComponent(n.publisher_domain)}`}
-                    data-cursor="inspect"
-                    data-cursor-label="Publisher"
-                    className="font-data text-[13px] font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
-                  >
-                    {n.outlet}
-                  </Link>
-                  {n.parent_organization && (
-                    <span className="font-data ml-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
-                      ({n.parent_organization})
-                    </span>
-                  )}
+                <div className="flex min-w-0 items-center gap-2">
+                  <SourceLogo domain={n.publisher_domain} name={n.outlet} size="md" />
+                  <div className="min-w-0">
+                    <Link
+                      href={`/sources/${encodeURIComponent(n.publisher_domain)}`}
+                      data-cursor="inspect"
+                      data-cursor-label="Publisher"
+                      className="font-data text-[13px] font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
+                    >
+                      {n.outlet}
+                    </Link>
+                    {n.parent_organization && (
+                      <span className="font-data ml-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
+                        ({n.parent_organization})
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {n.is_first_to_report && (

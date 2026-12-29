@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 
 import { EditorialCard, Reveal, RevealLine } from '@/components/EditorialMotion';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
+import SourceLogo from '@/components/SourceLogo';
 import { ArrowRight } from '@/components/icons';
 import { fetchSourceProfile } from '@/lib/api';
 import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
@@ -137,9 +138,17 @@ export default async function SourceProfilePage({ params }: SourceProfilePagePro
               </span>
             </div>
 
-            <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-              <RevealLine immediate>{identity.name}</RevealLine>
-            </h1>
+            <div className="flex items-center gap-4">
+              <SourceLogo
+                domain={identity.publisher_domain}
+                name={identity.name}
+                size="xl"
+                className="shadow-[var(--shadow-sm)]"
+              />
+              <h1 className="text-display-2xl font-display min-w-0 text-balance text-[var(--foreground)]">
+                <RevealLine immediate>{identity.name}</RevealLine>
+              </h1>
+            </div>
 
             <dl className="font-data mt-5 grid grid-cols-1 gap-x-6 gap-y-2 text-[12px] text-[var(--foreground-muted)] sm:grid-cols-2">
               <div className="min-w-0">

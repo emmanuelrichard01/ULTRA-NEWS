@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { BrandGlyph } from '@/components/BrandMark';
 import NewsImage from '@/components/NewsImage';
+import SourceLogo from '@/components/SourceLogo';
 import { isPlaceholderImageUrl } from '@/lib/imageHosts';
 
 export interface StoryImageOption {
@@ -149,13 +150,14 @@ export default function StoryLeadVisual({
                   onClick={() => handleCycle(idx)}
                   aria-pressed={isCurrent}
                   title={`View photograph via ${item.credit}`}
-                  className={`font-data cursor-pointer rounded-[var(--radius-pill)] px-2 py-0.5 text-[10px] transition-[background-color,color] duration-150 ${
+                  className={`font-data inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-2 py-0.5 text-[10px] transition-[background-color,color] duration-150 ${
                     isCurrent
                       ? 'bg-[#f4f1ec] font-semibold text-[#141210]'
                       : 'text-[#f4f1ec]/78 hover:bg-white/12 hover:text-[#f4f1ec]'
                   }`}
                 >
-                  {item.credit.split(' ').slice(0, 2).join(' ')}
+                  <SourceLogo name={item.credit} size="xs" />
+                  <span>{item.credit.split(' ').slice(0, 2).join(' ')}</span>
                 </button>
               );
             })}
@@ -164,9 +166,11 @@ export default function StoryLeadVisual({
       </div>
 
       <figcaption className="font-data mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-[var(--foreground-subtle)]">
-        <span>
-          Image via <strong className="font-medium text-[var(--foreground-muted)]">{activeCredit}</strong>.
-          {' '}Ultra News links to original reporting; it does not republish it.
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <span>Image via</span>
+          <SourceLogo name={activeCredit} size="xs" />
+          <strong className="font-medium text-[var(--foreground-muted)]">{activeCredit}</strong>
+          <span>· Ultra News links to original reporting; it does not republish it.</span>
         </span>
         {validGallery.length >= 2 && (
           <span className="tabular-nums text-[10.5px] opacity-80">

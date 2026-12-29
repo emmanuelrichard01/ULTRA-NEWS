@@ -25,6 +25,7 @@
  */
 
 import { ArrowRight } from '@/components/icons';
+import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
 
 interface SourceChainProps {
   /** Publishers, oldest-first, as returned by the API. */
@@ -49,24 +50,34 @@ export default function SourceChain({
 
   // ------------------------------------------------------------- inline
   //
-  // One line for list rows. The first outlet carries the emphasis; the rest are
-  // a count rather than a list, because in a feed the reader is deciding
-  // whether to open the story, not auditing it.
+  // One line for list rows. Brand logos give instant newsroom recognition; the
+  // first outlet carries the emphasis and the rest are summarised by count.
   if (variant === 'inline') {
     return (
-      <p
-        className={`font-data min-w-0 truncate text-[11px] tabular-nums text-[var(--foreground-subtle)] ${className}`}
-      >
-        <span className="font-medium text-[var(--foreground-muted)]">{first}</span>
+      <div className={`flex min-w-0 items-center gap-2 ${className}`}>
         {followerCount > 0 ? (
-          <>
-            {' broke it · '}
-            {followerCount} {followerCount === 1 ? 'outlet' : 'outlets'} followed
-          </>
+          <SourceLogoStack
+            sources={sources}
+            totalCount={total}
+            max={4}
+            size="xs"
+            showOverflow={false}
+          />
         ) : (
-          ' · sole source'
+          <SourceLogo name={first} size="xs" />
         )}
-      </p>
+        <p className="font-data min-w-0 truncate text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+          <span className="font-medium text-[var(--foreground-muted)]">{first}</span>
+          {followerCount > 0 ? (
+            <>
+              {' broke it · '}
+              {followerCount} {followerCount === 1 ? 'outlet' : 'outlets'} followed
+            </>
+          ) : (
+            ' · sole source'
+          )}
+        </p>
+      </div>
     );
   }
 
@@ -74,10 +85,11 @@ export default function SourceChain({
   //
   // The hero has room to show the sequence itself rather than summarise it.
   return (
-    <div className={`flex flex-wrap items-baseline gap-x-2.5 gap-y-1 ${className}`}>
+    <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1.5 ${className}`}>
       <span className="text-label text-[var(--foreground-subtle)]">Broke it</span>
-      <span className="font-data text-[12px] font-semibold text-[var(--foreground)]">
-        {first}
+      <span className="font-data inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--foreground)]">
+        <SourceLogo name={first} size="sm" />
+        <span>{first}</span>
       </span>
 
       {followers.length > 0 && (
@@ -86,11 +98,15 @@ export default function SourceChain({
           <span className="text-label text-[var(--foreground-subtle)]">
             then
           </span>
-          <span className="font-data text-[12px] tabular-nums text-[var(--foreground-muted)]">
-            {followers.join(' · ')}
+          <span className="font-data inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] tabular-nums text-[var(--foreground-muted)]">
+            {followers.map((outlet) => (
+              <span key={outlet} className="inline-flex items-center gap-1.5">
+                <SourceLogo name={outlet} size="xs" />
+                <span>{outlet}</span>
+              </span>
+            ))}
             {total > sources.length && (
               <span className="text-[var(--foreground-subtle)]">
-                {' '}
                 +{total - sources.length} more
               </span>
             )}

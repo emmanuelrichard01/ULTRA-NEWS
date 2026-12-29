@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { AskSparkle } from '@/components/AskTrigger';
 import { useAsk } from '@/components/AskProvider';
 import CorroborationMeter from '@/components/CorroborationMeter';
+import SourceLogo from '@/components/SourceLogo';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
 import { describeCorroboration } from '@/lib/corroboration';
 import { coverageSpread } from '@/lib/spread';
@@ -148,7 +149,7 @@ export default function StoryRail({
           <Fact label="Wire reprints" value={String(wireReprints)} />
           <Fact label="Articles" value={articleCount.toLocaleString()} />
           <Fact label="Pickup span" value={spread.hours > 0 ? spread.label : '—'} />
-          <Fact label="Broke it" value={brokenBy ?? '—'} wide />
+          <Fact label="Broke it" value={brokenBy ?? '—'} wide logoName={brokenBy ?? undefined} />
           <Fact label="First seen" value={relativeTime(new Date(firstSeenAt))} />
           <Fact label="Updated" value={relativeTime(new Date(lastUpdatedAt))} />
         </dl>
@@ -228,12 +229,26 @@ export default function StoryRail({
   );
 }
 
-function Fact({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+function Fact({
+  label,
+  value,
+  wide = false,
+  logoName,
+}: {
+  label: string;
+  value: string;
+  wide?: boolean;
+  logoName?: string;
+}) {
   return (
     <div className={wide ? 'col-span-2' : ''}>
       <dt className="text-[11px] text-[var(--foreground-subtle)]">{label}</dt>
-      <dd className="font-data mt-0.5 truncate text-[13px] text-[var(--foreground)]" suppressHydrationWarning>
-        {value}
+      <dd
+        className="font-data mt-0.5 flex items-center gap-1.5 truncate text-[13px] text-[var(--foreground)]"
+        suppressHydrationWarning
+      >
+        {logoName && <SourceLogo name={logoName} size="sm" />}
+        <span className="truncate">{value}</span>
       </dd>
     </div>
   );

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
+import SourceLogo from '@/components/SourceLogo';
 import {
   bareWord,
   distinctiveWords,
@@ -166,28 +167,38 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
           return (
             <li
               key={entry.source}
-              className={`grid gap-1.5 py-4 transition-opacity duration-200 sm:grid-cols-[11.5rem_1fr] sm:items-baseline sm:gap-5 ${
+              className={`grid gap-1.5 py-4 transition-opacity duration-200 sm:grid-cols-[12.5rem_1fr] sm:items-baseline sm:gap-5 ${
                 matchesActive ? 'opacity-100' : 'opacity-45'
               }`}
             >
-              <div className="min-w-0">
-                {domain ? (
-                  <Link
-                    href={`/sources/${encodeURIComponent(domain)}`}
-                    className="font-data text-[12px] font-semibold leading-snug text-[var(--foreground-muted)] transition-colors hover:text-[var(--verified-teal)] hover:underline"
-                  >
-                    {entry.source}
-                  </Link>
-                ) : (
-                  <span className="font-data text-[12px] font-semibold leading-snug text-[var(--foreground-muted)]">
-                    {entry.source}
-                  </span>
-                )}
-                {region && (
-                  <span className="font-data mt-0.5 block text-[10px] capitalize text-[var(--foreground-subtle)]">
-                    {region.replace(/-/g, ' ')}
-                  </span>
-                )}
+              <div className="flex min-w-0 items-start gap-2">
+                <SourceLogo
+                  domain={domain}
+                  name={entry.source}
+                  size="sm"
+                  className="mt-0.5"
+                />
+                <div className="min-w-0">
+                  {domain ? (
+                    <Link
+                      href={`/sources/${encodeURIComponent(domain)}`}
+                      data-cursor="inspect"
+                      data-cursor-label="Publisher"
+                      className="font-data block truncate text-[12px] font-semibold leading-snug text-[var(--foreground-muted)] transition-colors hover:text-[var(--verified-teal)] hover:underline"
+                    >
+                      {entry.source}
+                    </Link>
+                  ) : (
+                    <span className="font-data block truncate text-[12px] font-semibold leading-snug text-[var(--foreground-muted)]">
+                      {entry.source}
+                    </span>
+                  )}
+                  {region && (
+                    <span className="font-data mt-0.5 block text-[10px] capitalize text-[var(--foreground-subtle)]">
+                      {region.replace(/-/g, ' ')}
+                    </span>
+                  )}
+                </div>
               </div>
               <p className="text-body-md font-display leading-snug text-[var(--foreground)]">
                 {tokens.map((word, i) => {

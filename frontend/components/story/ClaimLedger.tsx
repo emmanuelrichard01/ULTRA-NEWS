@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import { GlassSlidingLens } from '@/components/LiquidGlass';
+import SourceLogo from '@/components/SourceLogo';
 import type { StoryClaimItem } from '@/lib/types';
 
 /**
@@ -378,9 +379,10 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                           target="_blank"
                           rel="noopener noreferrer"
                           data-cursor="external"
-                          className="font-data font-semibold text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--accent)]"
+                          className="font-data inline-flex items-center gap-1.5 font-semibold text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--accent)]"
                         >
-                          {ev.outlet}
+                          <SourceLogo domain={ev.publisher_domain} name={ev.outlet} size="xs" />
+                          <span>{ev.outlet}</span>
                         </a>
                         {ev.publisher_domain && (
                           <Link

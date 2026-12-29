@@ -1,4 +1,5 @@
 import CorroborationMeter from '@/components/CorroborationMeter';
+import SourceLogo from '@/components/SourceLogo';
 import { describeCorroboration } from '@/lib/corroboration';
 import { coverageSpread } from '@/lib/spread';
 import { relativeTime } from '@/lib/time';
@@ -28,10 +29,10 @@ export default function StoryGlanceMobile({
   const descriptor = describeCorroboration(independentCount);
   const spread = coverageSpread(firstSeenAt, lastUpdatedAt, independentCount);
 
-  const tiles: { label: string; value: string }[] = [
+  const tiles: { label: string; value: string; logoName?: string }[] = [
     { label: 'Articles', value: articleCount.toLocaleString() },
     ...(spread.hours > 0 ? [{ label: 'Pickup span', value: spread.label }] : []),
-    ...(brokenBy ? [{ label: 'Broke it', value: brokenBy }] : []),
+    ...(brokenBy ? [{ label: 'Broke it', value: brokenBy, logoName: brokenBy }] : []),
     { label: 'Updated', value: relativeTime(new Date(lastUpdatedAt)) },
   ];
 
@@ -61,10 +62,11 @@ export default function StoryGlanceMobile({
               {t.label}
             </span>
             <span
-              className="font-data mt-0.5 max-w-[10.5rem] truncate text-[12.5px] font-medium text-[var(--foreground)]"
+              className="font-data mt-0.5 flex max-w-[11.5rem] items-center gap-1.5 text-[12.5px] font-medium text-[var(--foreground)]"
               suppressHydrationWarning
             >
-              {t.value}
+              {t.logoName && <SourceLogo name={t.logoName} size="xs" />}
+              <span className="truncate">{t.value}</span>
             </span>
           </div>
         ))}

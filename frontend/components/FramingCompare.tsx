@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from 'react';
 
+import SourceLogo from './SourceLogo';
 import {
   distinctiveWords,
   hasDivergence,
@@ -89,8 +90,9 @@ export default function FramingCompare({
     // z-10 lifts this above the card's stretched link so it stays clickable.
     <div className="relative z-10 mt-3">
       <div className="border-l border-[var(--border-strong)] pl-3.5">
-        <p className="text-label mb-1 text-[var(--foreground-subtle)]">
-          As {current.source} headlined it
+        <p className="text-label mb-1 flex items-center gap-1.5 text-[var(--foreground-subtle)]">
+          <SourceLogo name={current.source} domain={current.url} size="xs" />
+          <span>As {current.source} headlined it</span>
         </p>
 
         {/*
@@ -145,13 +147,14 @@ export default function FramingCompare({
                 onClick={() => setActive(idx)}
                 onMouseEnter={() => setActive(idx)}
                 onFocus={() => setActive(idx)}
-                className={`font-data rounded-[var(--radius-chip)] border px-2 py-[3px] text-[11px] transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97] ${
+                className={`font-data inline-flex items-center gap-1.5 rounded-[var(--radius-chip)] border px-2 py-[3px] text-[11px] transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97] ${
                   isActive
                     ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
                     : 'border-[var(--border)] bg-transparent text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
                 }`}
               >
-                {frame.source}
+                <SourceLogo name={frame.source} domain={frame.url} size="xs" />
+                <span>{frame.source}</span>
               </button>
             );
           })}
@@ -178,8 +181,9 @@ export default function FramingCompare({
             const marks = marksFor(frame.title, distinctive);
             return (
               <div key={`all-${frame.source}-${frame.title}`}>
-                <span className="text-label block text-[var(--foreground-subtle)]">
-                  {frame.source}
+                <span className="text-label inline-flex items-center gap-1.5 text-[var(--foreground-subtle)]">
+                  <SourceLogo name={frame.source} domain={frame.url} size="xs" />
+                  <span>{frame.source}</span>
                 </span>
                 <p className="text-body-sm measure mt-0.5 font-display leading-snug text-[var(--foreground)]">
                   {tokenize(frame.title).map((word, i) =>

@@ -7,6 +7,7 @@ import { EditorialCard, Reveal } from '@/components/EditorialMotion';
 import { ArrowRight, CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import { useGlassPointer } from '@/components/LiquidGlass';
 import ListenButton from '@/components/story/ListenButton';
+import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
 import VoiceInput from '@/components/VoiceInput';
 import { verifyClaim } from '@/lib/api';
 import { relativeTime } from '@/lib/time';
@@ -736,15 +737,16 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
               <ul className="mt-1.5 space-y-2">
                 {activeItems.slice(0, 4).map((ev, i) => (
                   <li key={`${ev.url}-${i}`} className="min-w-0 text-[12px]">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <a
                         href={ev.url}
                         target="_blank"
                         rel="noopener noreferrer"
                         data-cursor="external"
-                        className="font-medium text-[var(--foreground)] hover:underline"
+                        className="inline-flex items-center gap-1.5 font-medium text-[var(--foreground)] hover:underline"
                       >
-                        {ev.outlet} ↗
+                        <SourceLogo domain={ev.publisher_domain || ev.url} name={ev.outlet} size="xs" />
+                        <span>{ev.outlet} ↗</span>
                       </a>
                       <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
                         {ev.is_syndicated
@@ -954,7 +956,7 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
                 key={`${ev.url}-${i}`}
                 className="min-w-0 border-l-2 border-[var(--border-strong)] pl-3.5 text-[13px]"
               >
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span
                     className={`font-data text-[10.5px] font-semibold uppercase tracking-wide ${STANCE_COLOR[ev.stance] ?? 'text-[var(--foreground-muted)]'}`}
                   >
@@ -962,9 +964,12 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
                   </span>
                   <Link
                     href={`/sources/${encodeURIComponent(ev.publisher_domain)}`}
-                    className="font-medium text-[var(--foreground)] hover:underline"
+                    data-cursor="inspect"
+                    data-cursor-label="Publisher"
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--foreground)] hover:underline"
                   >
-                    {ev.outlet}
+                    <SourceLogo domain={ev.publisher_domain || ev.url} name={ev.outlet} size="xs" />
+                    <span>{ev.outlet}</span>
                   </Link>
                   <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
                     {ev.is_syndicated
@@ -1608,9 +1613,18 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                           {m.title}
                         </Link>
                         {m.outlets && m.outlets.length > 0 && (
-                          <p className="font-data mt-2.5 truncate text-[11px] text-[var(--foreground-subtle)]">
-                            {m.outlets.join(' · ')}
-                          </p>
+                          <div className="mt-2.5 flex min-w-0 items-center gap-2">
+                            <SourceLogoStack
+                              sources={m.outlets}
+                              totalCount={m.independent_count}
+                              max={4}
+                              size="xs"
+                              showOverflow={false}
+                            />
+                            <p className="font-data min-w-0 truncate text-[11px] text-[var(--foreground-subtle)]">
+                              {m.outlets.join(' · ')}
+                            </p>
+                          </div>
                         )}
                         {m.last_updated_at && (
                           <p

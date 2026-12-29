@@ -3,6 +3,7 @@ import Link from 'next/link';
 import CorroborationMeter from './CorroborationMeter';
 import { EditorialCard, RevealLine } from './EditorialMotion';
 import NewsImage from './NewsImage';
+import { SourceLogoStack } from './SourceLogo';
 import VideoBadge from './VideoBadge';
 import { corroborationScale, outletPhrase } from '@/lib/corroboration';
 import { relativeTime } from '@/lib/time';
@@ -251,12 +252,22 @@ export function OverlayCard({
               {summary}
             </p>
           )}
-          <p
+          <div
             className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[#f4f1ec]/74 ${
               hero ? 'mt-3.5 text-[12.5px]' : 'mt-2 text-[11.5px]'
             }`}
           >
-            {byline && <span className="truncate font-medium text-[#f4f1ec]/88">{byline}</span>}
+            {story.sources && story.sources.length > 0 && (
+              <SourceLogoStack
+                sources={story.sources}
+                totalCount={story.independent_count}
+                max={hero ? 5 : 4}
+                size={hero ? 'sm' : 'xs'}
+                showOverflow={false}
+                ringClassName="ring-[1.5px] ring-black/70"
+              />
+            )}
+            {byline && <span className="truncate font-medium text-[#f4f1ec]/90">{byline}</span>}
             {byline && <span aria-hidden="true">·</span>}
             <Time
               iso={
@@ -267,7 +278,7 @@ export function OverlayCard({
               prefix={timePrefix}
               className="text-[11px]"
             />
-          </p>
+          </div>
         </div>
       </EditorialCard>
     </article>
@@ -343,9 +354,20 @@ export function StoryTile({
           )}
 
           {byline && (
-            <p className="font-data mt-auto truncate pt-3 text-[11px] text-[var(--foreground-subtle)]">
-              {byline}
-            </p>
+            <div className="mt-auto flex min-w-0 items-center gap-2 pt-3">
+              {story.sources && story.sources.length > 0 && (
+                <SourceLogoStack
+                  sources={story.sources}
+                  totalCount={story.independent_count}
+                  max={4}
+                  size="xs"
+                  showOverflow={false}
+                />
+              )}
+              <p className="font-data min-w-0 truncate text-[11px] text-[var(--foreground-subtle)]">
+                {byline}
+              </p>
+            </div>
           )}
         </div>
       </EditorialCard>

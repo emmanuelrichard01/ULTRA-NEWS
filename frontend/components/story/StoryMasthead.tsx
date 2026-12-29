@@ -5,6 +5,7 @@ import CategoryPill from '@/components/CategoryPill';
 import VideoBadge from '@/components/VideoBadge';
 import { RevealLine } from '@/components/EditorialMotion';
 import ShareMenu from '@/components/ShareMenu';
+import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
 import AskAboutStory from './AskAboutStory';
 import DossierExport from './DossierExport';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
@@ -210,26 +211,41 @@ export default function StoryMasthead({
         <CorroborationMeter outlets={outlets} size="lg" showLabel={false} className="shrink-0 pt-1" />
 
         <div className="min-w-0 flex-1">
-          <p className="text-[16px] leading-snug text-[var(--foreground)] sm:text-[17px]">
-            {descriptor.description(outlets)}
-          </p>
-
-          <p className="font-data mt-1.5 text-[11.5px] leading-relaxed text-[var(--foreground-muted)]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <p className="text-[16px] leading-snug text-[var(--foreground)] sm:text-[17px]">
+              {descriptor.description(outlets)}
+            </p>
             {outletNames.length > 0 && (
-              <>
+              <SourceLogoStack
+                sources={outletNames}
+                totalCount={outlets}
+                max={6}
+                size="sm"
+                ringClassName="ring-2 ring-[var(--background)]"
+              />
+            )}
+          </div>
+
+          <p className="font-data mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] leading-relaxed text-[var(--foreground-muted)]">
+            {outletNames.length > 0 && (
+              <span>
                 {outletNames.slice(0, 5).join(' · ')}
                 {outletNames.length > 5 && ` +${outletNames.length - 5} more`}
-              </>
+              </span>
             )}
             {brokenBy && (
-              <span className="text-[var(--foreground-subtle)]">
-                {outletNames.length > 0 ? ' — ' : ''}
-                First reported by {brokenBy.name}
+              <span className="inline-flex items-center gap-1.5 text-[var(--foreground-subtle)]">
+                {outletNames.length > 0 ? '— ' : ''}
+                First reported by
+                <SourceLogo name={brokenBy.name} size="xs" />
+                <strong className="font-medium text-[var(--foreground-muted)]">
+                  {brokenBy.name}
+                </strong>
               </span>
             )}
             {showSyndication && (
               <span className="text-[var(--foreground-subtle)]">
-                {' · '}
+                {'· '}
                 {`${originalCount} original, ${
                   syndicatedCount > 0
                     ? `${syndicatedCount} wire ${syndicatedCount === 1 ? 'reprint' : 'reprints'}`
@@ -239,7 +255,7 @@ export default function StoryMasthead({
             )}
             {story.source_count > outlets && (
               <span className="text-[var(--foreground-subtle)]">
-                {' · '}
+                {'· '}
                 {story.source_count} articles
               </span>
             )}

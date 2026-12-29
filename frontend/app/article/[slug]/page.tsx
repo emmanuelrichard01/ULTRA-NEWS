@@ -5,6 +5,7 @@ import Link from 'next/link';
 import CorroborationMeter from '@/components/CorroborationMeter';
 import CategoryPill from '@/components/CategoryPill';
 import NewsImage from '@/components/NewsImage';
+import SourceLogo from '@/components/SourceLogo';
 import { EditorialCard, RevealLine } from '@/components/EditorialMotion';
 import { BrandGlyph } from '@/components/BrandMark';
 import { fetchArticle } from '@/lib/api';
@@ -77,12 +78,13 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
       <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)] sm:p-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-data inline-flex items-center gap-1.5 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--foreground)]">
-              <span
-                className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"
-                aria-hidden="true"
+            <span className="font-data inline-flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--foreground)]">
+              <SourceLogo
+                domain={article.url}
+                name={article.source.name}
+                size="sm"
               />
-              {article.source.name}
+              <span>{article.source.name}</span>
             </span>
             <time
               dateTime={published.toISOString()}

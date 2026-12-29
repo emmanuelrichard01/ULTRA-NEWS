@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { formatDistanceToNow, differenceInMinutes } from 'date-fns';
 
 import { GlassSlidingLens } from '@/components/LiquidGlass';
+import SourceLogo from '@/components/SourceLogo';
 import { groupByOutlet, mergedFeedCount } from '@/lib/outlets';
 import { cleanExcerpt } from '@/lib/text';
 import type { StoryArticle } from '@/lib/types';
@@ -135,12 +136,14 @@ export default function CorroborationTimeline({
                   className="absolute -left-[29px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--accent)] bg-[var(--background)]"
                   aria-hidden="true"
                 />
-                <div className="flex flex-wrap items-baseline gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-data text-[12px] font-semibold tabular-nums text-[var(--foreground)]">
                     {ev.when}
                   </span>
-                  <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-                    per {ev.source}
+                  <span className="font-data inline-flex items-center gap-1.5 text-[11px] text-[var(--foreground-subtle)]">
+                    <span>per</span>
+                    <SourceLogo name={ev.source} size="xs" />
+                    <span>{ev.source}</span>
                   </span>
                 </div>
                 <p className="mt-1 text-[14.5px] leading-[1.6] text-[var(--foreground-muted)]">{ev.event}</p>
@@ -181,7 +184,12 @@ export default function CorroborationTimeline({
                     aria-hidden="true"
                   />
 
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <SourceLogo
+                      domain={article.source.publisher || outlet.publisher}
+                      name={outlet.name}
+                      size="sm"
+                    />
                     <span className="font-data text-[13px] font-semibold text-[var(--foreground)]">
                       {outlet.name}
                     </span>

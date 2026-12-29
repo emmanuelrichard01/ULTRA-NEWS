@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { GlassSlidingLens } from '@/components/LiquidGlass';
+import SourceLogo from '@/components/SourceLogo';
 import { groupByOutlet } from '@/lib/outlets';
+import { resolveSourceLogo } from '@/lib/sourceLogos';
 import type {
   ClaimEvidenceLink,
   NewsroomComparison,
@@ -495,22 +497,29 @@ export default function EvidenceConstellation({
       if (existing) {
         existing.publishers.push(p.key);
         existing.totalArticles += p.articleCount;
-        if (lineageGroupBy === 'origin' && p.kind === 'wire') existing.kind = 'wire';
+        if (lineageGroupBy === 'origin' && p.kind === 'wire') {
+          existing.kind = 'wire';
+          existing.sublabel = 'Shared wire pool';
+          if (p.wireCredit && !existing.label.toLowerCase().includes('wire')) {
+            existing.label = `${p.wireCredit.toUpperCase()} Wire Pool`;
+          }
+        }
       } else {
+        const isWireOrigin = p.originId.startsWith('wire:') || p.kind === 'wire';
         const label =
           lineageGroupBy === 'parent'
             ? p.parentOrg || p.name
-            : p.originId.startsWith('wire:')
-              ? `${(p.wireCredit || p.originId.slice(5)).toUpperCase()} Wire Pool`
-              : p.kind === 'primary'
-                ? p.name
+            : isWireOrigin && p.wireCredit
+              ? `${p.wireCredit.toUpperCase()} Wire Pool`
+              : p.originId.startsWith('wire:')
+                ? `${p.originId.slice(5).toUpperCase()} Wire Pool`
                 : p.name;
         const sublabel =
           lineageGroupBy === 'parent'
             ? p.parentOrg
               ? 'Parent group'
               : 'Independent'
-            : p.kind === 'wire'
+            : isWireOrigin
               ? 'Syndicated origin'
               : p.kind === 'primary'
                 ? 'Primary source'
@@ -767,7 +776,7 @@ export default function EvidenceConstellation({
       className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border)] pt-9 pb-2"
     >
       {/* Header + Lens Switcher */}
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mb-5 flex flex-col gap-3.5">
         <div>
           <p className="eyebrow mb-2">Evidence intelligence · visual audit</p>
           <h2
@@ -786,7 +795,7 @@ export default function EvidenceConstellation({
           ref={tabRef}
           role="tablist"
           aria-label="Evidence visualization lens"
-          className="glass-track inline-flex max-w-full flex-nowrap items-center gap-1 self-start overflow-x-auto rounded-[var(--radius-pill)] p-1 sm:self-auto"
+          className="glass-track inline-flex max-w-full flex-nowrap items-center gap-1 self-start overflow-x-auto rounded-[var(--radius-pill)] p-1"
         >
           <GlassSlidingLens
             containerRef={tabRef}
@@ -947,7 +956,7 @@ export default function EvidenceConstellation({
                   {auditStats.contestedClaims} contested
                 </span>
               ) : (
-                `${auditStats.corroboratedClaims} corroborated · 0 disputed`
+                `${auditStats.corroboratedClaims} verified · 0 disputed`
               )}
             </span>
           </button>
@@ -1132,6 +1141,11 @@ export default function EvidenceConstellation({
                   (activePubObj && activePubObj.groupId === grp.id);
                 const isDirect = focusedGroupId === grp.id;
                 const accent = colorForKind(grp.kind);
+                const repPub = lineage.pubNodes.find((p) => p.key === grp.publishers[0]);
+                const grpLogo =
+                  resolveSourceLogo(grp.label) ??
+                  (repPub ? resolveSourceLogo(repPub.domain, repPub.name) : null);
+                const logoY = grp.y + grp.h / 2 - 8;
 
                 return (
                   <g
@@ -1189,18 +1203,44 @@ export default function EvidenceConstellation({
                       rx="2"
                       fill={accent}
                     />
+                    {grpLogo && (
+                      <g aria-hidden="true">
+                        {grpLogo.frame === 'card' && (
+                          <rect
+                            x="19"
+                            y={logoY}
+                            width="16"
+                            height="16"
+                            rx="3.5"
+                            fill="#ffffff"
+                            stroke="var(--border)"
+                            strokeWidth="0.6"
+                          />
+                        )}
+                        <image
+                          href={grpLogo.src}
+                          x={grpLogo.padded ? 20.5 : 19}
+                          y={grpLogo.padded ? logoY + 1.5 : logoY}
+                          width={grpLogo.padded ? 13 : 16}
+                          height={grpLogo.padded ? 13 : 16}
+                          preserveAspectRatio="xMidYMid meet"
+                        />
+                      </g>
+                    )}
                     <text
-                      x="22"
+                      x={grpLogo ? 41 : 22}
                       y={grp.y + grp.h / 2 + (grp.h > 40 ? -2 : 4)}
                       fontSize="11.5"
                       fontWeight="500"
                       fill="var(--foreground)"
                     >
-                      {grp.label.length > 22 ? grp.label.slice(0, 21) + '…' : grp.label}
+                      {grp.label.length > (grp.publishers.length > 1 ? 18 : 21)
+                        ? grp.label.slice(0, grp.publishers.length > 1 ? 17 : 20) + '…'
+                        : grp.label}
                     </text>
                     {grp.h > 40 && (
                       <text
-                        x="22"
+                        x={grpLogo ? 41 : 22}
                         y={grp.y + grp.h / 2 + 12}
                         className="font-data"
                         fontSize="9.5"
@@ -1237,7 +1277,7 @@ export default function EvidenceConstellation({
                 );
               })}
 
-              {/* Right column: Publisher nodes with filing-delay telemetry (click-to-pin!) */}
+              {/* Right column: Publisher nodes with real brand logo + filing-delay telemetry */}
               {lineage.pubNodes.map((pub) => {
                 const isPinned = pinnedTarget?.type === 'pub' && pinnedTarget.key === pub.key;
                 const isHighlighted =
@@ -1247,6 +1287,8 @@ export default function EvidenceConstellation({
                 const isDirect = focusedPubKey === pub.key;
                 const accent = colorForKind(pub.kind);
                 const delayTag = formatDelay(pub.delayMinutes);
+                const pubLogo = resolveSourceLogo(pub.domain, pub.name);
+                const logoY = pub.y + pub.h / 2 - 8;
 
                 return (
                   <g
@@ -1296,15 +1338,48 @@ export default function EvidenceConstellation({
                       stroke={isPinned ? 'var(--foreground)' : isDirect ? accent : 'var(--border)'}
                       strokeWidth={isPinned ? 1.75 : isDirect ? 1.4 : 1}
                     />
-                    <circle cx="470" cy={pub.y + pub.h / 2} r="3.2" fill={accent} />
+                    <rect
+                      x="456"
+                      y={pub.y}
+                      width="3.5"
+                      height={pub.h}
+                      rx="1.75"
+                      fill={accent}
+                    />
+                    {pubLogo ? (
+                      <g aria-hidden="true">
+                        {pubLogo.frame === 'card' && (
+                          <rect
+                            x="466"
+                            y={logoY}
+                            width="16"
+                            height="16"
+                            rx="3.5"
+                            fill="#ffffff"
+                            stroke="var(--border)"
+                            strokeWidth="0.6"
+                          />
+                        )}
+                        <image
+                          href={pubLogo.src}
+                          x={pubLogo.padded ? 467.5 : 466}
+                          y={pubLogo.padded ? logoY + 1.5 : logoY}
+                          width={pubLogo.padded ? 13 : 16}
+                          height={pubLogo.padded ? 13 : 16}
+                          preserveAspectRatio="xMidYMid meet"
+                        />
+                      </g>
+                    ) : (
+                      <circle cx="472" cy={pub.y + pub.h / 2} r="3.2" fill={accent} />
+                    )}
                     <text
-                      x="480"
+                      x="488"
                       y={pub.y + pub.h / 2 + 4}
                       fontSize="11.5"
                       fontWeight={pub.isFirst ? '600' : '400'}
                       fill="var(--foreground)"
                     >
-                      {pub.name.length > 20 ? pub.name.slice(0, 19) + '…' : pub.name}
+                      {pub.name.length > 18 ? pub.name.slice(0, 17) + '…' : pub.name}
                     </text>
                     <text
                       x="682"
@@ -1343,9 +1418,10 @@ export default function EvidenceConstellation({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: colorForKind(activePubObj.kind) }}
+                    <SourceLogo
+                      domain={activePubObj.domain}
+                      name={activePubObj.name}
+                      size="md"
                     />
                     <strong className="font-data text-[12.5px] font-semibold text-[var(--foreground)]">
                       {activePubObj.name}
@@ -1409,10 +1485,7 @@ export default function EvidenceConstellation({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: colorForKind(activeGroupObj.kind) }}
-                    />
+                    <SourceLogo name={activeGroupObj.label} size="sm" />
                     <strong className="font-data text-[var(--foreground)]">
                       {activeGroupObj.label}
                     </strong>
@@ -1445,9 +1518,12 @@ export default function EvidenceConstellation({
                         data-cursor="inspect"
                         data-cursor-label="Inspect outlet"
                         onClick={() => setPinnedTarget({ type: 'pub', key: p.key })}
-                        className="font-data cursor-pointer rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                        className="font-data inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
                       >
-                        {p.name} · {formatDelay(p.delayMinutes)}
+                        <SourceLogo domain={p.domain} name={p.name} size="xs" />
+                        <span>
+                          {p.name} · {formatDelay(p.delayMinutes)}
+                        </span>
                       </button>
                     );
                   })}
@@ -1679,8 +1755,12 @@ export default function EvidenceConstellation({
                         textAnchor="middle"
                         className="font-data"
                         fontSize="10"
-                        fontWeight={selected ? '600' : '400'}
+                        fontWeight={selected ? '600' : '500'}
                         fill={active ? 'var(--foreground)' : 'var(--foreground-subtle)'}
+                        stroke="var(--background)"
+                        strokeWidth="3.5"
+                        strokeLinejoin="round"
+                        style={{ paintOrder: 'stroke' }}
                       >
                         {reg.label}
                         {isBreaking ? ' · 1st' : ''}
@@ -1734,7 +1814,7 @@ export default function EvidenceConstellation({
                 )}
               </div>
 
-              {/* Selected region outlet list with headlines + filing delay */}
+              {/* Selected region outlet list with brand logos + headlines + filing delay */}
               <div className="mt-4">
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-data text-[10px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
@@ -1754,9 +1834,10 @@ export default function EvidenceConstellation({
                           href={`/sources/${encodeURIComponent(o.domain)}`}
                           data-cursor="inspect"
                           data-cursor-label="Publisher"
-                          className="font-data truncate text-[12px] font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
+                          className="font-data inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
                         >
-                          {o.name}
+                          <SourceLogo domain={o.domain} name={o.name} size="sm" />
+                          <span className="truncate">{o.name}</span>
                         </Link>
                         <div className="font-data flex shrink-0 items-center gap-1.5 text-[10px]">
                           <span
@@ -1902,11 +1983,15 @@ export default function EvidenceConstellation({
                         href={`/sources/${encodeURIComponent(col.domain)}`}
                         data-cursor="inspect"
                         data-cursor-label="Publisher"
-                        className="block hover:text-[var(--accent)] hover:underline"
+                        className="inline-flex flex-col items-center gap-1 hover:text-[var(--accent)] hover:underline"
+                        title={col.name}
                       >
-                        {col.name.length > 13 ? col.name.slice(0, 12) + '…' : col.name}
+                        <SourceLogo domain={col.domain} name={col.name} size="md" />
+                        <span className="max-w-[4.5rem] truncate text-[10px]">
+                          {col.name.length > 11 ? col.name.slice(0, 10) + '…' : col.name}
+                        </span>
                       </Link>
-                      <span className="mt-0.5 block text-[9.5px] tabular-nums text-[var(--foreground-subtle)]">
+                      <span className="mt-0.5 block whitespace-nowrap text-[9px] tabular-nums text-[var(--foreground-subtle)]">
                         {col.count} {col.count === 1 ? 'link' : 'links'}
                       </span>
                     </th>
@@ -2071,9 +2156,14 @@ export default function EvidenceConstellation({
                       href={`/sources/${encodeURIComponent(activeEvidence.publisher_domain)}`}
                       data-cursor="inspect"
                       data-cursor-label="Publisher"
-                      className="font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
+                      className="inline-flex items-center gap-1.5 font-semibold text-[var(--foreground)] hover:text-[var(--accent)] hover:underline"
                     >
-                      {activeEvidence.outlet}
+                      <SourceLogo
+                        domain={activeEvidence.publisher_domain || activeEvidence.url}
+                        name={activeEvidence.outlet}
+                        size="sm"
+                      />
+                      <span>{activeEvidence.outlet}</span>
                     </Link>
                     <span className="text-[var(--foreground-subtle)]">
                       · {activeEvidence.evidence_class.replace(/_/g, ' ')}

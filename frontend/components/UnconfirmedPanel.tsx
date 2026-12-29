@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
+import SourceLogo from '@/components/SourceLogo';
 import { durationLabel } from '@/lib/spread';
 import type { StoryDetail } from '@/lib/types';
 
@@ -96,8 +97,9 @@ export default function UnconfirmedPanel({
                 </Link>
               </h4>
               <div className="mt-2.5 flex items-center gap-3">
-                <span className="font-data min-w-0 shrink truncate text-[11px] font-medium text-[var(--foreground-muted)]">
-                  {story.sources?.[0] ?? 'One outlet'}
+                <span className="font-data inline-flex min-w-0 shrink items-center gap-1.5 text-[11px] font-medium text-[var(--foreground-muted)]">
+                  <SourceLogo name={story.sources?.[0]} size="xs" />
+                  <span className="truncate">{story.sources?.[0] ?? 'One outlet'}</span>
                 </span>
                 <span
                   className="h-[3px] min-w-12 flex-1 overflow-hidden rounded-full bg-[var(--surface-sunken)]"

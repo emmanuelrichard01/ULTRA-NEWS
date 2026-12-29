@@ -1,3 +1,4 @@
+import SourceLogo from '@/components/SourceLogo';
 import type { ArticleCorrection, CoverageHealth } from '@/lib/types';
 
 /**
@@ -58,9 +59,10 @@ export default function CorrectionHistory({
                       target="_blank"
                       rel="noopener noreferrer"
                       data-cursor="external"
-                      className="font-data font-semibold text-[var(--foreground)] hover:text-[var(--accent)]"
+                      className="font-data inline-flex items-center gap-1.5 font-semibold text-[var(--foreground)] hover:text-[var(--accent)]"
                     >
-                      {c.outlet}
+                      <SourceLogo domain={c.url} name={c.outlet} size="xs" />
+                      <span>{c.outlet}</span>
                     </a>
                     <time
                       dateTime={c.captured_at}
