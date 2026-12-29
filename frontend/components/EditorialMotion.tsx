@@ -14,8 +14,7 @@ import { useInView } from 'react-intersection-observer';
  *     so groups feel fluid rather than metronomic, capped under 200ms.
  *   - `EditorialCard` keeps its outer hit-box stationary and lifts its inner
  *     `.editorial-card-surface` (`translateY(-2px)`), preventing pointer edge
- *     flicker while tracking subtle pointer-reactive specular rim light (`--card-x`,
- *     `--card-y`) with zero React re-renders.
+ *     flicker with clean neutral elevation and zero hover glow.
  */
 
 export const WAVE_DELAYS = [0, 55, 98, 132, 160, 182] as const;
@@ -143,41 +142,12 @@ export function EditorialCard({
   className = '',
   surfaceClassName = '',
   tone = 'elevated',
-  onPointerMove,
-  onPointerLeave,
   ...rest
 }: EditorialCardProps) {
-  const handleMove = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
-        const surface = e.currentTarget.firstElementChild as HTMLElement | null;
-        if (surface) {
-          const rect = surface.getBoundingClientRect();
-          surface.style.setProperty('--card-x', `${e.clientX - rect.left}px`);
-          surface.style.setProperty('--card-y', `${e.clientY - rect.top}px`);
-          surface.setAttribute('data-card-lit', 'true');
-        }
-      }
-      onPointerMove?.(e);
-    },
-    [onPointerMove]
-  );
-
-  const handleLeave = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const surface = e.currentTarget.firstElementChild as HTMLElement | null;
-      surface?.removeAttribute('data-card-lit');
-      onPointerLeave?.(e);
-    },
-    [onPointerLeave]
-  );
-
   return (
     <div
       data-cursor={cursor}
       data-cursor-label={cursorLabel}
-      onPointerMove={handleMove}
-      onPointerLeave={handleLeave}
       className={`editorial-card group relative ${className}`}
       {...rest}
     >

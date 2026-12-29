@@ -123,7 +123,7 @@ export default function FooterWireGlobe() {
     globeRef.current?.triggerPulse('amber');
   }, []);
 
-  // Subtle fine-pointer 3D spatial perspective tilt + optical spotlight on outer card.
+  // Subtle fine-pointer 3D spatial perspective tilt on outer observatory frame.
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
@@ -135,8 +135,6 @@ export default function FooterWireGlobe() {
       const rect = el.getBoundingClientRect();
       const px = (e.clientX - rect.left) / Math.max(1, rect.width);
       const py = (e.clientY - rect.top) / Math.max(1, rect.height);
-      el.style.setProperty('--stage-x', `${(px * 100).toFixed(1)}%`);
-      el.style.setProperty('--stage-y', `${(py * 100).toFixed(1)}%`);
       el.dataset.lit = 'true';
 
       if (!telemetry.dragging) {

@@ -194,7 +194,7 @@
   --glass-border: rgb(255 255 255 / 0.13);
   --glass-border-strong: rgb(255 255 255 / 0.22);
   --glass-specular: rgb(255 255 255 / 0.24);
-  --glass-caustic: rgb(140 190 235 / 0.12);
+  --glass-caustic: rgb(255 255 255 / 0.08);
   --glass-sheen: rgb(255 255 255 / 0.14);
   --glass-shadow-control: 0 4px 16px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.35);
   --glass-shadow-panel: 0 18px 40px -8px rgb(0 0 0 / 0.62), 0 28px 60px -16px rgb(0 0 0 / 0.55);
@@ -516,9 +516,6 @@ a {
    -------------------------------------------- */
 .ai-border {
   position: relative;
-  /* A real border, so the control is correct with no animation at all: no
-     @property, reduced motion, an old browser, or simply between passes. The
-     sweep is an enhancement on top of a finished thing, never the thing. */
   border: 1px solid var(--border);
   transition: border-color var(--duration-normal) var(--ease-out);
 }
@@ -526,120 +523,6 @@ a {
 .ai-border:hover,
 .ai-border:focus-within {
   border-color: var(--border-hover);
-}
-
-/* The travelling light. Painted over the full box, then masked to a 1px ring so
-   only the edge shows it. */
-.ai-border::before {
-  content: '';
-  position: absolute;
-  /* -1px so the ring sits ON the border rather than inside it — an absolutely
-     positioned child resolves `inset` against the padding box. */
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  pointer-events: none;
-  /* A wide, soft band rather than a narrow bright one. The hard-edged version
-     read as a flash crossing the control; spreading it over roughly a third of
-     the gradient and easing the stops makes it read as light. */
-  background-image: linear-gradient(
-    100deg,
-    transparent 30%,
-    color-mix(in srgb, var(--accent) 35%, transparent) 40%,
-    color-mix(in srgb, var(--accent) 75%, transparent) 47%,
-    color-mix(in srgb, var(--accent-secondary) 80%, transparent) 53%,
-    color-mix(in srgb, var(--accent-secondary) 30%, transparent) 60%,
-    transparent 70%
-  );
-  background-size: 220% 100%;
-  background-repeat: no-repeat;
-  /* Parked off the right edge. The idle state shows nothing. */
-  background-position: 130% 50%;
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: wire-sweep 9s var(--ease-in-out) infinite;
-}
-
-/* Crosses in the first third, then waits off-canvas. Quiet most of the time,
-   which is the correct behaviour for something sitting above a page of news. */
-@keyframes wire-sweep {
-  0% {
-    background-position: 130% 50%;
-  }
-  32% {
-    background-position: -30% 50%;
-  }
-  100% {
-    background-position: -30% 50%;
-  }
-}
-
-/* On approach the light keeps moving, slowly and evenly.
-
-   A different animation NAME rather than a different duration on the same one:
-   changing duration retimes a running animation and the highlight jumps to a
-   new position. Swapping the name restarts cleanly from 0%, and 0% is off the
-   element, so the restart itself is invisible.
-
-   The first version of this ran 1.5s with a hold at the end and an eased
-   curve, and it was too fast and too abrupt: the band shot across, stopped
-   dead, waited, then shot across again. Three separate things made it jarring
-   — the speed, the hard stop, and `ease-out` decelerating into the hold before
-   snapping back to the start.
-
-   So: more than twice as slow, `linear` so the speed never changes, and no
-   hold at all. The band crosses and the next one is already on its way in,
-   which reads as something continuously alive rather than something flashing
-   at you. */
-.ai-border:hover::before,
-.ai-border:focus-visible::before,
-.ai-border:focus-within::before {
-  animation: wire-sweep-hover 3.4s linear infinite;
-}
-
-@keyframes wire-sweep-hover {
-  from {
-    background-position: 130% 50%;
-  }
-  to {
-    background-position: -30% 50%;
-  }
-}
-
-/* A low bloom beneath the edge on approach, so the sweep reads as light rather
-   than as a coloured stroke. Kept faint — it must never compete with a
-   headline. */
-.ai-border::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--duration-normal) var(--ease-out);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent),
-    0 2px 16px color-mix(in srgb, var(--accent) 15%, transparent);
-}
-
-.ai-border:hover::after,
-.ai-border:focus-within::after {
-  opacity: 1;
-}
-
-/* Under reduced motion the ring simply never appears; the real border carries
-   the control. The blanket rule at the end of this file collapses the duration,
-   which would otherwise park the highlight mid-crossing. */
-@media (prefers-reduced-motion: reduce) {
-  .ai-border::before {
-    animation: none;
-    background-position: 130% 50%;
-  }
 }
 
 /* --------------------------------------------
@@ -1586,39 +1469,6 @@ a {
   border-radius: 0;
 }
 
-/* Pointer-reactive optical sheen overlay (0 CPU at rest) */
-.editorial-card-surface::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(
-    320px circle at var(--card-x, 50%) var(--card-y, 20%),
-    color-mix(in srgb, var(--verified-teal) 10%, var(--glass-sheen)),
-    transparent 65%
-  );
-  opacity: 0;
-  transition: opacity 280ms var(--ease-out);
-  pointer-events: none;
-  z-index: 3;
-}
-
-.dark .editorial-card-surface::before {
-  background: radial-gradient(
-    320px circle at var(--card-x, 50%) var(--card-y, 20%),
-    rgb(106 168 223 / 0.12),
-    transparent 66%
-  );
-}
-
-.editorial-card-surface[data-tone='darkroom']::before {
-  background: radial-gradient(
-    360px circle at var(--card-x, 50%) var(--card-y, 20%),
-    rgb(255 255 255 / 0.11),
-    transparent 62%
-  );
-}
-
 .editorial-card:active .editorial-card-surface {
   transform: scale(0.988);
   transition-duration: 120ms;
@@ -1642,9 +1492,6 @@ a {
     border-color: rgb(255 255 255 / 0.24);
     box-shadow: 0 22px 48px -18px rgb(0 0 0 / 0.55);
   }
-  .editorial-card-surface[data-card-lit='true']::before {
-    opacity: 1;
-  }
 }
 
 /* ============================================
@@ -1665,29 +1512,9 @@ a {
     box-shadow 260ms var(--ease-out);
 }
 
-.footer-spatial-stage::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(
-    420px circle at var(--stage-x, 50%) var(--stage-y, 40%),
-    rgb(106 168 223 / 0.12),
-    rgb(227 166 80 / 0.04) 42%,
-    transparent 70%
-  );
-  opacity: 0;
-  transition: opacity 280ms var(--ease-out);
-  pointer-events: none;
-  z-index: 2;
-}
-
 @media (hover: hover) and (pointer: fine) {
   .footer-spatial-stage[data-lit='true'] {
     border-color: rgb(255 255 255 / 0.22);
-  }
-  .footer-spatial-stage[data-lit='true']::before {
-    opacity: 1;
   }
 }
 
@@ -2277,7 +2104,7 @@ html[data-intro='exiting'] .editorial-preloader,
    ============================================ */
 .editorial-cursor-ring {
   border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent);
-  background: color-mix(in srgb, var(--verified-teal) 4%, transparent);
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
   opacity: 0;
   will-change: transform, opacity;
   transition:
@@ -2304,8 +2131,8 @@ html[data-intro='exiting'] .editorial-preloader,
   height: 34px;
   margin-left: -17px;
   margin-top: -17px;
-  border-color: color-mix(in srgb, var(--verified-teal) 52%, var(--foreground));
-  background: color-mix(in srgb, var(--verified-teal) 8%, transparent);
+  border-color: color-mix(in srgb, var(--foreground) 46%, transparent);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 
 .editorial-cursor-ring[data-pressed='true'] {

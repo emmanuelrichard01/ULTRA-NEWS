@@ -68,16 +68,6 @@ export function FooterCommandCard() {
 
   return (
     <div
-      onPointerMove={(e) => {
-        if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-        const rect = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.style.setProperty('--card-x', `${e.clientX - rect.left}px`);
-        e.currentTarget.style.setProperty('--card-y', `${e.clientY - rect.top}px`);
-        e.currentTarget.setAttribute('data-card-lit', 'true');
-      }}
-      onPointerLeave={(e) => {
-        e.currentTarget.removeAttribute('data-card-lit');
-      }}
       data-tone="darkroom"
       className="editorial-card-surface w-full min-w-0 rounded-2xl border border-white/12 bg-white/[0.03] p-4 shadow-[inset_0_1px_0_rgb(255_255_255/0.09),0_20px_48px_-20px_rgb(0_0_0/0.65)] backdrop-blur-md sm:p-5"
     >

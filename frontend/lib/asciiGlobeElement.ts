@@ -968,7 +968,7 @@ export function registerUltraWireGlobe(): void {
                 ? `rgba(227, 166, 80, ${Math.min(1, 0.55 + waveEnergy * 0.45).toFixed(3)})`
                 : `rgba(126, 192, 246, ${Math.min(1, 0.55 + waveEnergy * 0.45).toFixed(3)})`;
           } else if (pointerBoost > 0.18) {
-            fill = `rgba(143, 195, 238, ${Math.min(1, 0.58 + pointerBoost * 0.42).toFixed(3)})`;
+            fill = `rgba(244, 241, 236, ${Math.min(1, 0.68 + pointerBoost * 0.32).toFixed(3)})`;
           } else if (rim > 0.45) {
             fill = `rgba(126, 184, 232, ${Math.min(0.92, 0.42 + rim * 0.45).toFixed(3)})`;
           } else if (this.mode === 'signal') {
@@ -994,7 +994,7 @@ export function registerUltraWireGlobe(): void {
                 ? `rgba(227, 166, 80, ${a.toFixed(3)})`
                 : `rgba(106, 168, 223, ${a.toFixed(3)})`
               : pointerBoost > 0.18
-                ? `rgba(106, 168, 223, ${a.toFixed(3)})`
+                ? `rgba(244, 241, 236, ${(a * 0.85).toFixed(3)})`
                 : `rgba(106, 168, 223, ${(a * 0.72).toFixed(3)})`;
         }
 
