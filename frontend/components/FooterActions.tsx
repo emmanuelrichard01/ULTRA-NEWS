@@ -67,29 +67,44 @@ export function FooterCommandCard() {
   }, []);
 
   return (
-    <div className="w-full min-w-0 rounded-2xl border border-white/12 bg-white/[0.03] p-4 shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_20px_48px_-20px_rgb(0_0_0/0.65)] backdrop-blur-md sm:p-5">
+    <div
+      onPointerMove={(e) => {
+        if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.style.setProperty('--card-x', `${e.clientX - rect.left}px`);
+        e.currentTarget.style.setProperty('--card-y', `${e.clientY - rect.top}px`);
+        e.currentTarget.setAttribute('data-card-lit', 'true');
+      }}
+      onPointerLeave={(e) => {
+        e.currentTarget.removeAttribute('data-card-lit');
+      }}
+      data-tone="darkroom"
+      className="editorial-card-surface w-full min-w-0 rounded-2xl border border-white/12 bg-white/[0.03] p-4 shadow-[inset_0_1px_0_rgb(255_255_255/0.09),0_20px_48px_-20px_rgb(0_0_0/0.65)] backdrop-blur-md sm:p-5"
+    >
       <div className="space-y-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className="live-dot"
-            style={{ background: 'var(--verified-teal)' }}
-            aria-hidden="true"
-          />
-          <span className="font-data truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f1ec]/85">
-            Agent &amp; Research Access · MCP 5.0.0
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className="live-dot"
+              style={{ background: 'var(--verified-teal)' }}
+              aria-hidden="true"
+            />
+            <span className="font-data truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f1ec]/85">
+              Agent &amp; Research Access · MCP 5.0.0
+            </span>
+          </div>
+          <span className="font-data shrink-0 rounded-full border border-[#6aa8df]/30 bg-[#6aa8df]/10 px-2 py-0.5 text-[10px] text-[#8fc3ee]">
+            Zero auth
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <span className="font-data shrink-0 rounded-full border border-[#6aa8df]/30 bg-[#6aa8df]/10 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
-            Read-only · Zero auth
-          </span>
           <span className="font-data text-[10.5px] text-[#f4f1ec]/58">
-            13 tools · Streamable HTTP
+            13 read-only evidence tools · Streamable HTTP
           </span>
         </div>
       </div>
 
-      <div className="mt-3.5 flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-black/45 p-1.5 pl-3 transition-colors hover:border-white/20 focus-within:border-white/28">
+      <div className="mt-3 flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-black/45 p-1.5 pl-3 transition-colors hover:border-white/20 focus-within:border-white/28">
         <code
           title={MCP_ENDPOINT}
           className="font-data min-w-0 flex-1 truncate text-[12px] text-[#f4f1ec]/88 select-all"
@@ -99,6 +114,7 @@ export function FooterCommandCard() {
         <button
           type="button"
           onClick={handleCopy}
+          data-cursor="copy"
           aria-label={copied ? 'MCP endpoint copied to clipboard' : 'Copy MCP endpoint URL'}
           className={`font-data inline-flex min-w-[82px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,border-color,color,transform,scale] duration-150 ease-[var(--ease-out)] active:scale-[0.97] ${
             copied
@@ -154,6 +170,7 @@ export function FooterCommandCard() {
         <button
           type="button"
           onClick={() => openAsk()}
+          data-cursor="ask"
           className="group inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#f4f1ec] px-3.5 py-2 text-[12.5px] font-medium text-[#0e0d0c] transition-[background-color,border-color,color,transform,scale] duration-150 ease-[var(--ease-out)] hover:bg-white active:scale-[0.97]"
         >
           <AskSparkle className="h-3.5 w-3.5 shrink-0 text-[#17557f] transition-transform duration-500 [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
@@ -164,6 +181,7 @@ export function FooterCommandCard() {
         </button>
         <Link
           href="/verify"
+          data-cursor="verify"
           className="group inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.04] px-3.5 py-2 text-[12.5px] font-medium text-[#f4f1ec]/90 transition-[background-color,border-color,color,transform,scale] duration-150 ease-[var(--ease-out)] hover:border-white/30 hover:bg-white/[0.1] hover:text-white active:scale-[0.97]"
         >
           <span>Verify a claim</span>

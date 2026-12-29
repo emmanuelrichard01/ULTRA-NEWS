@@ -4,25 +4,21 @@ import { EDITIONS_BY_SLUG, editionHref } from '@/lib/editions';
 import { CATEGORY_MAP, topicHue } from '@/lib/types';
 import { BrandGlyph } from './BrandMark';
 import { FooterBackToTop, FooterCommandCard, FooterReplayIntro } from './FooterActions';
+import FooterWireGlobe from './FooterWireGlobe';
 
 /**
- * The closing band — 2027 darkroom editorial platform colophon.
+ * The closing band — 2027 darkroom spatial observatory & editorial colophon.
  *
  * Set on the fixed inverse darkroom ground (`#0e0d0c`), bridged from daylight
  * archival paper via `.footer-bridge` and `.prism-hairline`, so every page ends
  * with unmistakable editorial weight. Keeps zero client JavaScript of its own:
- * only the interactive MCP copy / Wire Room / Back-to-top controls live in the
- * sibling `FooterActions` client boundary.
- *
- * Carries what nowhere else does: the corroboration meter + wire-syndication
- * collapse legend, live platform pointers, the full directory of editions,
- * beats, evidence surfaces, developer interfaces, and the epistemic pledge on
- * what a corroboration count can and cannot tell you.
+ * interactive MCP/Wire Room controls live in `FooterActions`, and the 3D
+ * sphere-projected ASCII Web Component lives in `FooterWireGlobe`.
  */
 
 const PLATFORM_STATUS = [
   { label: 'Evidence Graph v5', href: '/methodology', live: true },
-  { label: '13/13 Eval Gates', href: '/methodology', live: false },
+  { label: '13/13 Eval Gates', href: '/methodology#evals', live: false },
   { label: '56 Monitored Feeds', href: '/sources', live: false },
   { label: 'MCP 5.0.0 Live', href: '/methodology#mcp', live: false },
 ];
@@ -107,60 +103,75 @@ export default function Footer() {
           `--signal-amber`, `--topic-*`, and focus rings render at calibrated
           darkroom luminance in both Light and Dark themes. */}
       <footer className="dark relative overflow-x-clip bg-[#0e0d0c] text-[#f4f1ec]">
+        {/* Ambient spatial dome glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(58%_100%_at_18%_0%,rgba(106,168,223,0.065),transparent_70%),radial-gradient(48%_90%_at_86%_0%,rgba(227,166,80,0.045),transparent_68%)]"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] bg-[radial-gradient(52%_82%_at_76%_24%,rgba(106,168,223,0.085),transparent_68%),radial-gradient(46%_70%_at_16%_8%,rgba(227,166,80,0.048),transparent_66%)]"
         />
 
         <div className="relative mx-auto max-w-[var(--page-max)] px-4 pb-12 pt-14 sm:px-6 sm:pt-16">
-          {/* Band 1 — Architectural Masthead & Command Band */}
-          <div className="flex flex-col gap-10 border-b border-white/10 pb-12 lg:flex-row lg:items-end lg:justify-between">
-            <div className="min-w-0 flex-1">
-              <Link
-                href="/"
-                aria-label="Ultra News home"
-                translate="no"
-                className="group inline-flex items-center gap-4 sm:gap-5"
-              >
-                <BrandGlyph size={48} variant="interactive" className="hidden sm:inline-flex" />
-                <span className="font-display block text-[clamp(3.25rem,9vw,7.5rem)] leading-[0.9] tracking-[-0.03em] text-[#f4f1ec]">
-                  Ultra{' '}
-                  <span className="italic text-[#f4f1ec]/58 transition-colors duration-300 group-hover:text-[#f4f1ec]/80">
-                    News
+          {/* Band 1 — Spatial Observatory & Editorial Command Stage */}
+          <div className="grid gap-10 border-b border-white/10 pb-12 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.04fr)] lg:items-center lg:gap-12">
+            {/* Left — Editorial Masthead, Live Status & MCP Command Deck */}
+            <div className="flex min-w-0 flex-col justify-between gap-7">
+              <div>
+                <p className="font-data mb-4 flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-[#f4f1ec]/50">
+                  <span className="h-[1px] w-5 bg-[#6aa8df]/70" aria-hidden="true" />
+                  <span>Open Evidence Wire · Global Corroboration</span>
+                </p>
+
+                <Link
+                  href="/"
+                  aria-label="Ultra News home"
+                  translate="no"
+                  className="group inline-flex items-center gap-4"
+                >
+                  <BrandGlyph size={44} variant="interactive" className="shrink-0" />
+                  <span className="font-display block text-[clamp(2.85rem,6vw,5.25rem)] leading-[0.9] tracking-[-0.03em] text-[#f4f1ec]">
+                    Ultra{' '}
+                    <span className="italic text-[#f4f1ec]/58 transition-colors duration-300 group-hover:text-[#f4f1ec]/85">
+                      News
+                    </span>
                   </span>
-                </span>
-              </Link>
+                </Link>
 
-              <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-[#f4f1ec]/72">
-                Evidence-first news intelligence — grouping global coverage by independent
-                reporting origins, collapsing wire syndication, and auditing every claim openly.
-              </p>
+                <p className="mt-4 max-w-lg text-[14.5px] leading-relaxed text-[#f4f1ec]/72">
+                  Evidence-first news intelligence — grouping global coverage by independent
+                  reporting origins, collapsing wire syndication, and auditing every claim openly.
+                </p>
 
-              {/* Live Platform Status Strip */}
-              <div
-                aria-label="Platform capabilities"
-                className="mt-6 flex flex-wrap items-center gap-2"
-              >
-                {PLATFORM_STATUS.map((item) => (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.035] px-3 py-1 text-[11px] text-[#f4f1ec]/78 transition-colors hover:border-white/28 hover:bg-white/[0.08] hover:text-[#f4f1ec]"
-                  >
-                    {item.live ? (
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--verified-teal)]"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    <span>{item.label}</span>
-                  </Link>
-                ))}
+                {/* Live Platform Status Strip */}
+                <div
+                  aria-label="Platform capabilities"
+                  className="mt-5 flex flex-wrap items-center gap-2"
+                >
+                  {PLATFORM_STATUS.map((item) => (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      data-cursor="inspect"
+                      className="font-data inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.035] px-3 py-1 text-[11px] text-[#f4f1ec]/78 transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-out)] hover:border-white/28 hover:bg-white/[0.08] hover:text-[#f4f1ec] active:scale-[0.97]"
+                    >
+                      {item.live ? (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--verified-teal)]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <span>{item.label}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              <div className="w-full max-w-[460px] min-w-0">
+                <FooterCommandCard />
               </div>
             </div>
 
-            <div className="w-full min-w-0 lg:w-[400px] lg:shrink-0">
-              <FooterCommandCard />
+            {/* Right — Interactive 3D Sphere-Projected ASCII Web Component Observatory */}
+            <div className="w-full min-w-0">
+              <FooterWireGlobe />
             </div>
           </div>
 

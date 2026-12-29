@@ -1654,6 +1654,70 @@ a {
   min-height: calc(100svh - var(--header-h) - 3.5rem);
 }
 
+/* ============================================
+   Footer 3D Spatial Observatory Stage
+   ============================================ */
+.footer-spatial-stage {
+  transform-style: preserve-3d;
+  transition:
+    transform 360ms var(--ease-out),
+    border-color 240ms var(--ease-out),
+    box-shadow 260ms var(--ease-out);
+}
+
+.footer-spatial-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--stage-x, 50%) var(--stage-y, 40%),
+    rgb(106 168 223 / 0.12),
+    rgb(227 166 80 / 0.04) 42%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 280ms var(--ease-out);
+  pointer-events: none;
+  z-index: 2;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .footer-spatial-stage[data-lit='true'] {
+    border-color: rgb(255 255 255 / 0.22);
+  }
+  .footer-spatial-stage[data-lit='true']::before {
+    opacity: 1;
+  }
+}
+
+.footer-corner-tick {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  z-index: 12;
+  opacity: 0.32;
+}
+.footer-corner-tick::before,
+.footer-corner-tick::after {
+  content: '';
+  position: absolute;
+  background: #6aa8df;
+}
+.footer-corner-tick::before {
+  left: 4px;
+  top: 0;
+  width: 1px;
+  height: 9px;
+}
+.footer-corner-tick::after {
+  top: 4px;
+  left: 0;
+  height: 1px;
+  width: 9px;
+}
+
 .glass-header[data-stuck='true'] {
   background: var(--glass-dock-bg);
   border-bottom-color: var(--glass-border);
@@ -2347,6 +2411,7 @@ html[data-intro='exiting'] .editorial-preloader,
   .pill:active,
   .editorial-card:hover .editorial-card-surface,
   .editorial-card:active .editorial-card-surface,
+  .footer-spatial-stage,
   .group:hover .brand-glyph-interactive .brand-beacon-group,
   .brand-glyph-interactive:hover .brand-beacon-group,
   .group:hover .nudge-arrow,
