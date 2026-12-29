@@ -879,8 +879,6 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
     <li>
       <EditorialCard
         tone="elevated"
-        cursor="inspect"
-        cursorLabel={evidence.length > 0 ? (open ? 'Collapse' : 'Inspect') : 'Proposition'}
         className="[&:active>.editorial-card-surface]:!transform-none"
         surfaceClassName="p-4 sm:p-5"
       >
@@ -916,6 +914,8 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
           {evidence.length > 0 && (
             <button
               type="button"
+              data-cursor="inspect"
+              data-cursor-label={open ? 'Collapse' : 'Inspect links'}
               onClick={() => setOpen((v) => !v)}
               aria-expanded={open}
               className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/75 px-2.5 py-1 text-[11px] text-[var(--foreground-muted)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"

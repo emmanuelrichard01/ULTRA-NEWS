@@ -289,10 +289,7 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
         </div>
       </div>
 
-      <figure
-        data-cursor="inspect"
-        className="m-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6"
-      >
+      <figure className="m-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="h-auto w-full overflow-visible"
@@ -441,6 +438,8 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
                   fill="transparent"
                   tabIndex={0}
                   role="button"
+                  data-cursor="inspect"
+                  data-cursor-label={s.outlet}
                   aria-label={`${s.outlet}, ${s.isWireOnly ? 'wire reprint' : 'original reporting'}, newsroom ${s.count} of ${maxCount}, published ${s.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}`}
                   onClick={() => setHovered((curr) => (curr === i ? null : i))}
                   onMouseEnter={() => setHovered(i)}

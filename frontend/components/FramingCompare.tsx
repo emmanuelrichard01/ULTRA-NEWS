@@ -87,7 +87,7 @@ export default function FramingCompare({
 
   return (
     // z-10 lifts this above the card's stretched link so it stays clickable.
-    <div data-cursor="compare" className="relative z-10 mt-3">
+    <div className="relative z-10 mt-3">
       <div className="border-l border-[var(--border-strong)] pl-3.5">
         <p className="text-label mb-1 text-[var(--foreground-subtle)]">
           As {current.source} headlined it
@@ -140,6 +140,7 @@ export default function FramingCompare({
                 key={`${frame.source}-${idx}`}
                 type="button"
                 role="tab"
+                data-cursor="compare"
                 aria-selected={isActive}
                 onClick={() => setActive(idx)}
                 onMouseEnter={() => setActive(idx)}
@@ -158,6 +159,7 @@ export default function FramingCompare({
 
         <button
           type="button"
+          data-cursor="compare"
           onClick={() => setIsExpanded((v) => !v)}
           aria-expanded={isExpanded}
           aria-controls={panelId}

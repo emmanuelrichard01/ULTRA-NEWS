@@ -185,7 +185,6 @@ export default async function RssAndRegistryPage() {
           <Reveal immediate index={3}>
             <EditorialCard
               tone="elevated"
-              cursor="copy"
               className="h-full"
               surfaceClassName="p-5"
             >
@@ -197,7 +196,6 @@ export default async function RssAndRegistryPage() {
           <Reveal immediate index={4}>
             <EditorialCard
               tone="elevated"
-              cursor="listen"
               className="h-full"
               surfaceClassName="flex flex-col justify-between gap-4 p-5"
             >

@@ -160,7 +160,6 @@ export default function SubscribePage() {
           <Reveal immediate index={1}>
             <EditorialCard
               tone="elevated"
-              cursor="listen"
               className="h-full"
               surfaceClassName="flex flex-col justify-between gap-5 p-5 sm:p-6"
             >
@@ -209,6 +208,7 @@ export default function SubscribePage() {
                 </a>
                 <Link
                   href="/briefing"
+                  data-cursor="listen"
                   className="font-data group inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--foreground)] hover:text-[var(--accent)]"
                 >
                   Listen in browser
@@ -285,7 +285,6 @@ export default function SubscribePage() {
           <Reveal immediate index={3}>
             <EditorialCard
               tone="glass"
-              cursor="read"
               className="h-full"
               surfaceClassName="flex flex-col justify-between gap-5 p-5 sm:p-6"
             >

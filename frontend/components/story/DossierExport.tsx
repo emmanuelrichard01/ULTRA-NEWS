@@ -103,7 +103,8 @@ export default function DossierExport({
       </button>
       <button
         type="button"
-        data-cursor="inspect"
+        data-cursor="copy"
+        data-cursor-label="Download JSON"
         onClick={() =>
           downloadBlob(
             `${story.slug}-dossier.json`,

@@ -244,9 +244,7 @@ export default function StoryCard({
             <div className="mt-3 flex flex-col gap-1.5">
               {attribution('inline')}
               {framingPreview.length > 0 && (
-                <div data-cursor="compare">
-                  <FramingCompare framings={framingPreview} />
-                </div>
+                <FramingCompare framings={framingPreview} />
               )}
             </div>
           </div>

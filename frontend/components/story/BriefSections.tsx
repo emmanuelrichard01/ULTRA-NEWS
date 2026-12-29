@@ -39,7 +39,6 @@ export function KeyFacts({
             <li key={i} className="flex">
               <EditorialCard
                 tone="elevated"
-                cursor="inspect"
                 className="w-full"
                 surfaceClassName="flex flex-col p-4"
               >

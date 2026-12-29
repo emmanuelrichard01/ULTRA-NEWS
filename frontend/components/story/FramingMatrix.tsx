@@ -154,7 +154,7 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
         </div>
       )}
 
-      <ul data-cursor="compare" className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+      <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
         {visible.map((entry) => {
           const marks = marksFor(entry.title, distinctive);
           const tokens = tokenize(entry.title);

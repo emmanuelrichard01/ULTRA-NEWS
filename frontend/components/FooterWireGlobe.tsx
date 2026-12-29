@@ -258,6 +258,7 @@ export default function FooterWireGlobe() {
         <div
           className="relative h-[272px] w-full sm:h-[308px]"
           data-cursor="inspect"
+          data-cursor-interactive="true"
           data-cursor-label={telemetry.dragging ? 'Orbiting' : 'Drag · Ping'}
         >
           {/* Architectural registration crosshairs cleanly framing the 3D viewport */}

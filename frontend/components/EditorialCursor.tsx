@@ -95,7 +95,7 @@ export default function EditorialCursor() {
       if (!rafId) rafId = requestAnimationFrame(tick);
     };
 
-    const inspectTarget = (el: HTMLElement | null) => {
+    const inspectTarget = (el: Element | null) => {
       if (!el) {
         mode = 'idle';
         currentLabel = '';
@@ -113,11 +113,19 @@ export default function EditorialCursor() {
         return;
       }
 
-      const cursorEl = el.closest<HTMLElement>('[data-cursor]');
-      const cursorKey = cursorEl?.dataset.cursor;
-      if (cursorKey && CURSOR_LABELS[cursorKey]) {
+      const cursorEl = el.closest('[data-cursor]');
+      const cursorKey = cursorEl?.getAttribute('data-cursor') ?? null;
+      const isActionableCursorEl = Boolean(
+        cursorEl &&
+          (cursorEl.matches(
+            'a, button, summary, [role="button"], [role="tab"], [tabindex="0"], [data-cursor-interactive="true"]'
+          ) ||
+            Boolean(cursorEl.querySelector(':scope .headline-link, :scope > a[href]')))
+      );
+      if (cursorKey && CURSOR_LABELS[cursorKey] && isActionableCursorEl) {
         mode = 'pill';
-        const nextLabel = cursorEl?.dataset.cursorLabel || CURSOR_LABELS[cursorKey];
+        const nextLabel =
+          cursorEl?.getAttribute('data-cursor-label') || CURSOR_LABELS[cursorKey];
         if (nextLabel !== currentLabel) {
           currentLabel = nextLabel;
           pillText.textContent = nextLabel;
@@ -150,7 +158,7 @@ export default function EditorialCursor() {
         pillY = mouseY;
         visible = true;
       }
-      inspectTarget(e.target as HTMLElement | null);
+      inspectTarget(e.target instanceof Element ? e.target : null);
       ensureLoop();
     };
 

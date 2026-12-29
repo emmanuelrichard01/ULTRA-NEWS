@@ -780,7 +780,6 @@ function VelocityChart({
     >
       <svg
         viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-        data-cursor="inspect"
         className="h-auto w-full overflow-visible"
         role="group"
         aria-label={`Interactive ${series.length}-day beat velocity chart`}
@@ -941,6 +940,8 @@ function VelocityChart({
             fill="transparent"
             tabIndex={0}
             role="button"
+            data-cursor="inspect"
+            data-cursor-label={`${pt.label.short} · ${pt.value}`}
             aria-label={`${pt.label.full}: ${pt.value} ${pt.value === 1 ? 'story' : 'stories'}`}
             onMouseEnter={() => setActiveIndex(pt.i)}
             onFocus={() => setActiveIndex(pt.i)}

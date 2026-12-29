@@ -144,7 +144,6 @@ export default function NewsroomComparison({
           <EditorialCard
             key={n.publisher_domain}
             tone="elevated"
-            cursor="compare"
             surfaceClassName="flex flex-col justify-between p-4"
           >
             <div>
@@ -152,6 +151,8 @@ export default function NewsroomComparison({
                 <div className="min-w-0">
                   <Link
                     href={`/sources/${encodeURIComponent(n.publisher_domain)}`}
+                    data-cursor="inspect"
+                    data-cursor-label="Publisher"
                     className="font-data text-[13px] font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--accent)] hover:underline"
                   >
                     {n.outlet}
