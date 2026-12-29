@@ -56,12 +56,6 @@ export default function EditionBar({
       <div className="border-b border-[var(--border)] pb-4 sm:pb-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
-            <p className="eyebrow mb-2">
-              {titleOverride ? 'Topic' : current.name}
-              <span className="text-[var(--foreground-subtle)]">
-                · {current.rubric}
-              </span>
-            </p>
             <Heading
               className={`font-display text-balance text-[var(--foreground)] ${
                 asSection

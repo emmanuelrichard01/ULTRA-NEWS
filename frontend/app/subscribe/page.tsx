@@ -61,12 +61,8 @@ export default function SubscribePage() {
       {/* Opening svh Follow the Wire Hub */}
       <section className="svh-stage flex flex-col justify-between gap-8 border-b border-[var(--border)] pb-12">
         <header className="max-w-3xl">
-          <p className="eyebrow mb-3">Direct Syndication · Zero Accounts · Zero Tracking</p>
           <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-            <RevealLine immediate>
-              Follow{' '}
-              <span className="italic text-[var(--foreground-muted)]">the wire.</span>
-            </RevealLine>
+            <RevealLine immediate>Follow the wire.</RevealLine>
           </h1>
           <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
             Pick the channel that fits your workflow. Every feed preserves independent outlet counts
@@ -85,8 +81,8 @@ export default function SubscribePage() {
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                    01 · RSS Readers
+                  <span className="font-data text-[10.5px] font-medium uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+                    RSS Readers
                   </span>
                   <span className="font-data rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
                     3 editions + 9 beats
@@ -165,8 +161,8 @@ export default function SubscribePage() {
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--verified-teal)]">
-                    02 · Audio Feed
+                  <span className="font-data text-[10.5px] font-medium uppercase tracking-[0.08em] text-[var(--verified-teal)]">
+                    Audio Feed
                   </span>
                   <span className="font-data rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2.5 py-0.5 text-[10.5px] text-[var(--verified-teal)]">
                     Studio AI · -16 LUFS
@@ -227,13 +223,8 @@ export default function SubscribePage() {
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-data inline-flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f1ec]/75">
-                    <span
-                      className="live-dot"
-                      style={{ background: 'var(--verified-teal)' }}
-                      aria-hidden="true"
-                    />
-                    03 · AI Agents
+                  <span className="font-data text-[10.5px] font-medium uppercase tracking-[0.08em] text-[#f4f1ec]/70">
+                    AI Agents
                   </span>
                   <span className="font-data rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
                     MCP 5.0.0 · 13 tools
@@ -290,8 +281,8 @@ export default function SubscribePage() {
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                    04 · Morning Habit
+                  <span className="font-data text-[10.5px] font-medium uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+                    Daily Digest
                   </span>
                   <span className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground)]">
                     2-minute digest
@@ -328,7 +319,6 @@ export default function SubscribePage() {
         <EditorialCard tone="elevated" surfaceClassName="p-6 sm:p-8">
           <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
             <div className="min-w-0">
-              <p className="eyebrow mb-2">Email Digests</p>
               <h2 className="text-display-md font-display text-[var(--foreground)]">
                 Why there is no email signup box
               </h2>

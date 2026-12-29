@@ -98,7 +98,7 @@ export default function StoryLeadVisual({
     return (
       <div
         aria-hidden="true"
-        className="relative mt-6 flex min-h-[7.5rem] items-end justify-between overflow-hidden rounded-[var(--radius-media)] bg-[radial-gradient(120%_95%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_42%,#0e0d0c)_0%,#0e0d0c_66%)] px-5 py-5 text-[#f4f1ec] sm:min-h-[8.5rem] sm:px-7"
+        className="relative mt-6 flex min-h-[7.5rem] items-end justify-between overflow-hidden rounded-[var(--radius-media)] border border-white/10 bg-[#0e0d0c] px-5 py-5 text-[#f4f1ec] sm:min-h-[8.5rem] sm:px-7"
       >
         <div className="relative z-10 min-w-0">
           <p className="font-data text-[10px] uppercase tracking-[0.14em] text-[#a39e96]">

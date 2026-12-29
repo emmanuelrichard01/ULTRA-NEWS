@@ -353,8 +353,7 @@ export default async function SourceProfilePage({ params }: SourceProfilePagePro
       <div className="grid gap-8 border-b border-[var(--border)] py-10 lg:grid-cols-2">
         <Reveal as="section" index={0} aria-labelledby="topics-heading">
           <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
-            <p className="eyebrow">Beat Footprint</p>
-            <h2 id="topics-heading" className="text-display-md font-display mt-1 text-[var(--foreground)]">
+            <h2 id="topics-heading" className="text-display-md font-display text-[var(--foreground)]">
               Topic specializations
             </h2>
             <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
@@ -409,12 +408,9 @@ export default async function SourceProfilePage({ params }: SourceProfilePagePro
         <Reveal as="section" index={1} aria-labelledby="health-heading">
           <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="eyebrow">Operational Telemetry · Separate From Credibility</p>
-                <h2 id="health-heading" className="text-display-md font-display mt-1 text-[var(--foreground)]">
-                  Feed health &amp; revisions
-                </h2>
-              </div>
+              <h2 id="health-heading" className="text-display-md font-display text-[var(--foreground)]">
+                Feed health &amp; revisions
+              </h2>
               <span
                 className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider ${
                   health.is_healthy
@@ -496,10 +492,14 @@ export default async function SourceProfilePage({ params }: SourceProfilePagePro
 
       {/* Monitored Feeds Collapsed Into This Publisher */}
       <section aria-labelledby="feeds-heading" className="pt-10">
-        <p className="eyebrow">Ingested Feeds ({identity.feeds.length})</p>
-        <h2 id="feeds-heading" className="text-display-md font-display mt-1 text-[var(--foreground)]">
-          Feeds collapsed into this publisher
-        </h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="feeds-heading" className="text-display-md font-display text-[var(--foreground)]">
+            Feeds collapsed into this publisher
+          </h2>
+          <span className="font-data text-[11.5px] tabular-nums text-[var(--foreground-subtle)]">
+            {identity.feeds.length} {identity.feeds.length === 1 ? 'feed' : 'feeds'}
+          </span>
+        </div>
         <p className="text-body-sm measure mt-1.5 text-[var(--foreground-muted)]">
           Multiple feeds from the same registrable publisher domain share one independence group
           so an outlet can never corroborate itself.

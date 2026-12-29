@@ -444,12 +444,6 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Subtle optical hairline revealed only once scrolling begins */}
-      <div
-        aria-hidden="true"
-        className="prism-hairline pointer-events-none absolute inset-x-0 -bottom-px opacity-0 transition-opacity duration-300 group-data-[stuck=true]/bar:opacity-100"
-      />
-
       {/* ----------------------------------------------------- Mobile Sheet */}
       <div
         id="mobile-menu"

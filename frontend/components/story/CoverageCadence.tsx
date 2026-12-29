@@ -241,7 +241,6 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
 
   return (
     <section aria-labelledby="cadence-heading" className="border-t border-[var(--border)] pt-9 pb-2">
-      <p className="eyebrow mb-2.5">Pickup pattern</p>
       <h2 id="cadence-heading" className="text-display-lg font-display text-[var(--foreground)]">
         How corroboration built up
       </h2>

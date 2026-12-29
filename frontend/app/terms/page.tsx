@@ -94,7 +94,6 @@ export default function TermsPage() {
     <div className="mx-auto w-full max-w-3xl min-w-0 pb-12">
       {/* Opening svh-framed header with 30-second plain-English TL;DR */}
       <header className="flex min-h-[min(36rem,calc(100svh-var(--header-h)-3rem))] flex-col justify-center pb-10 pt-4 sm:pt-8">
-        <p className="eyebrow mb-4">Terms · Scope &amp; Caveats</p>
         <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
           <RevealLine immediate>Terms</RevealLine>
         </h1>

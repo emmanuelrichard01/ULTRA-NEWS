@@ -20,12 +20,8 @@ export default function EditorialAdminPage() {
       <header className="mb-6 border-b border-[var(--border)] pb-6 pt-1 sm:mb-8 sm:pt-3">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
-            <p className="eyebrow mb-3">Restricted Newsroom Desk · Internal Operations</p>
             <h1 className="text-display-xl font-display text-balance text-[var(--foreground)]">
-              <RevealLine immediate>Editorial Review</RevealLine>{' '}
-              <RevealLine immediate delayMs={80}>
-                <span className="italic text-[var(--foreground-muted)]">Console.</span>
-              </RevealLine>
+              <RevealLine immediate>Editorial Review Console</RevealLine>
             </h1>
             <p className="text-body-md mt-2.5 max-w-[62ch] text-pretty text-[var(--foreground-muted)]">
               Separate mis-clustered reporting, merge duplicate events, override publisher metadata,

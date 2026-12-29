@@ -97,7 +97,7 @@ export default function StoryRail({
       {/* ------------------------------------------------ at a glance */}
       <section
         aria-labelledby="glance-heading"
-        className="border-t-2 border-[var(--foreground)] bg-[var(--surface-elevated)] p-4 shadow-[var(--shadow-sm)]"
+        className="border border-[var(--border)] border-t-2 border-t-[var(--foreground)] bg-[var(--surface-elevated)] p-4"
       >
         <h2 id="glance-heading" className="eyebrow">
           At a glance
@@ -174,7 +174,7 @@ export default function StoryRail({
         <nav aria-labelledby="toc-heading" className="border-t border-[var(--border)] pt-4">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <h2 id="toc-heading" className="eyebrow">
-              Dossier chapters
+              On this page
             </h2>
             <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
               {readPct}%
@@ -194,15 +194,6 @@ export default function StoryRail({
                         : 'border-transparent text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
                     }`}
                   >
-                    {s.chapter && (
-                      <span
-                        className={`font-data shrink-0 text-[10px] tabular-nums ${
-                          isActive ? 'text-[var(--accent)]' : 'text-[var(--foreground-subtle)]'
-                        }`}
-                      >
-                        {s.chapter}
-                      </span>
-                    )}
                     <span className="min-w-0 truncate">{s.label}</span>
                   </a>
                 </li>

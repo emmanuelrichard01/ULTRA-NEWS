@@ -102,7 +102,6 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
         className="mb-6 flex flex-wrap items-end justify-between gap-4"
       >
         <div>
-          <p className="eyebrow mb-2.5">Wire telemetry · 7-day beat pulse</p>
           <h2
             id="beat-pulse-heading"
             className="text-display-lg font-display text-[var(--foreground)]"

@@ -75,12 +75,8 @@ export default async function SourcesPage() {
       <section className="flex flex-col justify-between gap-8 border-b border-[var(--border)] pb-10">
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-end">
           <div className="min-w-0">
-            <p className="eyebrow mb-4">Source Transparency · Public Ledger</p>
             <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-              <RevealLine immediate>
-                Every source,{' '}
-                <span className="italic text-[var(--foreground-muted)]">counted.</span>
-              </RevealLine>
+              <RevealLine immediate>Every source, counted.</RevealLine>
             </h1>
             <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
               A corroboration count is only as trustworthy as the list behind it. Multiple RSS feeds
@@ -182,7 +178,6 @@ export default async function SourcesPage() {
       <section aria-labelledby="registry-heading" className="pt-10">
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="eyebrow mb-2">Publisher Dossiers</p>
             <h2 id="registry-heading" className="text-display-lg font-display text-[var(--foreground)]">
               Monitored newsrooms &amp; official sources
             </h2>

@@ -56,10 +56,16 @@ export default function CorroborationTimeline({
 
   return (
     <section aria-labelledby="timeline-heading" className="py-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="eyebrow">
-          {viewMode === 'publication' ? 'Publication order' : 'Reported event time'}
-        </p>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 id="timeline-heading" className="text-display-lg font-display text-[var(--foreground)]">
+            {viewMode === 'publication' ? 'How this was corroborated' : 'Event chronology'}
+          </h2>
+          <span className="font-data text-[12px] tabular-nums text-[var(--foreground-subtle)]">
+            {outlets.length} independent {outlets.length === 1 ? 'newsroom' : 'newsrooms'}
+          </span>
+        </div>
+
         <div
           ref={toggleRef}
           role="group"
@@ -97,15 +103,6 @@ export default function CorroborationTimeline({
             {hasEvents ? `Event time (${eventTimeline.length})` : 'Event time'}
           </button>
         </div>
-      </div>
-
-      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="timeline-heading" className="text-display-lg font-display text-[var(--foreground)]">
-          {viewMode === 'publication' ? 'How this was corroborated' : 'Event chronology'}
-        </h2>
-        <span className="font-data text-[12px] tabular-nums text-[var(--foreground-subtle)]">
-          {outlets.length} independent {outlets.length === 1 ? 'newsroom' : 'newsrooms'}
-        </span>
       </div>
       <p className="mb-7 mt-1.5 max-w-[65ch] text-[14.5px] leading-[1.6] text-[var(--foreground-muted)]">
         {viewMode === 'publication' ? (

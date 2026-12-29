@@ -33,12 +33,11 @@ export default async function NotFound() {
               aria-hidden="true"
               className="font-display select-none text-[clamp(6.5rem,20vw,12.5rem)] leading-[0.78] tracking-[-0.045em] text-[var(--foreground)]"
             >
-              4<span className="italic text-[var(--foreground-subtle)]">0</span>4
+              404
             </p>
           </div>
 
           <div className="max-w-xl">
-            <p className="eyebrow mb-4">Not on the wire</p>
             <h1
               id="not-found-heading"
               className="text-display-xl font-display text-balance text-[var(--foreground)]"
@@ -71,7 +70,6 @@ export default async function NotFound() {
           <Reveal>
             <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
               <div>
-                <p className="eyebrow mb-3">Best corroborated right now</p>
                 <h2
                   id="nf-heading"
                   className="text-display-lg font-display text-balance text-[var(--foreground)]"

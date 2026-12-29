@@ -81,7 +81,6 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
   if (!briefing || briefing.items.length === 0) {
     return (
       <div className="svh-stage mx-auto flex max-w-2xl flex-col items-center justify-center py-16 text-center">
-        <p className="eyebrow mb-4 justify-center">The Briefing · {regionLabel}</p>
         <h1 className="text-display-xl font-display text-[var(--foreground)]">
           <RevealLine immediate>Nothing confirmed yet</RevealLine>
         </h1>
@@ -163,11 +162,10 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
           {/* Asymmetric Executive Top Row: dateline + region lens + headline + actions */}
           <header className="border-b border-[var(--border)] pb-5">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <p className="eyebrow">The Briefing · {regionLabel}</p>
+              <div className="font-data flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
                 <time
                   dateTime={generated.toISOString()}
-                  className="font-data whitespace-nowrap text-[11px] text-[var(--foreground-subtle)]"
+                  className="whitespace-nowrap font-medium text-[var(--foreground-muted)]"
                   suppressHydrationWarning
                 >
                   {generated.toLocaleDateString('en-GB', {
@@ -176,7 +174,9 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
                     month: 'short',
                   })}
                 </time>
-                <span className="font-data hidden text-[11px] tabular-nums text-[var(--foreground-subtle)] sm:inline">
+                <span aria-hidden="true">·</span>
+                <span>{regionLabel}</span>
+                <span className="hidden sm:inline">
                   · {minutes} min · {outlets} newsrooms
                 </span>
               </div>
@@ -187,9 +187,7 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
             <div className="mt-4 flex flex-col gap-3.5 lg:flex-row lg:items-end lg:justify-between">
               <div className="min-w-0">
                 <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-                  <RevealLine immediate>
-                    Today, <span className="italic text-[var(--foreground-muted)]">confirmed.</span>
-                  </RevealLine>
+                  <RevealLine immediate>Today, confirmed.</RevealLine>
                 </h1>
                 <p className="text-body-md mt-2 max-w-2xl text-[var(--foreground-muted)]">
                   {briefing.items.length} stories confirmed by at least two independent newsrooms

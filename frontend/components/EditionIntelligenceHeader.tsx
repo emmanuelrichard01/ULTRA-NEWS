@@ -131,17 +131,12 @@ function RecordIntelligence({
   return (
     <section
       aria-label="The Record corroboration analytics"
-      className={`relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-sm)] ${
+      className={`relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] ${
         isRail
           ? 'flex h-full flex-col justify-between p-5'
           : 'mb-7 p-5 sm:p-6'
       }`}
     >
-      <div
-        className="prism-hairline absolute inset-x-0 top-0 opacity-75"
-        aria-hidden="true"
-      />
-
       <div
         className={
           isRail
@@ -435,11 +430,7 @@ function DevelopingRadar({
   );
 
   const radarCard = (
-    <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 shadow-[var(--shadow-sm)] sm:p-5">
-      <div
-        className="prism-hairline absolute inset-x-0 top-0 opacity-75"
-        aria-hidden="true"
-      />
+    <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-5">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <p className="font-data text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
           Momentum radar · 12h pickup vs age

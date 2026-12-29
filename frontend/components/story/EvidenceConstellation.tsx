@@ -778,7 +778,6 @@ export default function EvidenceConstellation({
       {/* Header + Lens Switcher */}
       <div className="mb-5 flex flex-col gap-3.5">
         <div>
-          <p className="eyebrow mb-2">Evidence intelligence · visual audit</p>
           <h2
             id="constellation-heading"
             className="text-display-lg font-display text-[var(--foreground)]"

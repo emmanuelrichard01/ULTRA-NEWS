@@ -137,27 +137,20 @@ function storyStructuredData(story: StoryDetailFull, storyId: string) {
 }
 
 function ChapterHeading({
-  number,
   label,
   id,
 }: {
-  number: string;
   label: string;
   id: string;
 }) {
   return (
     <div
       id={id}
-      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t-2 border-[var(--foreground)] pt-3"
+      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border-strong)] pt-3"
     >
-      <div className="flex items-center gap-2.5">
-        <span className="font-data text-[11px] font-semibold tabular-nums text-[var(--accent)]">
-          {number}
-        </span>
-        <span className="font-data text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--foreground-muted)]">
-          {label}
-        </span>
-      </div>
+      <span className="font-data text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--foreground-subtle)]">
+        {label}
+      </span>
     </div>
   );
 }
@@ -239,30 +232,25 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const showChapter02 = claims.length > 0 || showConstellation;
   const showChapter04 = showComparison || outletGroups.length >= 2;
 
-  // Ordered strictly to match the 5 visual chapters on screen.
   const sections: RailSection[] = [
-    { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'The Brief' : 'Lead reporting', chapter: '01' },
+    { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'The Brief' : 'Lead reporting' },
     ...(keyFacts.length > 0 ? [{ id: 'facts', label: 'Key facts' }] : []),
     ...(unfolding.length >= 2 ? [{ id: 'unfolding', label: 'How it unfolded' }] : []),
     ...(showChapter02
       ? [
-          ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger', chapter: '02' }] : []),
-          ...(showConstellation
-            ? [{ id: 'constellation', label: 'Evidence graph', ...(claims.length === 0 ? { chapter: '02' } : {}) }]
-            : []),
+          ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
+          ...(showConstellation ? [{ id: 'constellation', label: 'Evidence graph' }] : []),
         ]
       : []),
-    { id: 'corroboration', label: 'Corroboration timeline', chapter: '03' },
+    { id: 'corroboration', label: 'Corroboration timeline' },
     ...(outletGroups.length >= 2 ? [{ id: 'cadence', label: 'Pickup pattern' }] : []),
     ...(showChapter04
       ? [
-          ...(showComparison ? [{ id: 'comparison', label: 'Newsroom comparison', chapter: '04' }] : []),
-          ...(outletGroups.length >= 2
-            ? [{ id: 'framing', label: 'Headline framing', ...(!showComparison ? { chapter: '04' } : {}) }]
-            : []),
+          ...(showComparison ? [{ id: 'comparison', label: 'Newsroom comparison' }] : []),
+          ...(outletGroups.length >= 2 ? [{ id: 'framing', label: 'Headline framing' }] : []),
         ]
       : []),
-    { id: 'sources', label: 'Every source', chapter: '05' },
+    { id: 'sources', label: 'Every source' },
     { id: 'methodology', label: story.corrections?.length ? 'Corrections & method' : 'Methodology' },
     ...(related.length > 0 ? [{ id: 'related', label: 'Related coverage' }] : []),
   ];
@@ -317,11 +305,11 @@ export default async function StoryPage({ params }: StoryPageProps) {
               />
             )}
 
-            {/* 5 Distinct, Calm, Scannable Dossier Chapters */}
+            {/* Calm, Scannable Dossier Sections */}
             <div className="mt-10 space-y-12 sm:mt-12 sm:space-y-16">
-              {/* Chapter 01 — The Brief */}
+              {/* The Brief */}
               <Reveal immediate as="div" className="space-y-2">
-                <ChapterHeading id="chapter-brief" number="01" label="The Brief" />
+                <ChapterHeading id="chapter-brief" label="The Brief" />
                 <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                   <IntelligenceBrief
                     aiSummary={story.ai_summary}
@@ -338,10 +326,10 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 <StoryUnfolding timeline={unfolding} />
               </Reveal>
 
-              {/* Chapter 02 — Claims & Evidence Graph */}
+              {/* Claims & Evidence Graph */}
               {showChapter02 && (
                 <Reveal as="div" className="space-y-4">
-                  <ChapterHeading id="chapter-evidence" number="02" label="Claims & Evidence Graph" />
+                  <ChapterHeading id="chapter-evidence" label="Claims & Evidence Graph" />
                   <ClaimLedger claims={claims} />
                   {showConstellation && (
                     <EvidenceConstellation
@@ -353,9 +341,9 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 </Reveal>
               )}
 
-              {/* Chapter 03 — Reporting Timeline & Cadence */}
+              {/* Reporting Timeline & Cadence */}
               <Reveal as="div" className="space-y-4">
-                <ChapterHeading id="chapter-timeline" number="03" label="Reporting Timeline & Cadence" />
+                <ChapterHeading id="chapter-timeline" label="Reporting Timeline & Cadence" />
                 <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                   <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
                 </div>
@@ -364,10 +352,10 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 </div>
               </Reveal>
 
-              {/* Chapter 04 — How Newsrooms Framed It */}
+              {/* How Newsrooms Framed It */}
               {showChapter04 && (
                 <Reveal as="div" className="space-y-4">
-                  <ChapterHeading id="chapter-framing" number="04" label="How Newsrooms Framed It" />
+                  <ChapterHeading id="chapter-framing" label="How Newsrooms Framed It" />
                   <NewsroomComparison comparison={comparison} />
                   <div id="framing" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                     <FramingMatrix articles={articles} />
@@ -375,11 +363,10 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 </Reveal>
               )}
 
-              {/* Chapter 05 — Source Ledger, Corrections & Related Coverage */}
+              {/* Source Ledger, Corrections & Related Coverage */}
               <Reveal as="div" className="space-y-4">
                 <ChapterHeading
                   id="chapter-ledger"
-                  number="05"
                   label="Source Ledger, Corrections & Related Coverage"
                 />
                 <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">

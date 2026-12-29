@@ -92,11 +92,6 @@ export default function WirePulseStrip({
         aria-label="Live wire telemetry and claim verification"
         className="glass-surface relative overflow-hidden rounded-[var(--radius-card)] px-4 py-4 sm:px-6 sm:py-5"
       >
-        <div
-          className="prism-hairline absolute inset-x-0 top-0 opacity-75"
-          aria-hidden="true"
-        />
-
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)_minmax(0,1.15fr)] lg:items-center lg:gap-7">
           {/* 1. Today's Briefing Audio + Registry Uptime */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">

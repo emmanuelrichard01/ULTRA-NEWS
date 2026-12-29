@@ -575,7 +575,7 @@ export default function FeedPage({
 
               {beatRailStories.length > 0 && (
                 <Reveal immediate index={1} as="aside" className="min-w-0">
-                  <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)] lg:h-[min(32rem,calc(100svh-var(--header-h)-16rem))] lg:min-h-[21rem]">
+                  <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 lg:h-[min(32rem,calc(100svh-var(--header-h)-16rem))] lg:min-h-[21rem]">
                     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
                       <h2 className="font-display text-[23px] leading-none text-[var(--foreground)]">
                         {beatRailUsesMomentum
@@ -671,7 +671,9 @@ export default function FeedPage({
 
             {leadStories.length > 1 && (
               <Reveal as="section" className="border-t border-[var(--border)] pt-6">
-                <p className="eyebrow mb-4">Also on The Record</p>
+                <h2 className="font-display mb-4 text-[22px] leading-tight text-[var(--foreground)]">
+                  Also on The Record
+                </h2>
                 <div className="stagger grid gap-5 sm:grid-cols-3">
                   {leadStories.slice(1, 4).map((story) => (
                     <OverlayCard

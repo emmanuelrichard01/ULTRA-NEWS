@@ -96,16 +96,13 @@ export default async function RssAndRegistryPage() {
       <section className="svh-stage flex flex-col justify-between gap-8 border-b border-[var(--border)] pb-12">
         <header className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-end">
           <div className="min-w-0">
-            <p className="eyebrow mb-3">Open Syndication · Zero Accounts · Zero Tracking</p>
             <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-              <RevealLine immediate>
-                Subscribe by{' '}
-                <span className="italic text-[var(--foreground-muted)]">open wire.</span>
-              </RevealLine>
+              <RevealLine immediate>Subscribe by open wire.</RevealLine>
             </h1>
             <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
               Every outbound feed carries independent outlet counts and wire-reprint attribution
-              directly into your RSS reader, podcast app, or automation pipeline.
+              directly into your RSS reader, podcast app, or automation pipeline — with no accounts
+              or tracking.
             </p>
           </div>
 
@@ -382,7 +379,6 @@ export default async function RssAndRegistryPage() {
       >
         <div className="mb-8 grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end">
           <div>
-            <p className="eyebrow mb-2">Live Ingest Telemetry · {sources.length} Feeds</p>
             <h2 id="registry-heading" className="text-display-lg font-display text-[var(--foreground)]">
               Who we read, and how it&rsquo;s going
             </h2>

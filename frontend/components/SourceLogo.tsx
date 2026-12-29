@@ -118,7 +118,6 @@ export default function SourceLogo({
         alt={decorative ? '' : label}
         width={spec.px}
         height={spec.px}
-        loading="lazy"
         decoding="async"
         onError={() => setFailed(true)}
         className={

@@ -68,25 +68,17 @@ export default async function MethodologyPage() {
     <div className="mx-auto max-w-5xl pb-20">
       {IS_INDEXABLE && <JsonLd data={structuredData} />}
 
-      {/* svh-proportioned Technical Overview Header */}
+      {/* Technical Overview Header */}
       <header className="border-b border-[var(--border)] pb-8">
-        <p className="eyebrow mb-4">
-          Editorial &amp; Technical Specification ·{' '}
-          {method?.methodology_version ?? 'evidence-graph-v1'}
-        </p>
-
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end">
           <div className="min-w-0">
             <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-              <RevealLine immediate>
-                How evidence is{' '}
-                <span className="italic text-[var(--foreground-muted)]">weighed.</span>
-              </RevealLine>
+              <RevealLine immediate>How evidence is weighed.</RevealLine>
             </h1>
             <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
               Ultra News never assigns opaque truth percentages. Every status badge, corroboration
               count, and briefing line follows deterministic, inspectable rules published openly
-              below.
+              below ({method?.methodology_version ?? 'evidence-graph-v1'}).
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               <Link href="/verify" className="pill pill-solid group">
@@ -142,20 +134,20 @@ export default async function MethodologyPage() {
         </div>
       </header>
 
-      {/* Sticky Horizontal Quick-Jump Index */}
+      {/* Flush Sticky Section Index — anchored directly below sticky header with solid backing */}
       <nav
         aria-label="Methodology sections"
-        className="glass-surface sticky top-[calc(var(--header-h)+0.65rem)] z-30 mt-6 rounded-[var(--radius-card)] px-3 py-2 sm:rounded-[var(--radius-pill)]"
+        className="sticky top-[var(--header-h)] z-30 -mx-4 border-b border-[var(--border)] bg-[var(--background)]/95 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6"
       >
         <div className="pb-scrollbar flex items-center gap-1.5 overflow-x-auto">
-          <span className="font-data ml-1 mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+          <span className="font-data mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
             Jump to
           </span>
           {QUICK_JUMP.map((item) => (
             <a
               key={item.id}
               href={`#${item.id}`}
-              className="font-data shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/85 px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-[border-color,color,background-color] duration-150 hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
+              className="font-data shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-[border-color,color,background-color] duration-150 hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
             >
               {item.label}
             </a>
@@ -168,10 +160,9 @@ export default async function MethodologyPage() {
         <section
           id="principles"
           aria-labelledby="principles-heading"
-          className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+          className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
         >
-          <p className="eyebrow">Non-negotiable rules</p>
-          <h2 id="principles-heading" className="text-display-lg font-display mt-1 text-[var(--foreground)]">
+          <h2 id="principles-heading" className="text-display-lg font-display text-[var(--foreground)]">
             Five epistemic commitments
           </h2>
           <ol className="mt-6 grid gap-3.5 sm:grid-cols-2">
@@ -198,10 +189,9 @@ export default async function MethodologyPage() {
         <section
           id="statuses"
           aria-labelledby="statuses-heading"
-          className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+          className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
         >
-          <p className="eyebrow">Claim status model</p>
-          <h2 id="statuses-heading" className="text-display-lg font-display mt-1 text-[var(--foreground)]">
+          <h2 id="statuses-heading" className="text-display-lg font-display text-[var(--foreground)]">
             Legacy tiers &amp; expanded evidence statuses
           </h2>
 
@@ -295,12 +285,11 @@ export default async function MethodologyPage() {
         <section
           id="clustering-v6"
           aria-labelledby="clustering-v6-heading"
-          className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+          className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
         >
-          <p className="eyebrow">V6 Hybrid Event Resolution</p>
           <h2
             id="clustering-v6-heading"
-            className="text-display-lg font-display mt-1 text-[var(--foreground)]"
+            className="text-display-lg font-display text-[var(--foreground)]"
           >
             Event clustering &amp; two-level storyline separation
           </h2>
@@ -371,10 +360,9 @@ export default async function MethodologyPage() {
         <section
           id="wire-collapse"
           aria-labelledby="independence-heading"
-          className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+          className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
         >
-          <p className="eyebrow">Independence &amp; restraint</p>
-          <h2 id="independence-heading" className="text-display-lg font-display mt-1 text-[var(--foreground)]">
+          <h2 id="independence-heading" className="text-display-lg font-display text-[var(--foreground)]">
             Wire syndication collapse &amp; sensitive claims
           </h2>
 
@@ -450,10 +438,9 @@ export default async function MethodologyPage() {
       <section
         id="mcp"
         aria-labelledby="mcp-heading"
-        className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+        className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
       >
-        <p className="eyebrow">AI Agent Integration · Model Context Protocol</p>
-        <h2 id="mcp-heading" className="text-display-lg font-display mt-1 text-[var(--foreground)]">
+        <h2 id="mcp-heading" className="text-display-lg font-display text-[var(--foreground)]">
           Connect Ultra News MCP v5.0.0
         </h2>
         <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
@@ -470,10 +457,9 @@ export default async function MethodologyPage() {
         <section
           id="limits"
           aria-labelledby="limits-heading"
-          className="scroll-mt-[calc(var(--header-h)+4.5rem)] pt-10"
+          className="scroll-mt-[calc(var(--header-h)+4rem)] pt-10"
         >
-          <p className="eyebrow">Honest boundaries</p>
-          <h2 id="limits-heading" className="text-display-lg font-display mt-1 text-[var(--foreground)]">
+          <h2 id="limits-heading" className="text-display-lg font-display text-[var(--foreground)]">
             Known limitations
           </h2>
           <EditorialCard tone="elevated" className="mt-5" surfaceClassName="p-5 sm:p-6">

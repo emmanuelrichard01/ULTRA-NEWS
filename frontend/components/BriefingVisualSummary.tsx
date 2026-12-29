@@ -105,11 +105,11 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
       aria-label="Briefing intelligence summary"
       className="mt-10 min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/55"
     >
-      <div className="prism-hairline" aria-hidden="true" />
-
       <div className="p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-          <p className="eyebrow">Edition intelligence</p>
+          <h2 className="font-data text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+            Edition breakdown
+          </h2>
           <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
             {items.length} confirmed {items.length === 1 ? 'dispatch' : 'dispatches'} · {uniqueNewsrooms} unique{' '}
             {uniqueNewsrooms === 1 ? 'newsroom' : 'newsrooms'}

@@ -96,11 +96,12 @@ function outletLine(story: StoryDetail): string | null {
 }
 
 /**
- * Section header: a small eyebrow, a large serif title with clip-up reveal,
- * and either a standfirst or a "see all" link on the right.
+ * Section header: a large serif title with clip-up reveal, and either a
+ * standfirst or a "see all" link on the right. The heading carries itself
+ * without a decorative eyebrow kicker above it.
  */
 export function SectionHeader({
-  eyebrow,
+  eyebrow: _eyebrow,
   title,
   description,
   href,
@@ -116,12 +117,12 @@ export function SectionHeader({
   id?: string;
   className?: string;
 }) {
+  void _eyebrow;
   return (
     <header
       className={`mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between ${className}`}
     >
       <div className="min-w-0">
-        {eyebrow && <p className="eyebrow mb-2.5">{eyebrow}</p>}
         <h2
           id={id}
           className="text-display-xl font-display text-balance text-[var(--foreground)]"

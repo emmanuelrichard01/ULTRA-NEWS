@@ -234,7 +234,7 @@ export default function TopicInsights({
 
         {/* ----------------------------------- Row 1: Unified Telemetry Suite */}
         {pulse && (
-          <div className="grid min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-sm)] lg:grid-cols-[minmax(0,1.22fr)_minmax(0,0.96fr)_minmax(0,1.18fr)]">
+          <div className="grid min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] lg:grid-cols-[minmax(0,1.22fr)_minmax(0,0.96fr)_minmax(0,1.18fr)]">
             {/* Col 1: 7-Day Interactive Beat Velocity SVG Chart */}
             <div className="min-w-0 p-5 sm:p-6">
               <div className="flex items-center justify-between gap-2">
@@ -437,7 +437,7 @@ export default function TopicInsights({
         {/* -------------------------------- Row 2: 3 Calm Modular Panels */}
         <div className="grid min-w-0 gap-4 md:grid-cols-3">
           {/* Panel 1: Corroboration Mix */}
-          <div className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)]">
+          <div className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5">
             <p className="eyebrow">Corroboration mix</p>
             {n > 0 ? (
               <>
@@ -501,7 +501,7 @@ export default function TopicInsights({
           </div>
 
           {/* Panel 2: Leading Newsrooms on This Beat */}
-          <div className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)]">
+          <div className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5">
             <div className="flex items-center justify-between gap-2">
               <p className="eyebrow">Leading newsrooms</p>
               <span className="font-data text-[10px] uppercase tracking-[0.06em] text-[var(--foreground-subtle)]">
@@ -566,7 +566,7 @@ export default function TopicInsights({
           </div>
 
           {/* Panel 3: Where This Beat Intersects */}
-          <div className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)]">
+          <div className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5">
             <p className="eyebrow">Where this beat intersects</p>
 
             {related.length > 0 ? (

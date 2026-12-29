@@ -106,7 +106,6 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
             </div>
           )}
         </div>
-        <div className="prism-hairline opacity-70" aria-hidden="true" />
       </div>
     </div>
   );

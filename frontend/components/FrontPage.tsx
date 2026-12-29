@@ -106,7 +106,7 @@ export default function FrontPage({
             <Reveal immediate index={1} as="aside" className="min-w-0">
               <div
                 aria-labelledby="moving-heading"
-                className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)] lg:h-[min(39.5rem,calc(100svh-var(--header-h)-8.25rem))] lg:min-h-[26rem]"
+                className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 lg:h-[min(39.5rem,calc(100svh-var(--header-h)-8.25rem))] lg:min-h-[26rem]"
               >
                 <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
                   <h2
@@ -162,8 +162,10 @@ export default function FrontPage({
             as="section"
             className="mt-8 border-t border-[var(--border)] pt-6 sm:mt-10 sm:pt-7"
           >
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <p className="eyebrow">Also confirmed on the wire</p>
+            <div className="mb-4 flex items-baseline justify-between gap-3">
+              <h2 className="font-display text-[22px] leading-tight text-[var(--foreground)]">
+                Also confirmed
+              </h2>
               <Link
                 href="/record"
                 data-cursor="read"
@@ -198,7 +200,6 @@ export default function FrontPage({
           <div aria-labelledby="gap-heading">
             <SectionHeader
               id="gap-heading"
-              eyebrow="Verification split"
               title="Confirmed, and not yet"
               description="The same hour of reporting, split by whether a second newsroom has stood it up."
             />

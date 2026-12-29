@@ -551,7 +551,6 @@ export function BriefingAudioDeck({
       className={`[&:active>.editorial-card-surface]:!transform-none [&:hover>.editorial-card-surface]:!transform-none ${className}`}
       surfaceClassName="overflow-hidden"
     >
-      <div className="prism-hairline" aria-hidden="true" />
       <div className="p-4 sm:p-5">
         {/* Top meta bar: Studio Broadcast badge + speed / Podcast RSS */}
         <div className="flex flex-wrap items-center justify-between gap-2">

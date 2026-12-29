@@ -449,7 +449,7 @@ export function registerUltraWireGlobe(): void {
       this.stageEl = shadow.querySelector('.stage');
       this.canvasEl = shadow.querySelector('canvas');
       this.ctx = this.canvasEl?.getContext('2d', { alpha: true }) ?? null;
-      this.points = buildFibonacciSphere(1360);
+      this.points = buildFibonacciSphere(1640);
       this.bureauVecs = GLOBE_BUREAUS.map((b) => latLonToVec3(b.lat, b.lon));
     }
 
@@ -679,12 +679,12 @@ export function registerUltraWireGlobe(): void {
       }
       this.pointerId = null;
 
-      // Tap / Click interaction: ping geodesic shockwave at exact clicked sphere point
+      // Tap / Click interaction: ping geodesic shockwave and focus clicked bureau
       if (moved < 7) {
         const rect = this.getBoundingClientRect();
         const cx = this.width / 2;
         const cy = this.height / 2;
-        const radius = Math.min(this.width, this.height) * 0.4;
+        const radius = Math.min(this.width, this.height) * 0.44;
         const nx = (e.clientX - rect.left - cx) / radius;
         const ny = -(e.clientY - rect.top - cy) / radius;
         const r2 = nx * nx + ny * ny;
@@ -695,6 +695,19 @@ export function registerUltraWireGlobe(): void {
           const world = rotatePoint(invP, -this.yaw, 0);
           this.triggerShockwave(world, this.hoveredBureau ? 'amber' : 'teal');
           if (this.hoveredBureau) {
+            const destYaw = -this.hoveredBureau.lon * DEG2RAD;
+            const destPitch = Math.max(-0.82, Math.min(0.82, this.hoveredBureau.lat * DEG2RAD));
+            this.velYaw = 0;
+            this.velPitch = 0;
+            if (this.reducedMotion) {
+              this.yaw = destYaw;
+              this.pitch = destPitch;
+              this.renderFrame(performance.now());
+            } else {
+              this.targetYaw = destYaw;
+              this.targetPitch = destPitch;
+              this.ensureLoop();
+            }
             this.dispatchEvent(
               new CustomEvent('bureau-select', {
                 detail: this.hoveredBureau,
@@ -807,8 +820,8 @@ export function registerUltraWireGlobe(): void {
       const dpr = this.dpr;
       const cx = w * 0.5;
       const cy = h * 0.5;
-      const radius = Math.min(w, h) * 0.4;
-      const focal = 2.85;
+      const radius = Math.min(w, h) * 0.44;
+      const focal = 2.9;
 
       const effYaw = this.yaw + this.tiltYaw;
       const effPitch = Math.max(-1.05, Math.min(1.05, this.pitch + this.tiltPitch));
@@ -817,30 +830,19 @@ export function registerUltraWireGlobe(): void {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      // Subtle atmospheric halo behind the 3D ASCII sphere
-      const halo = ctx.createRadialGradient(cx, cy, radius * 0.32, cx, cy, radius * 1.28);
-      halo.addColorStop(0, 'rgba(106, 168, 223, 0.095)');
-      halo.addColorStop(0.55, 'rgba(106, 168, 223, 0.035)');
-      halo.addColorStop(0.82, 'rgba(227, 166, 80, 0.018)');
-      halo.addColorStop(1, 'rgba(14, 13, 12, 0)');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.28, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Delicate equatorial orbital caliper ring (spatial reference frame)
-      ctx.strokeStyle = 'rgba(244, 241, 236, 0.065)';
+      // Precision equatorial caliper ring (archival hairline on matte #0e0d0c)
+      ctx.strokeStyle = 'rgba(244, 241, 236, 0.08)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.07, 0, Math.PI * 2);
+      ctx.arc(cx, cy, radius * 1.055, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Four precision architectural caliper ticks around the orbital ring
-      ctx.strokeStyle = 'rgba(106, 168, 223, 0.28)';
+      // Four quiet cardinal caliper ticks
+      ctx.strokeStyle = 'rgba(244, 241, 236, 0.22)';
       for (let t = 0; t < 4; t++) {
         const ang = (t * Math.PI) / 2;
-        const r0 = radius * 1.045;
-        const r1 = radius * 1.095;
+        const r0 = radius * 1.032;
+        const r1 = radius * 1.078;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
         ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
@@ -852,12 +854,11 @@ export function registerUltraWireGlobe(): void {
       const ly = 0.52;
       const lz = 0.72;
 
-      const baseFontSize = Math.max(8.5, Math.min(11.5, radius * 0.068));
+      const baseFontSize = Math.max(8.5, Math.min(11.4, radius * 0.064));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       // 1. Project & depth-sort Fibonacci ASCII sphere lattice
-      // Split into back hemisphere and front hemisphere without allocating per frame
       const frontDraw: {
         sx: number;
         sy: number;
@@ -868,7 +869,7 @@ export function registerUltraWireGlobe(): void {
         fontSize: number;
       }[] = [];
 
-      const lensRadius = Math.max(58, radius * 0.42);
+      const lensRadius = Math.max(54, radius * 0.38);
       const lensRadiusSq = lensRadius * lensRadius;
 
       for (let i = 0; i < this.points.length; i++) {
@@ -879,21 +880,21 @@ export function registerUltraWireGlobe(): void {
         let sx = cx + r.x * radius * scale;
         let sy = cy - r.y * radius * scale;
 
-        // Back hemisphere: ultra-subtle translucent structural ghosting
+        // Back hemisphere: quiet translucent structural depth
         if (r.z < -0.08) {
           if (this.mode === 'editorial' && !pt.isLand && !pt.isGrid) continue;
-          const backAlpha = Math.max(0.03, (r.z + 1) * 0.11);
-          ctx.font = `400 ${Math.max(6.5, baseFontSize * scale * 0.85).toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
+          const backAlpha = Math.max(0.025, (r.z + 1) * 0.095);
+          ctx.font = `400 ${Math.max(6.5, baseFontSize * scale * 0.84).toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
           ctx.fillStyle = pt.isLand
-            ? `rgba(244, 241, 236, ${(backAlpha * 1.15).toFixed(3)})`
-            : `rgba(106, 168, 223, ${(backAlpha * 0.75).toFixed(3)})`;
+            ? `rgba(244, 241, 236, ${(backAlpha * 1.1).toFixed(3)})`
+            : `rgba(148, 178, 206, ${(backAlpha * 0.65).toFixed(3)})`;
           ctx.fillText(this.mode === 'wireframe' ? '·' : '.', sx, sy);
           continue;
         }
 
-        // Front hemisphere shading: directional diffuse + Fresnel atmospheric rim
+        // Front hemisphere shading: directional diffuse + restrained edge rim
         const diffuse = Math.max(0, r.x * lx + r.y * ly + r.z * lz);
-        const rim = Math.pow(1 - Math.max(0, r.z), 2.1);
+        const rim = Math.pow(1 - Math.max(0, r.z), 2.3);
 
         // Pointer proximity lens influence
         let pointerBoost = 0;
@@ -904,8 +905,7 @@ export function registerUltraWireGlobe(): void {
           if (distSq < lensRadiusSq) {
             const dist = Math.sqrt(distSq);
             pointerBoost = 1 - dist / lensRadius;
-            // Gentle radial optical refraction push
-            const push = pointerBoost * pointerBoost * 4.5;
+            const push = pointerBoost * pointerBoost * 3.8;
             if (dist > 0.5) {
               sx += (pdx / dist) * push;
               sy += (pdy / dist) * push;
@@ -921,11 +921,11 @@ export function registerUltraWireGlobe(): void {
           const progress = (now - sw.startTime) / sw.duration;
           if (progress <= 0 || progress >= 1) continue;
           const dot = Math.max(-1, Math.min(1, pt.x * sw.origin.x + pt.y * sw.origin.y + pt.z * sw.origin.z));
-          const angDist = Math.acos(dot); // 0 .. PI
+          const angDist = Math.acos(dot);
           const frontAng = progress * Math.PI * 1.15;
           const band = Math.abs(angDist - frontAng);
-          if (band < 0.24) {
-            const e = (1 - band / 0.24) * (1 - progress);
+          if (band < 0.22) {
+            const e = (1 - band / 0.22) * (1 - progress);
             if (e > waveEnergy) {
               waveEnergy = e;
               waveColor = sw.color;
@@ -941,22 +941,22 @@ export function registerUltraWireGlobe(): void {
           if (!pt.isGrid && !pt.isLand && pointerBoost < 0.2 && waveEnergy < 0.15) continue;
           const idx = Math.min(
             ASCII_WIRE.length - 1,
-            Math.floor((diffuse * 0.65 + rim * 0.4 + pointerBoost * 0.5 + waveEnergy * 0.6) * (ASCII_WIRE.length - 1))
+            Math.floor((diffuse * 0.65 + rim * 0.35 + pointerBoost * 0.45 + waveEnergy * 0.55) * (ASCII_WIRE.length - 1))
           );
           ch = pt.isGrid ? (diffuse > 0.45 ? '+' : ':') : ASCII_WIRE[idx];
-          const a = Math.min(0.95, 0.2 + diffuse * 0.45 + rim * 0.3 + pointerBoost * 0.35 + waveEnergy * 0.5);
+          const a = Math.min(0.92, 0.2 + diffuse * 0.44 + rim * 0.24 + pointerBoost * 0.3 + waveEnergy * 0.45);
           fill =
             waveEnergy > 0.18
               ? waveColor === 'amber'
                 ? `rgba(227, 166, 80, ${a.toFixed(3)})`
-                : `rgba(106, 168, 223, ${a.toFixed(3)})`
+                : `rgba(148, 194, 232, ${a.toFixed(3)})`
               : pt.isLand
-                ? `rgba(106, 168, 223, ${(a * 0.92).toFixed(3)})`
-                : `rgba(244, 241, 236, ${(a * 0.46).toFixed(3)})`;
+                ? `rgba(244, 241, 236, ${(a * 0.88).toFixed(3)})`
+                : `rgba(244, 241, 236, ${(a * 0.34).toFixed(3)})`;
         } else if (pt.isLand) {
           const lum = Math.min(
             1,
-            0.18 + diffuse * 0.72 + pt.elevation * 0.14 + pointerBoost * 0.38 + waveEnergy * 0.55
+            0.2 + diffuse * 0.72 + pt.elevation * 0.12 + pointerBoost * 0.34 + waveEnergy * 0.52
           );
           const idx = Math.max(1, Math.min(ASCII_LAND.length - 1, Math.floor(lum * (ASCII_LAND.length - 1))));
           ch = ASCII_LAND[idx];
@@ -965,37 +965,37 @@ export function registerUltraWireGlobe(): void {
           if (waveEnergy > 0.16) {
             fill =
               waveColor === 'amber'
-                ? `rgba(227, 166, 80, ${Math.min(1, 0.55 + waveEnergy * 0.45).toFixed(3)})`
-                : `rgba(126, 192, 246, ${Math.min(1, 0.55 + waveEnergy * 0.45).toFixed(3)})`;
+                ? `rgba(227, 166, 80, ${Math.min(1, 0.58 + waveEnergy * 0.42).toFixed(3)})`
+                : `rgba(148, 194, 232, ${Math.min(1, 0.58 + waveEnergy * 0.42).toFixed(3)})`;
           } else if (pointerBoost > 0.18) {
-            fill = `rgba(244, 241, 236, ${Math.min(1, 0.68 + pointerBoost * 0.32).toFixed(3)})`;
-          } else if (rim > 0.45) {
-            fill = `rgba(126, 184, 232, ${Math.min(0.92, 0.42 + rim * 0.45).toFixed(3)})`;
+            fill = `rgba(244, 241, 236, ${Math.min(1, 0.72 + pointerBoost * 0.28).toFixed(3)})`;
+          } else if (rim > 0.48) {
+            fill = `rgba(164, 196, 224, ${Math.min(0.82, 0.38 + rim * 0.4).toFixed(3)})`;
           } else if (this.mode === 'signal') {
-            fill = `rgba(244, 241, 236, ${(0.28 + diffuse * 0.46).toFixed(3)})`;
+            fill = `rgba(244, 241, 236, ${(0.3 + diffuse * 0.46).toFixed(3)})`;
           } else {
-            fill = `rgba(244, 241, 236, ${(0.34 + diffuse * 0.6).toFixed(3)})`;
+            fill = `rgba(244, 241, 236, ${(0.36 + diffuse * 0.6).toFixed(3)})`;
           }
         } else {
-          // Ocean + subtle grid latitude/longitude markers
+          // Restrained ocean stipple + subtle graticule ticks
           if (!pt.isGrid && pointerBoost < 0.15 && waveEnergy < 0.15 && i % 2 === 1) continue;
           const idx = Math.min(
             ASCII_OCEAN.length - 1,
-            Math.floor((diffuse * 0.6 + pointerBoost * 0.6 + waveEnergy * 0.8) * (ASCII_OCEAN.length - 1))
+            Math.floor((diffuse * 0.55 + pointerBoost * 0.55 + waveEnergy * 0.75) * (ASCII_OCEAN.length - 1))
           );
           ch = waveEnergy > 0.25 ? '+' : pt.isGrid ? '·' : ASCII_OCEAN[Math.max(1, idx)];
           const a = Math.min(
-            0.85,
-            (pt.isGrid ? 0.2 : 0.11) + rim * 0.24 + pointerBoost * 0.34 + waveEnergy * 0.58
+            0.78,
+            (pt.isGrid ? 0.18 : 0.09) + rim * 0.18 + pointerBoost * 0.3 + waveEnergy * 0.54
           );
           fill =
             waveEnergy > 0.18
               ? waveColor === 'amber'
                 ? `rgba(227, 166, 80, ${a.toFixed(3)})`
-                : `rgba(106, 168, 223, ${a.toFixed(3)})`
+                : `rgba(148, 194, 232, ${a.toFixed(3)})`
               : pointerBoost > 0.18
                 ? `rgba(244, 241, 236, ${(a * 0.85).toFixed(3)})`
-                : `rgba(106, 168, 223, ${(a * 0.72).toFixed(3)})`;
+                : `rgba(148, 178, 206, ${(a * 0.64).toFixed(3)})`;
         }
 
         frontDraw.push({
@@ -1005,7 +1005,7 @@ export function registerUltraWireGlobe(): void {
           scale,
           ch,
           fill,
-          fontSize: baseFontSize * scale * (1 + pointerBoost * 0.18 + waveEnergy * 0.14) * (fontWeight > 500 ? 1.03 : 1),
+          fontSize: baseFontSize * scale * (1 + pointerBoost * 0.16 + waveEnergy * 0.12) * (fontWeight > 500 ? 1.03 : 1),
         });
       }
 
@@ -1024,44 +1024,46 @@ export function registerUltraWireGlobe(): void {
         const [aIdx, bIdx] = CORROBORATION_LINKS[l];
         const vA = this.bureauVecs[aIdx];
         const vB = this.bureauVecs[bIdx];
-        const arcAlt = this.mode === 'signal' ? 0.17 : 0.12;
+        const arcAlt = this.mode === 'signal' ? 0.16 : 0.11;
         const segments = 18;
-        const pulseT = (timeSec * (0.28 + (l % 3) * 0.06) + l * 0.19) % 1;
+        const pulseT = (timeSec * (0.24 + (l % 3) * 0.05) + l * 0.19) % 1;
 
         for (let s = 1; s < segments; s++) {
           const t = s / segments;
           const worldPt = slerpVec3(vA, vB, t, arcAlt);
           const rot = rotatePoint(worldPt, effYaw, effPitch);
-          if (rot.z < 0.04) continue;
+          if (rot.z < 0.06) continue;
           const scale = focal / (focal - rot.z);
           const sx = cx + rot.x * radius * scale;
           const sy = cy - rot.y * radius * scale;
 
           const distToPulse = Math.abs(t - pulseT);
-          const isHead = distToPulse < 0.085;
-          const isTail = distToPulse < 0.2;
+          const isHead = distToPulse < 0.08;
+          const isTail = distToPulse < 0.19;
 
           if (!isHead && !isTail && this.mode === 'editorial' && s % 2 === 1) continue;
 
           if (isHead) {
-            ctx.font = `700 ${(baseFontSize * scale * 1.15).toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
-            ctx.fillStyle = l % 3 === 0 ? 'rgba(227, 166, 80, 0.96)' : 'rgba(135, 200, 252, 0.96)';
-            ctx.fillText('•', sx, sy);
+            ctx.fillStyle = l % 3 === 0 ? 'rgba(227, 166, 80, 0.94)' : 'rgba(164, 206, 240, 0.94)';
+            ctx.beginPath();
+            ctx.arc(sx, sy, Math.max(1.5, 1.9 * scale), 0, Math.PI * 2);
+            ctx.fill();
           } else if (isTail || this.mode === 'signal') {
-            ctx.font = `500 ${(baseFontSize * scale * 0.9).toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
             ctx.fillStyle =
               l % 3 === 0
-                ? `rgba(227, 166, 80, ${(isTail ? 0.52 : 0.22).toFixed(2)})`
-                : `rgba(106, 168, 223, ${(isTail ? 0.56 : 0.24).toFixed(2)})`;
-            ctx.fillText('·', sx, sy);
+                ? `rgba(227, 166, 80, ${(isTail ? 0.44 : 0.18).toFixed(2)})`
+                : `rgba(148, 194, 232, ${(isTail ? 0.46 : 0.2).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, Math.max(0.85, 1.05 * scale), 0, Math.PI * 2);
+            ctx.fill();
           }
         }
       }
 
-      // 3. Project & render 14 Monitored Newsroom Bureaus + interactive hit detection
+      // 3. Project & render 14 Monitored Newsroom Bureaus with geometric pips & edge-safe labels
       const projectedBureaus: ProjectedBureau[] = [];
       let closestBureau: GlobeBureau | null = null;
-      let closestDist = 28;
+      let closestDist = 26;
 
       for (let b = 0; b < GLOBE_BUREAUS.length; b++) {
         const bureau = GLOBE_BUREAUS[b];
@@ -1089,54 +1091,67 @@ export function registerUltraWireGlobe(): void {
         const isHovered = closestBureau?.id === bureau.id;
         const colorRgb =
           bureau.tier === 'red'
-            ? '236, 117, 96'
+            ? '232, 108, 90'
             : bureau.tier === 'amber'
               ? '227, 166, 80'
-              : '106, 168, 223';
+              : '132, 186, 232';
 
-        // Soft beacon aura
-        const pulse = 0.72 + 0.28 * Math.sin(timeSec * 2.4 + i * 1.1);
-        const glowR = (isHovered ? 13 : 8) * scale;
-        const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, glowR);
-        grad.addColorStop(0, `rgba(${colorRgb}, ${(isHovered ? 0.65 : 0.42 * pulse).toFixed(3)})`);
-        grad.addColorStop(1, `rgba(${colorRgb}, 0)`);
-        ctx.fillStyle = grad;
+        // Crisp geometric bureau marker (outer hairline ring + solid center pip — zero blurry halos)
+        const pipAlpha = Math.min(1, 0.72 + z * 0.28);
+        const ringR = (isHovered ? 6.8 : 4.2) * scale;
+        const coreR = (isHovered ? 2.6 : 1.9) * scale;
+
+        ctx.strokeStyle = `rgba(${colorRgb}, ${(isHovered ? 0.92 : 0.42 * pipAlpha).toFixed(3)})`;
+        ctx.lineWidth = isHovered ? 1.2 : 0.9;
         ctx.beginPath();
-        ctx.arc(sx, sy, glowR, 0, Math.PI * 2);
+        ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${colorRgb}, ${pipAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, coreR, 0, Math.PI * 2);
         ctx.fill();
 
-        // Crisp ASCII node marker
-        ctx.font = `700 ${((isHovered ? 13 : 10.5) * scale).toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
-        ctx.fillStyle = `rgba(${colorRgb}, ${Math.min(1, 0.78 + z * 0.22).toFixed(3)})`;
-        ctx.fillText(isHovered ? '◉' : '◆', sx, sy);
-
-        // Show clean minimalist bureau label pill for hovered bureau OR top-facing hubs
-        if (isHovered || (z > 0.68 && (bureau.id === 'lagos' || bureau.id === 'london' || bureau.id === 'nyc' || bureau.id === 'tokyo' || bureau.id === 'doha' || bureau.id === 'sydney'))) {
+        // Matte darkroom city label for hovered bureau or front-facing regional anchors
+        if (
+          isHovered ||
+          (z > 0.72 &&
+            (bureau.id === 'lagos' ||
+              bureau.id === 'london' ||
+              bureau.id === 'nyc' ||
+              bureau.id === 'tokyo' ||
+              bureau.id === 'doha' ||
+              bureau.id === 'sydney'))
+        ) {
           const label = bureau.city.toUpperCase();
-          const fontSize = isHovered ? 10.2 : 9.0;
+          const fontSize = isHovered ? 9.8 : 8.8;
           ctx.font = `500 ${fontSize.toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
           const textW = ctx.measureText(label).width;
-          const padX = 4.5;
+          const padX = 5;
           const pillW = textW + padX * 2;
-          const pillH = fontSize + 5;
-          const pillX = sx + 7;
-          const pillY = sy - pillH / 2;
+          const pillH = fontSize + 5.5;
+          const preferredRight = sx + ringR + 5;
+          const pillX =
+            preferredRight + pillW > w - 8
+              ? Math.max(8, sx - ringR - 5 - pillW)
+              : preferredRight;
+          const pillY = Math.max(6, Math.min(h - pillH - 6, sy - pillH / 2));
 
-          ctx.fillStyle = isHovered ? 'rgba(14, 13, 12, 0.88)' : 'rgba(14, 13, 12, 0.72)';
+          ctx.fillStyle = isHovered ? 'rgba(20, 19, 17, 0.96)' : 'rgba(20, 19, 17, 0.84)';
           ctx.strokeStyle = isHovered
-            ? `rgba(${colorRgb}, 0.55)`
-            : 'rgba(244, 241, 236, 0.14)';
-          ctx.lineWidth = 0.8;
+            ? `rgba(${colorRgb}, 0.65)`
+            : 'rgba(244, 241, 236, 0.16)';
+          ctx.lineWidth = 0.85;
           ctx.beginPath();
-          ctx.roundRect(pillX, pillY, pillW, pillH, 3.5);
+          ctx.roundRect(pillX, pillY, pillW, pillH, 2.5);
           ctx.fill();
           ctx.stroke();
 
           ctx.textAlign = 'left';
           ctx.fillStyle = isHovered
             ? 'rgba(244, 241, 236, 0.98)'
-            : `rgba(244, 241, 236, ${Math.min(0.88, (z - 0.52) * 1.8).toFixed(2)})`;
-          ctx.fillText(label, pillX + padX, sy + 0.5);
+            : `rgba(244, 241, 236, ${Math.min(0.86, (z - 0.56) * 2.1).toFixed(2)})`;
+          ctx.fillText(label, pillX + padX, pillY + pillH / 2 + 0.5);
           ctx.textAlign = 'center';
         }
       }

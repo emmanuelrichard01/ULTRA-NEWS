@@ -138,29 +138,23 @@ export default function EditorialPreloader() {
       onClick={phase === 'playing' || phase === 'exiting' ? finishImmediately : undefined}
       className="editorial-preloader fixed inset-0 z-[120] flex flex-col items-center justify-center bg-[var(--background)] px-6 select-none"
     >
-      {/* Subtle atmospheric darkroom/paper vignette */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(62%_50%_at_50%_46%,color-mix(in_srgb,var(--verified-teal)_7%,transparent),transparent_72%)]"
-      />
-
       <div className="relative flex flex-col items-center">
         {/* Kinetic SVG mark drawing its conduit and snapping its live signal beacon */}
-        <BrandGlyph size={64} variant="animated" className="drop-shadow-[0_14px_30px_rgb(14_13_12/0.14)]" />
+        <BrandGlyph size={64} variant="animated" />
 
         {/* Masked display wordmark reveal */}
         <div className="mt-5 overflow-hidden">
           <p className="preloader-wordmark font-display text-[32px] leading-none tracking-[-0.025em] text-[var(--foreground)] sm:text-[38px]">
-            Ultra <span className="italic text-[var(--foreground-muted)]">News</span>
+            Ultra News
           </p>
         </div>
 
         {/* Hairline wire calibration sweep */}
-        <div className="mt-4 h-[1.5px] w-36 overflow-hidden rounded-full bg-[var(--border)]">
-          <div className="preloader-line-sweep h-full w-full origin-left bg-gradient-to-r from-[var(--verified-teal)] via-[var(--signal-amber)] to-[var(--verified-teal)]" />
+        <div className="mt-4 h-px w-36 overflow-hidden bg-[var(--border)]">
+          <div className="preloader-line-sweep h-full w-full origin-left bg-[var(--foreground)]" />
         </div>
 
-        <p className="preloader-caption font-data mt-3 text-[10.5px] uppercase tracking-[0.16em] text-[var(--foreground-subtle)]">
+        <p className="preloader-caption font-data mt-3 text-[10.5px] uppercase tracking-[0.14em] text-[var(--foreground-subtle)]">
           Corroborated Wire · Independent Origins
         </p>
       </div>

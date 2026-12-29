@@ -162,20 +162,14 @@ export default function BeatDeskHeader({
         </div>
       </nav>
 
-      {/* ------------------------------- Tightened Tinted Beat Identity Card */}
-      <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] shadow-[var(--shadow-sm)]">
+      {/* ------------------------------- Tightened Beat Identity Card */}
+      <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]">
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
           style={{ backgroundColor: 'var(--beat)' }}
         />
-        <div
-          className="px-4 py-4 sm:px-6 sm:py-4"
-          style={{
-            backgroundImage:
-              'linear-gradient(135deg, color-mix(in srgb, var(--beat) 5.5%, transparent) 0%, color-mix(in srgb, var(--beat) 1.5%, transparent) 44%, transparent 74%)',
-          }}
-        >
+        <div className="px-4 py-4 sm:px-6 sm:py-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(290px,350px)] lg:items-center lg:gap-6">
             {/* Left: Beat eyebrow, serif title, concise focus */}
             <div className="min-w-0">

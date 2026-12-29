@@ -50,7 +50,6 @@ export default function NewsroomComparison({
       aria-labelledby="comparison-heading"
       className="scroll-mt-[calc(var(--header-h)+4rem)] py-6"
     >
-      <p className="eyebrow mb-2.5">Newsroom comparison</p>
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-3">
         <h2 id="comparison-heading" className="text-display-lg font-display text-[var(--foreground)]">
           What newsrooms are reporting

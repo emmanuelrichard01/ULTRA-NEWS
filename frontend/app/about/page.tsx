@@ -466,18 +466,10 @@ export default async function AboutPage() {
     <div className="mx-auto w-full max-w-6xl min-w-0 pb-12">
       {/* Opening svh-fitted Editorial Manifesto Hero */}
       <header className="flex min-h-[min(42rem,calc(100svh-var(--header-h)-2.5rem))] flex-col justify-center border-b border-[var(--border)] py-8 sm:py-12">
-        <div className="flex items-center gap-3.5">
-          <BrandGlyph size={44} variant="animated" />
-          <div className="min-w-0">
-            <p className="eyebrow">About · Method &amp; Limits</p>
-          </div>
-        </div>
+        <BrandGlyph size={44} variant="animated" />
 
         <h1 className="text-display-3xl font-display mt-6 max-w-4xl text-balance text-[var(--foreground)]">
-          <RevealLine immediate>One number,</RevealLine>{' '}
-          <RevealLine immediate delayMs={90}>
-            <span className="italic text-[var(--foreground-muted)]">explained honestly.</span>
-          </RevealLine>
+          <RevealLine immediate>One number, explained honestly.</RevealLine>
         </h1>
 
         <p className="text-body-lg mt-5 max-w-[58ch] text-pretty text-[var(--foreground-muted)]">
@@ -503,7 +495,7 @@ export default async function AboutPage() {
               <li key={section.id} className="shrink-0">
                 <a
                   href={`#${section.id}`}
-                  className="flex items-baseline gap-2.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-[12.5px] whitespace-nowrap text-[var(--foreground-muted)] transition-colors duration-200 hover:border-[var(--foreground)] hover:text-[var(--foreground)] lg:-ml-px lg:rounded-none lg:border-0 lg:border-l-2 lg:border-transparent lg:px-0 lg:pl-3.5 lg:text-[13px] lg:whitespace-normal"
+                  className="flex items-baseline gap-2.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-[12.5px] whitespace-nowrap text-[var(--foreground-muted)] transition-colors duration-200 hover:border-[var(--foreground)] hover:text-[var(--foreground)] lg:rounded-none lg:border-0 lg:px-0 lg:pl-3.5 lg:text-[13px] lg:whitespace-normal"
                 >
                   <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
                     {section.num}

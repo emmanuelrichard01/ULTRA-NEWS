@@ -369,9 +369,8 @@ export function WatchlistBuilderCard({ apiBase }: { apiBase: string }) {
   return (
     <div className="flex h-full flex-col justify-between rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 sm:p-6">
       <div>
-        <p className="eyebrow">Personal Watchlist RSS</p>
-        <h3 className="font-display mt-2 text-[26px] leading-tight text-[var(--foreground)]">
-          Filter by keyword, beat, or original reporting
+        <h3 className="font-display text-[26px] leading-tight text-[var(--foreground)]">
+          Personal Watchlist RSS
         </h3>
         <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
           Drop a live query feed into Feedly, NetNewsWire, Miniflux, Slack, or n8n with zero accounts.

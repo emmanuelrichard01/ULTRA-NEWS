@@ -39,9 +39,7 @@ export default function Error({
           <BrandGlyph size={44} variant="animated" />
         </div>
 
-        <p className="eyebrow justify-center">The line went quiet</p>
-
-        <h1 className="text-display-xl font-display mt-4 text-balance text-[var(--foreground)]">
+        <h1 className="text-display-xl font-display text-balance text-[var(--foreground)]">
           <RevealLine immediate>We couldn&rsquo;t load this page</RevealLine>
         </h1>
 

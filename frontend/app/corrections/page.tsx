@@ -105,11 +105,19 @@ export default async function CorrectionsPage({ searchParams }: CorrectionsPageP
     <div className="mx-auto max-w-5xl pb-20">
       {IS_INDEXABLE && <JsonLd data={structuredData} />}
 
-      {/* svh-proportioned Accountability Header */}
+      {/* Accountability Header */}
       <header className="border-b border-[var(--border)] pb-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="eyebrow">Transparency Ledger · Immutable Revision Archive</p>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
+              <RevealLine immediate>Corrections &amp; revisions.</RevealLine>
+            </h1>
+            <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
+              When a monitored newsroom updates a headline, amends figures, or issues a retraction,
+              Ultra News preserves the archived snapshot immutably rather than overwriting the record.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <span className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-1 text-[11px] font-medium tabular-nums text-[var(--foreground)]">
               {totalCount.toLocaleString()} {totalCount === 1 ? 'entry' : 'entries'} logged
             </span>
@@ -120,18 +128,6 @@ export default async function CorrectionsPage({ searchParams }: CorrectionsPageP
             )}
           </div>
         </div>
-
-        <h1 className="text-display-2xl font-display mt-4 text-balance text-[var(--foreground)]">
-          <RevealLine immediate>
-            Corrections &amp;{' '}
-            <span className="italic text-[var(--foreground-muted)]">revisions.</span>
-          </RevealLine>
-        </h1>
-
-        <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
-          When a monitored newsroom updates a headline, amends figures, or issues a retraction,
-          Ultra News preserves the archived snapshot immutably rather than overwriting the record.
-        </p>
 
         {/* Live Filter Rail + Ledger Breakdown */}
         <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

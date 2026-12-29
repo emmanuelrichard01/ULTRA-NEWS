@@ -1224,7 +1224,6 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
           onSubmit={handleSubmit}
           className="glass-surface relative overflow-hidden rounded-[20px] border border-[var(--glass-border-strong)]"
         >
-          <div className="prism-hairline" aria-hidden="true" />
 
           <div className="p-4 sm:p-5">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -1429,8 +1428,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
               className="[&:active>.editorial-card-surface]:!transform-none [&:hover>.editorial-card-surface]:!transform-none"
               surfaceClassName="overflow-hidden"
             >
-              <div className="prism-hairline" aria-hidden="true" />
-
+    
               <div className="p-5 sm:p-7">
                 {/* 1. Unmistakable Status Badge + Methodology + Studio Audio & Proof Card Actions */}
                 <div className="flex flex-wrap items-start justify-between gap-3">

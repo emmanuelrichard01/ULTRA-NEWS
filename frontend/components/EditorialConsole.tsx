@@ -861,7 +861,6 @@ export default function EditorialConsole() {
         aria-labelledby="admin-gate-heading"
         className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--surface-elevated)]"
       >
-        <div className="prism-hairline" aria-hidden="true" />
         <div className="grid lg:grid-cols-[1.15fr_1fr]">
           {/* Calm Editorial Context Column */}
           <div className="border-b border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 lg:border-b-0 lg:border-r lg:p-10">

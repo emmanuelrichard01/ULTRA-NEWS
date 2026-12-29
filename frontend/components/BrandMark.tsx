@@ -171,10 +171,7 @@ export default function BrandMark({
             letterSpacing: '-0.02em',
           }}
         >
-          Ultra{' '}
-          <span className="italic text-[var(--foreground-muted)] transition-colors duration-200 ease-[var(--ease-out)] group-hover:text-[var(--foreground)]">
-            News
-          </span>
+          Ultra News
         </span>
       )}
     </span>

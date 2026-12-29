@@ -262,19 +262,16 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
       <section
         id="eval-scorecard"
         aria-labelledby="eval-scorecard-heading"
-        className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+        className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
       >
         <EditorialCard tone="elevated" surfaceClassName="p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
-            <div>
-              <p className="eyebrow">Automated Evaluation Suite</p>
-              <h2
-                id="eval-scorecard-heading"
-                className="text-display-md font-display mt-1 text-[var(--foreground)]"
-              >
-                Live benchmark scorecard unavailable
-              </h2>
-            </div>
+            <h2
+              id="eval-scorecard-heading"
+              className="text-display-md font-display text-[var(--foreground)]"
+            >
+              Live benchmark scorecard unavailable
+            </h2>
             <a
               href={liveJsonUrl}
               target="_blank"
@@ -313,18 +310,15 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
     <section
       id="eval-scorecard"
       aria-labelledby="eval-scorecard-heading"
-      className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+      className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
     >
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow">Live Verification Benchmarks</p>
-          <h2
-            id="eval-scorecard-heading"
-            className="text-display-lg font-display mt-1 text-[var(--foreground)]"
-          >
-            Live deterministic benchmark scorecard
-          </h2>
-        </div>
+        <h2
+          id="eval-scorecard-heading"
+          className="text-display-lg font-display text-[var(--foreground)]"
+        >
+          Live deterministic benchmark scorecard
+        </h2>
         <a
           href={liveJsonUrl}
           target="_blank"

@@ -111,9 +111,8 @@ export default function LiveTicker({ stories }: { stories: StoryDetail[] }) {
   return (
     <section
       aria-label="Latest on the wire"
-      className="wire-strip relative mb-4 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]/85 shadow-[var(--shadow-sm)] sm:mb-5"
+      className="wire-strip relative mb-4 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]/90 sm:mb-5"
     >
-      <div className="prism-hairline absolute inset-x-0 top-0" aria-hidden="true" />
       <div className="flex items-stretch">
         {/* The desk */}
         <div className="flex shrink-0 items-center gap-3 border-r border-[var(--border)] px-3.5 py-2 sm:px-4">

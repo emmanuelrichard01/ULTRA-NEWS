@@ -75,7 +75,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
       </nav>
 
       {/* Primary Publisher Attribution Dispatch Card */}
-      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)] sm:p-8">
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 sm:p-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-data inline-flex items-center gap-2 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--foreground)]">
@@ -126,7 +126,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         ) : (
           <div
             aria-hidden="true"
-            className="mt-5 flex items-center justify-between bg-[radial-gradient(120%_95%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_38%,#0e0d0c)_0%,#0e0d0c_68%)] px-5 py-4 text-[#f4f1ec]"
+            className="mt-5 flex items-center justify-between rounded-[var(--radius-media)] border border-white/10 bg-[#0e0d0c] px-5 py-4 text-[#f4f1ec]"
           >
             <div>
               <p className="font-data text-[10px] uppercase tracking-[0.12em] text-[#a39e96]">
@@ -186,7 +186,6 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         >
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="eyebrow mb-2.5">Parent dossier</p>
               <div className="mb-2">
                 <CorroborationMeter outlets={outlets} size="md" />
               </div>

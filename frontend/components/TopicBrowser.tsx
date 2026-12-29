@@ -67,7 +67,6 @@ export default function TopicBrowser({
       >
         {/* min-w-0 on both grid items prevents horizontal overflow on 375px mobile */}
         <div className="min-w-0 lg:sticky lg:top-[calc(var(--header-h)+1.75rem)] lg:self-start">
-          <p className="eyebrow mb-2.5">Browse by topic</p>
           <h2
             id="topics-heading"
             className="text-display-xl font-display text-[var(--foreground)]"

@@ -1946,8 +1946,6 @@ export default function AskWireModal({
         style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
         className="glass-dialog ai-border relative flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-[var(--glass-border-strong)] max-sm:motion-safe:animate-[sheet-up_210ms_var(--ease-drawer)_both] sm:h-auto sm:max-h-[86vh] sm:rounded-[26px] sm:motion-safe:transition-[opacity,transform] sm:motion-safe:duration-[130ms] sm:motion-safe:ease-[var(--ease-out)] sm:motion-safe:starting:-translate-y-1 sm:motion-safe:starting:scale-[0.97] sm:motion-safe:starting:opacity-0"
       >
-        <div className="prism-hairline shrink-0" aria-hidden="true" />
-
         {/* Instant floating citation preview tooltip (positioned relative to dialogRef
             because backdrop-filter establishes the containing block) */}
         {citePreview && (

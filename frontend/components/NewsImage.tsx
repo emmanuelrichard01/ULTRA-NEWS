@@ -134,10 +134,10 @@ function EditorialFallbackPlate({
 
   const plateStyle: React.CSSProperties = isDarkPlate
     ? {
-        background: `radial-gradient(125% 95% at 12% 8%, color-mix(in srgb, ${hue} 34%, #141210) 0%, #0e0d0c 72%)`,
+        backgroundColor: '#121110',
       }
     : {
-        background: `radial-gradient(125% 100% at 14% 12%, color-mix(in srgb, ${hue} 16%, var(--surface-sunken)) 0%, var(--surface-sunken) 74%)`,
+        backgroundColor: 'var(--surface-sunken)',
       };
 
   return (

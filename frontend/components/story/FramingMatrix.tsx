@@ -85,7 +85,6 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
 
   return (
     <section aria-labelledby="framing-heading" className="border-t border-[var(--border)] pt-9 pb-2">
-      <p className="eyebrow mb-2.5">Word choice &amp; framing</p>
       <h2 id="framing-heading" className="text-display-lg font-display text-[var(--foreground)]">
         How outlets framed it
       </h2>

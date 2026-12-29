@@ -189,7 +189,6 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
       aria-labelledby="claims-heading"
       className="scroll-mt-[calc(var(--header-h)+4rem)] py-6"
     >
-      <p className="eyebrow mb-2.5">Claim-level ledger</p>
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-3">
         <h2 id="claims-heading" className="text-display-lg font-display text-[var(--foreground)]">
           What each claim rests on
