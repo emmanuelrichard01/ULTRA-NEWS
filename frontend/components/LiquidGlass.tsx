@@ -49,7 +49,7 @@ interface GlassSlidingLensProps {
 export function GlassSlidingLens({
   containerRef,
   activeKey,
-  selector = '[aria-pressed="true"], [aria-current="page"], [data-glass-active="true"]',
+  selector = '[aria-pressed="true"], [aria-selected="true"], [aria-current="page"], [data-glass-active="true"]',
   variant = "pill",
   as = "span",
   className = "",

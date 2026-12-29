@@ -147,9 +147,13 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
         {IS_INDEXABLE && <JsonLd data={structuredData} />}
         {/* ------------------------------------------------------ masthead */}
         <header className="border-b border-[var(--border)] pb-10 text-center">
-          <p className="eyebrow mb-5 justify-center">
-            The Briefing · {regionLabel} ·{' '}
-            <time dateTime={generated.toISOString()} suppressHydrationWarning>
+          <p className="eyebrow mb-5 flex-wrap justify-center gap-y-1">
+            <span className="whitespace-nowrap">The Briefing · {regionLabel}</span>
+            <time
+              dateTime={generated.toISOString()}
+              className="whitespace-nowrap text-[var(--foreground-subtle)]"
+              suppressHydrationWarning
+            >
               {generated.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
             </time>
           </p>

@@ -163,7 +163,7 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
             <li
               key={entry.source}
               className={`grid gap-1.5 py-4 transition-opacity duration-200 sm:grid-cols-[11.5rem_1fr] sm:items-baseline sm:gap-5 ${
-                matchesActive ? 'opacity-100' : 'opacity-35'
+                matchesActive ? 'opacity-100' : 'opacity-55'
               }`}
             >
               <div className="min-w-0">

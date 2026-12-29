@@ -58,7 +58,7 @@ export default function EditionBar({
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-col gap-3 lg:items-end">
+        <div className="flex shrink-0 flex-col items-start gap-3 lg:items-end">
           <AskTrigger onClick={onAsk} />
           {status}
         </div>

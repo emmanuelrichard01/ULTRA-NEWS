@@ -78,9 +78,14 @@ export default function FrontPage({
     .slice(0, 5);
   const unconfirmed = feed.filter((s) => s.independent_count <= 1);
 
-  const feedConfirmedCount = feed.filter((s) => s.independent_count >= 2).length;
-  const feedTotalCount = Math.max(feed.length, 1);
-  const confirmedShare = Math.round((feedConfirmedCount / feedTotalCount) * 100);
+  const wirePool = new Map<string, StoryDetail>();
+  for (const s of [...leads, ...feed]) {
+    if (!wirePool.has(s.slug)) wirePool.set(s.slug, s);
+  }
+  const poolStories = [...wirePool.values()];
+  const poolConfirmedCount = poolStories.filter((s) => s.independent_count >= 2).length;
+  const poolTotalCount = Math.max(poolStories.length, 1);
+  const confirmedShare = Math.round((poolConfirmedCount / poolTotalCount) * 100);
 
   return (
     <div className="space-y-14 sm:space-y-18">
@@ -163,11 +168,11 @@ export default function FrontPage({
           />
 
           {/* Proportional confirmation split meter */}
-          {feed.length >= 4 && (
+          {poolStories.length >= 4 && (
             <div className="mb-8 max-w-xl">
               <div className="font-data mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
                 <span className="text-[var(--verified-teal)]">
-                  {confirmedShare}% independently confirmed ({feedConfirmedCount} of {feed.length} latest)
+                  {confirmedShare}% independently confirmed ({poolConfirmedCount} of {poolStories.length} on current wire)
                 </span>
                 <span className="text-[var(--foreground-subtle)]">
                   {100 - confirmedShare}% single-origin

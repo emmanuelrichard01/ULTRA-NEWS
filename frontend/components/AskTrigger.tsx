@@ -73,7 +73,9 @@ export default function AskTrigger({ onClick, className = '' }: AskTriggerProps)
           Brief, fact-check &amp; compare coverage
         </span>
       </span>
-      <span className="sr-only sm:hidden">Ask the wire room</span>
+      <span className="text-body-sm pr-1.5 text-[var(--foreground)] sm:hidden">
+        Ask the wire room
+      </span>
 
       <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--glass-border)] bg-[var(--background)]/75 px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] transition-colors group-hover:border-[var(--glass-border-strong)] group-hover:text-[var(--foreground-muted)] sm:inline-block">
         ⌘K

@@ -80,7 +80,7 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
   const totalConfirmed = entries.reduce((sum, e) => sum + (e.data.confirmed_today ?? 0), 0);
 
   return (
-    <section aria-labelledby="beat-pulse-heading" className="reveal border-t border-[var(--border)] pt-12">
+    <section aria-labelledby="beat-pulse-heading" className="border-t border-[var(--border)] pt-12">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow mb-2">Wire telemetry · 7-day beat pulse</p>

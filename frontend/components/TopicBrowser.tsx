@@ -69,7 +69,7 @@ export default function TopicBrowser({
   const prefetch = (slug: string) => queryClient.prefetchQuery(topicQuery(slug));
 
   return (
-    <section aria-labelledby="topics-heading" className="reveal border-t border-[var(--border)] pt-12">
+    <section aria-labelledby="topics-heading" className="border-t border-[var(--border)] pt-12">
       <div className="grid gap-10 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-14">
         {/* min-w-0 on both grid items: a grid item's minimum width is its content's,
             so the scrolling row of topic pills on mobile widened the whole page. */}

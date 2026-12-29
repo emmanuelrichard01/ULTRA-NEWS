@@ -386,17 +386,23 @@ export default function EvidenceConstellation({
           ref={tabRef}
           role="tablist"
           aria-label="Evidence visualization lens"
-          className="glass-track inline-flex flex-wrap gap-1 self-start rounded-[var(--radius-pill)] p-1 sm:self-auto"
+          className="glass-track inline-flex max-w-full flex-nowrap items-center gap-1 self-start overflow-x-auto rounded-[var(--radius-pill)] p-1 sm:self-auto"
         >
-          <GlassSlidingLens containerRef={tabRef} activeKey={tab} variant="pill" />
+          <GlassSlidingLens
+            containerRef={tabRef}
+            activeKey={tab}
+            selector='[aria-selected="true"]'
+            variant="pill"
+          />
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
+              data-glass-active={tab === t.id ? 'true' : undefined}
               onClick={() => setTab(t.id)}
-              className={`font-data relative z-[1] whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1.5 text-[11px] transition-colors ${
+              className={`font-data relative z-[1] shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1.5 text-[11px] transition-colors ${
                 tab === t.id
                   ? 'font-medium text-[var(--inverse-foreground)]'
                   : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
@@ -595,10 +601,20 @@ export default function EvidenceConstellation({
                       fill="var(--foreground-subtle)"
                     >
                       {pub.kind === 'wire'
-                        ? pub.wireCredit || 'wire'
-                        : pub.region === 'global'
-                          ? 'intl'
-                          : pub.region.slice(0, 6)}
+                        ? pub.wireCredit || 'WIRE'
+                        : pub.region === 'americas'
+                          ? 'AM'
+                          : pub.region === 'europe'
+                            ? 'EU'
+                            : pub.region === 'africa'
+                              ? 'AF'
+                              : pub.region === 'middle-east'
+                                ? 'MENA'
+                                : pub.region === 'asia'
+                                  ? 'ASIA'
+                                  : pub.region === 'oceania'
+                                    ? 'OCE'
+                                    : 'INTL'}
                     </text>
                   </g>
                 );
@@ -672,6 +688,7 @@ export default function EvidenceConstellation({
                   const active = count > 0;
                   const selected = activeRegionKey === key;
                   const radius = active ? 8 + Math.round((count / geo.maxCount) * 14) : 4;
+                  const labelY = key === 'europe' ? meta.cy - radius - 7 : meta.cy + radius + 13;
 
                   return (
                     <g
@@ -732,7 +749,7 @@ export default function EvidenceConstellation({
                       )}
                       <text
                         x={meta.cx}
-                        y={meta.cy + radius + 13}
+                        y={labelY}
                         textAnchor="middle"
                         className="font-data"
                         fontSize="10"
