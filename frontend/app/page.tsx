@@ -1,6 +1,13 @@
 import FeedPage from '@/components/FeedPage';
 import { EDITIONS_BY_SLUG } from '@/lib/editions';
-import { fetchStories, fetchLeadStories, fetchMomentumStories } from '@/lib/api';
+import {
+  fetchBriefing,
+  fetchLeadStories,
+  fetchMomentumStories,
+  fetchSources,
+  fetchStories,
+  fetchTopicPulse,
+} from '@/lib/api';
 
 /**
  * The Wire — the default edition, and the product's front page.
@@ -12,19 +19,9 @@ import { fetchStories, fetchLeadStories, fetchMomentumStories } from '@/lib/api'
  * waited on a second round trip from the browser to the API before seeing a
  * headline. Nothing was cacheable and nothing was shared between visitors.
  *
- * Three fetches rather than one, all resolved in parallel and all covered by
- * the same 60s revalidation, so the front page still arrives complete in a
- * single cached document:
- *
- *   feed      the chronological run
- *   lead      the newest INDEPENDENTLY CONFIRMED story, for the hero. Taking
- *             the hero off the top of the feed would hand it to whatever landed
- *             most recently, which on this corpus is almost always a single
- *             unconfirmed report.
- *   momentum  the "Moving fastest" ranking, from the momentum column rather
- *             than the velocity score that made the old panel render empty.
- *   topic     the first beat in "Browse by topic", so that block is complete
- *             in the HTML too; the other beats load on hover.
+ * All fetches resolve in parallel under ISR caching so the front page arrives
+ * complete in a single cached document, including live wire telemetry, 7-day
+ * beat pulse sparklines, and today's briefing audio metadata.
  *
  * Query params are still honoured — FeedPage reads `window.location.search`
  * via `useSyncExternalStore` after hydration rather than calling
@@ -38,14 +35,46 @@ const FIRST_TOPIC = 'world';
 export default async function Home() {
   const edition = EDITIONS_BY_SLUG[''];
 
-  const [initialStories, leadStories, momentumStories, topicStories] = await Promise.all([
+  const [
+    initialStories,
+    leadStories,
+    momentumStories,
+    topicStories,
+    briefing,
+    sources,
+    topicPulse,
+  ] = await Promise.all([
     fetchStories({ sort: edition.sort, minSources: edition.minSources }),
     // Four lead slots on the bento (one hero, three tiles); the spares feed
     // the ticker and the "Independently confirmed" column.
     fetchLeadStories({ limit: 9 }),
     fetchMomentumStories({ limit: 8 }),
     fetchStories({ category: FIRST_TOPIC, limit: 4, sort: 'latest' }),
+    fetchBriefing(),
+    fetchSources(),
+    fetchTopicPulse(),
   ]);
+
+  const briefingSummary = briefing
+    ? {
+        itemCount: briefing.items?.length ?? 0,
+        audioDurationSec: briefing.audio?.duration_sec ?? null,
+        audioProvider: briefing.audio?.provider ?? null,
+        generatedAt: briefing.generated_at ?? null,
+      }
+    : null;
+
+  const publisherKeys = new Set(
+    sources.map((s) => s.publisher_domain || s.name)
+  );
+  const sourcesSummary =
+    sources.length > 0
+      ? {
+          activeFeeds: sources.filter((s) => s.health === 'active').length,
+          totalFeeds: sources.length,
+          publisherCount: publisherKeys.size,
+        }
+      : null;
 
   return (
     <FeedPage
@@ -53,7 +82,13 @@ export default async function Home() {
       initialStories={initialStories}
       leadStories={leadStories}
       momentumStories={momentumStories}
-      frontPage={{ initialTopic: FIRST_TOPIC, initialTopicStories: topicStories.items }}
+      frontPage={{
+        initialTopic: FIRST_TOPIC,
+        initialTopicStories: topicStories.items,
+        briefingSummary,
+        sourcesSummary,
+        topicPulse,
+      }}
     />
   );
 }

@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import EvalScorecard from '@/components/EvalScorecard';
 import { fetchMethodology } from '@/lib/api';
+import { fetchEvalScorecard } from '@/lib/evals-api';
 
 export const metadata: Metadata = {
   title: 'Methodology & Evidence Policy',
@@ -10,10 +12,13 @@ export const metadata: Metadata = {
   alternates: { canonical: '/methodology' },
 };
 
-export const revalidate = 3600;
+export const revalidate = 900;
 
 export default async function MethodologyPage() {
-  const method = await fetchMethodology();
+  const [method, scorecard] = await Promise.all([
+    fetchMethodology(),
+    fetchEvalScorecard(),
+  ]);
   const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'https://ultra-news-emc.koyeb.app').replace(/\/+$/, '');
   const mcpUrl = `${apiBase}/api/v1/mcp`;
 
@@ -42,6 +47,9 @@ export default async function MethodologyPage() {
           </Link>
         </div>
       </header>
+
+      {/* 0. Live Continuous Evaluation Scorecard */}
+      <EvalScorecard scorecard={scorecard} apiBase={apiBase} />
 
       {/* 1. Core Principles */}
       {method?.editorial_principles && (

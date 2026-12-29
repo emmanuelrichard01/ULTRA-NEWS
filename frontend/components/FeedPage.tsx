@@ -9,6 +9,7 @@ import StoryCard from "@/components/StoryCard";
 import StoryCardSkeleton from "@/components/StoryCardSkeleton";
 import TopicFilter from "@/components/TopicFilter";
 import EditionBar from "@/components/EditionBar";
+import EditionIntelligenceHeader from "@/components/EditionIntelligenceHeader";
 import FrontPage from "@/components/FrontPage";
 import { OverlayCard } from "@/components/cards";
 import { useAsk } from "@/components/AskProvider";
@@ -17,7 +18,16 @@ import TopicInsights from "@/components/TopicInsights";
 import WireRail from "@/components/WireRail";
 import WireStatus from "@/components/WireStatus";
 import { fetchStories } from "@/lib/api";
-import type { PaginatedResponse, StoryDetail, TopicPulse } from "@/lib/types";
+import type {
+  PaginatedResponse,
+  StoryDetail,
+  TopicPulse,
+  TopicPulseResponse,
+} from "@/lib/types";
+import type {
+  WireBriefingSummary,
+  WireSourcesSummary,
+} from "@/components/WirePulseStrip";
 import { CATEGORY_MAP } from "@/lib/types";
 import { CORROBORATION_FILTERS } from "@/lib/corroboration";
 import type { Edition } from "@/lib/editions";
@@ -71,7 +81,13 @@ interface FeedPageProps {
    * The front page's topic browser, seeded server-side so the block is
    * complete in the first HTML. Present only on The Wire's root route.
    */
-  frontPage?: { initialTopic: string; initialTopicStories: StoryDetail[] };
+  frontPage?: {
+    initialTopic: string;
+    initialTopicStories: StoryDetail[];
+    briefingSummary?: WireBriefingSummary | null;
+    sourcesSummary?: WireSourcesSummary | null;
+    topicPulse?: TopicPulseResponse | null;
+  };
   /** The beat's pulse, on topic pages. */
   topicPulse?: TopicPulse | null;
 }
@@ -425,6 +441,9 @@ export default function FeedPage({
             feed={stories}
             initialTopic={frontPage.initialTopic}
             initialTopicStories={frontPage.initialTopicStories}
+            briefingSummary={frontPage.briefingSummary}
+            sourcesSummary={frontPage.sourcesSummary}
+            topicPulse={frontPage.topicPulse}
           />
         </>
       )}
@@ -448,6 +467,17 @@ export default function FeedPage({
       {category && isDefaultView && !initialCursor && (
         <TopicInsights category={category} stories={stories} totalCount={totalCount} pulse={topicPulse} />
       )}
+
+      {/* Bespoke visual intelligence headers for The Record and Developing */}
+      {!category &&
+        isDefaultView &&
+        !initialCursor &&
+        (edition.slug === "record" || edition.slug === "developing") && (
+          <EditionIntelligenceHeader
+            variant={edition.slug}
+            stories={stories}
+          />
+        )}
 
       {/* --------------------------------------------------------- controls
         One row, and every control on it names what it does.

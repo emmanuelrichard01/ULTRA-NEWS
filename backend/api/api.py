@@ -1329,6 +1329,15 @@ def get_methodology_endpoint(request):
     return get_methodology()
 
 
+@api.get("/methodology/evals", response=dict)
+@rate_limit(60, 60)
+def get_methodology_evals_endpoint(request):
+    """Live public scorecard for Ultra News's deterministic editorial & security eval suite."""
+    from core.services.eval_scorecard import get_eval_scorecard
+
+    return get_eval_scorecard()
+
+
 class VerifyClaimRequest(Schema):
     claim: str = Field(..., min_length=3, max_length=500)
     limit: int = Field(5, ge=1, le=10)
@@ -1358,7 +1367,7 @@ def verify_claim_endpoint(request, payload: VerifyClaimRequest):
 
 
 # ==========================================================================
-# RAG Endpoint (Semantic Intelligence)
+# RAG Endpoint (Semantic Intelligence — The Wire Room v2)
 # ==========================================================================
 
 MAX_ASK_QUERY_LENGTH = 500
@@ -1371,13 +1380,17 @@ class AskTurn(Schema):
 
 class AskRequest(Schema):
     query: str = Field(..., max_length=MAX_ASK_QUERY_LENGTH)
-    # Earlier turns of the same conversation, oldest first. Capped so a client
-    # cannot use the thread to smuggle an arbitrarily large prompt in.
-    history: List[AskTurn] = Field(default_factory=list, max_length=3)
+    # Earlier turns of the same conversation, oldest first. Capped at 5 turns so
+    # multi-step investigations work cleanly without letting a client smuggle an
+    # arbitrarily large prompt in.
+    history: List[AskTurn] = Field(default_factory=list, max_length=5)
     # Slug of the story the reader is asking from, for "Ask about this story".
     # Scopes retrieval so the story itself always grounds the answer. Slugs are
     # validated by pattern — this reaches a database filter.
     story: Optional[str] = Field(None, max_length=500, pattern=r"^[a-z0-9-]+$")
+    mode: str = Field("synthesize", pattern=r"^(synthesize|verify|framing|timeline)$")
+    min_outlets: int = Field(1, ge=1, le=10)
+    region: Optional[str] = Field(None, max_length=32)
 
 class AskResponse(Schema):
     answer: str
@@ -1403,11 +1416,13 @@ def _sse_response(events):
 @rate_limit(10, 60, allow_internal=False)
 def ask_the_wire_room(request, payload: AskRequest):
     """
-    Ask the Wire Room — retrieval-augmented answers, streamed.
+    Ask the Wire Room v2 — retrieval-augmented investigative desk, streamed.
 
     Embeds the question, retrieves story clusters (or the reader's current story
-    when `story` is set), and streams an answer that cites them by number. See
-    core/services/ask.py for the event protocol and why it is async.
+    when `story` is set) with optional corroboration floor (`min_outlets`) and
+    `region` filters, emits live pipeline telemetry + evidence audit + optional
+    inline atomic claim verification, and streams an answer citing stories [n].
+    See core/services/ask.py for the event protocol and why it is async.
     """
     query = payload.query.strip()
     if not query:
@@ -1432,6 +1447,11 @@ def ask_the_wire_room(request, payload: AskRequest):
         return {"answer": "Semantic embeddings are offline. Please try again later.", "context_sources": [], "synthesis_type": "extractive"}
 
     history = [{"q": t.q, "a": t.a} for t in payload.history]
+    mode = payload.mode
+    min_outlets = payload.min_outlets
+    clean_region = (payload.region or "").strip().lower() or None
+    if clean_region in ("all", "global"):
+        clean_region = None
 
     # A follow-up ("what did they say in response?") carries almost no topic
     # of its own, so retrieving on it alone finds nothing. Retrieval embeds it
@@ -1450,37 +1470,92 @@ def ask_the_wire_room(request, payload: AskRequest):
     from core.services.retrieval import retrieve_for_story, retrieve_stories
 
     scope = payload.story or ""
+    cache_scope = answer_cache.make_scope_key(
+        scope, mode=mode, min_outlets=min_outlets, region=clean_region,
+    )
 
     # Serve a semantically equivalent question from cache. News queries cluster
     # hard around whatever is happening today, so paraphrases of one question are
-    # the common case rather than the exception. Scoped questions only match
-    # questions asked from the same story.
-    cached = None if history else answer_cache.lookup(query_vector, scope=scope)
+    # the common case rather than the exception. Composite scope keys ensure
+    # distinct stories, modes, corroboration floors, and regions never collide.
+    cached = None if history else answer_cache.lookup(query_vector, scope=cache_scope)
     if cached:
-        return _sse_response(ask_service.cached_events(cached))
+        return _sse_response(ask_service.cached_events(cached, scope=scope, mode=mode))
 
     # Retrieve at STORY level using hybrid dense + full-text matching, reranked
     # on similarity, lexical overlap, corroboration and recency.
-    stories = retrieve_for_story(scope, retrieval_vector, query=retrieval_query) if scope else []
+    stories = (
+        retrieve_for_story(
+            scope,
+            retrieval_vector,
+            query=retrieval_query,
+            min_outlets=min_outlets,
+            region=clean_region,
+        )
+        if scope else []
+    )
     if not stories:
         scope = ""
-        stories = retrieve_stories(retrieval_vector, query=retrieval_query)
+        stories = retrieve_stories(
+            retrieval_vector,
+            query=retrieval_query,
+            min_outlets=min_outlets,
+            region=clean_region,
+        )
 
     if not stories:
-        return {
-            "answer": "The wire does not have any coverage matching that yet.",
+        if min_outlets > 1 and clean_region:
+            empty_msg = (
+                f"The wire does not have any {clean_region} coverage matching that with at least "
+                f"{min_outlets} independent outlets yet."
+            )
+        elif min_outlets > 1:
+            empty_msg = (
+                f"The wire does not have any coverage matching that with at least "
+                f"{min_outlets} independent outlets yet."
+            )
+        elif clean_region:
+            empty_msg = f"The wire does not have any {clean_region} coverage matching that yet."
+        else:
+            empty_msg = "The wire does not have any coverage matching that yet."
+        empty_payload = {
+            "answer": empty_msg,
             "context_sources": [],
             "citations": [],
             "synthesis_type": "extractive",
+            "mode": mode,
+            "evidence_audit": ask_service.build_evidence_audit([], min_outlets=min_outlets),
         }
+        if ask_service.should_run_verification(query, mode):
+            empty_payload["verification"] = ask_service.run_inline_verification(query, [])
+        return empty_payload
 
     from core.services.llm import get_provider
     provider = get_provider()
 
     if provider is None:
-        return _sse_response(ask_service.extractive_events(stories, scope))
+        return _sse_response(
+            ask_service.extractive_events(
+                stories,
+                scope,
+                query=query,
+                mode=mode,
+                min_outlets=min_outlets,
+                region=clean_region,
+            )
+        )
     return _sse_response(
-        ask_service.llm_events(provider, query, query_vector, stories, scope, history)
+        ask_service.llm_events(
+            provider,
+            query,
+            query_vector,
+            stories,
+            scope,
+            history,
+            mode=mode,
+            min_outlets=min_outlets,
+            region=clean_region,
+        )
     )
 
 
@@ -1508,6 +1583,57 @@ def trigger_ingest(request):
     return {"status": "triggered"}
 
 
+EDITORIAL_AUDIT_CACHE_KEY = "editorial:audit_trail:v1"
+EDITORIAL_AUDIT_MAX_ENTRIES = 100
+EDITORIAL_AUDIT_TTL_SECONDS = 30 * 24 * 60 * 60  # 30 days
+
+
+def _record_editorial_audit(
+    action: str,
+    summary: str,
+    reason: str,
+    details: Optional[dict] = None,
+) -> dict:
+    """
+    Append an immutable editorial override record to the rolling cache-backed
+    audit ledger (capped at 100 entries, 30-day TTL) and emit a structured
+    `EDITORIAL_AUDIT` log line. Requires zero database migrations.
+    """
+    import uuid
+
+    from django.utils import timezone as dj_timezone
+
+    entry = {
+        "id": uuid.uuid4().hex[:12],
+        "timestamp": dj_timezone.now().isoformat(),
+        "action": str(action),
+        "summary": str(summary)[:300],
+        "reason": str(reason)[:300],
+        "details": details or {},
+    }
+    try:
+        raw = cache.get(EDITORIAL_AUDIT_CACHE_KEY)
+        entries = list(raw) if isinstance(raw, list) else []
+        entries.insert(0, entry)
+        cache.set(
+            EDITORIAL_AUDIT_CACHE_KEY,
+            entries[:EDITORIAL_AUDIT_MAX_ENTRIES],
+            timeout=EDITORIAL_AUDIT_TTL_SECONDS,
+        )
+    except Exception:
+        logger.warning("Editorial audit trail cache write failed", exc_info=True)
+
+    logger.info(
+        "EDITORIAL_AUDIT action=%s id=%s summary=%r reason=%r details=%s",
+        entry["action"],
+        entry["id"],
+        entry["summary"],
+        entry["reason"],
+        entry["details"],
+    )
+    return entry
+
+
 @api.post("/admin/stories/{story_slug}/synthesize", auth=AdminApiKey())
 def trigger_story_synthesis(request, story_slug: str):
     """
@@ -1527,6 +1653,16 @@ def trigger_story_synthesis(request, story_slug: str):
             "status": "not_queued",
             "detail": "No Celery worker is available. Run `manage.py run_pipeline`.",
         }
+    _record_editorial_audit(
+        action="synthesize",
+        summary=f"Queued fresh AI brief synthesis for story '{story.slug}'",
+        reason="Manual editorial synthesis trigger",
+        details={
+            "story_id": story.id,
+            "story_slug": story.slug,
+            "status": "triggered",
+        },
+    )
     return {
         "status": "triggered",
         "story_id": story.id,
@@ -1613,6 +1749,25 @@ def _recompute_story_stats(story: Story) -> None:
     sync_story_claims(story)
 
 
+@api.get("/admin/editorial/audit", auth=AdminApiKey(), response=dict)
+def admin_editorial_audit(request):
+    """
+    Return the rolling editorial override audit trail and verify X-Admin-Key
+    authentication for the protected /admin/editorial console.
+    """
+    try:
+        raw = cache.get(EDITORIAL_AUDIT_CACHE_KEY)
+        entries = list(raw) if isinstance(raw, list) else []
+    except Exception:
+        logger.warning("Editorial audit trail cache read failed", exc_info=True)
+        entries = []
+    return {
+        "authenticated": True,
+        "count": len(entries),
+        "entries": entries,
+    }
+
+
 @api.post("/admin/stories/{story_slug}/split", auth=AdminApiKey(), response=dict)
 def admin_split_story(request, story_slug: str, payload: SplitStoryRequest):
     """Editorial override: split mis-clustered articles into a distinct Story cluster."""
@@ -1651,9 +1806,16 @@ def admin_split_story(request, story_slug: str, payload: SplitStoryRequest):
 
     invalidate_story(story.slug)
     invalidate_story(new_story.slug)
-    logger.info(
-        "EDITORIAL_AUDIT split story=%s -> new_story=%s moved=%d reason=%s",
-        story.slug, new_story.slug, len(to_move), payload.reason,
+    _record_editorial_audit(
+        action="split",
+        summary=f"Split {len(to_move)} article(s) from '{story.slug}' into '{new_story.slug}'",
+        reason=payload.reason,
+        details={
+            "original_story_slug": story.slug,
+            "new_story_slug": new_story.slug,
+            "moved_article_ids": [a.id for a in to_move],
+            "moved_count": len(to_move),
+        },
     )
     return {
         "action": "split",
@@ -1684,9 +1846,16 @@ def admin_merge_stories(request, payload: MergeStoriesRequest):
 
     invalidate_story(payload.source_slug)
     invalidate_story(target_story.slug)
-    logger.info(
-        "EDITORIAL_AUDIT merge source=%s -> target=%s moved=%d reason=%s",
-        payload.source_slug, target_story.slug, moved, payload.reason,
+    _record_editorial_audit(
+        action="merge",
+        summary=f"Merged '{payload.source_slug}' ({moved} article(s)) into '{target_story.slug}'",
+        reason=payload.reason,
+        details={
+            "merged_from_slug": payload.source_slug,
+            "target_story_slug": target_story.slug,
+            "moved_articles": moved,
+            "target_independent_count": target_story.independent_count,
+        },
     )
     return {
         "action": "merge",
@@ -1728,9 +1897,15 @@ def admin_override_source(request, domain: str, payload: SourceOverrideRequest):
         raise HttpError(400, "Provide at least one metadata field to update.")
 
     updated_count = qs.update(**updates)
-    logger.info(
-        "EDITORIAL_AUDIT source_override domain=%s feeds=%d updates=%s reason=%s",
-        clean, updated_count, updates, payload.reason,
+    _record_editorial_audit(
+        action="source_override",
+        summary=f"Updated metadata for publisher '{clean}' ({updated_count} feed(s))",
+        reason=payload.reason,
+        details={
+            "publisher_domain": clean,
+            "updated_feeds": updated_count,
+            "updates": updates,
+        },
     )
     return {
         "action": "source_override",

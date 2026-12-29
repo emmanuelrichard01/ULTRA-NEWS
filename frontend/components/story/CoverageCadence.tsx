@@ -44,22 +44,38 @@ interface CoverageCadenceProps {
 
 interface Step {
   outlet: string;
+  region: string;
   at: Date;
-  /** Cumulative independent newsrooms after this one published. */
+  lagMinutes: number;
+  isWireOnly: boolean;
+  wireCredit: string | null;
+  /** Cumulative publishers (including wire reprints) after this outlet published. */
   count: number;
+  /** Cumulative independent original reporting origins after this outlet published. */
+  origCount: number;
   x: number;
   y: number;
+  yOrig: number;
 }
 
 const W = 720;
-const H = 240;
-const PAD = { top: 18, right: 16, bottom: 30, left: 38 };
+const H = 252;
+const PAD = { top: 20, right: 16, bottom: 34, left: 38 };
+const HIST_BUCKETS = 12;
 
 function formatSpan(minutes: number): string {
   if (minutes < 60) return `${Math.max(Math.round(minutes), 1)} minutes`;
   const hours = minutes / 60;
   if (hours < 48) return `${hours.toFixed(hours < 10 ? 1 : 0)} hours`;
   return `${Math.round(hours / 24)} days`;
+}
+
+function formatLagShort(minutes: number): string {
+  if (minutes < 1) return 'broke story';
+  if (minutes < 60) return `+${Math.round(minutes)}m after break`;
+  const h = minutes / 60;
+  if (h < 48) return `+${h.toFixed(h < 10 ? 1 : 0)}h after break`;
+  return `+${Math.round(h / 24)}d after break`;
 }
 
 /**
@@ -69,84 +85,144 @@ function formatSpan(minutes: number): string {
  * cannot prove syndication, and a confident claim here would be exactly the
  * kind of unearned verdict this product exists to avoid.
  */
-function interpret(outletCount: number, spanMinutes: number): string {
+function interpret(outletCount: number, originalCount: number, spanMinutes: number): string {
   if (outletCount < 2) return 'Only one newsroom has published so far.';
+  const wireNote =
+    originalCount < outletCount
+      ? ` ${originalCount} contributed original reporting; ${outletCount - originalCount} carried syndicated wire copy.`
+      : '';
   if (spanMinutes < 30) {
-    return `All ${outletCount} newsrooms published within ${formatSpan(spanMinutes)}. A burst this tight is consistent with shared wire copy rather than separate reporting.`;
+    return `All ${outletCount} newsrooms published within ${formatSpan(spanMinutes)}. A burst this tight is consistent with shared wire copy rather than separate reporting.${wireNote}`;
   }
   if (spanMinutes < 180) {
-    return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)}, a fast pickup typical of a developing story on the wires.`;
+    return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)}, a fast pickup typical of a developing story on the wires.${wireNote}`;
   }
-  return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)}. A spread this wide suggests newsrooms picking the story up separately.`;
+  return `${outletCount} newsrooms published over ${formatSpan(spanMinutes)}. A spread this wide suggests newsrooms picking the story up separately.${wireNote}`;
 }
 
 export default function CoverageCadence({ articles }: CoverageCadenceProps) {
   const [hovered, setHovered] = useState<number | null>(null);
 
-  const { steps, path, spanMinutes, firstAt, lastAt, maxCount, crossings } =
-    useMemo(() => {
-      const outlets = groupByOutlet(articles);
-      if (outlets.length < 2) {
-        return {
-          steps: [] as Step[],
-          path: '',
-          spanMinutes: 0,
-          firstAt: null as Date | null,
-          lastAt: null as Date | null,
-          maxCount: 0,
-          crossings: [] as { level: number; minutes: number }[],
-        };
-      }
+  const {
+    steps,
+    totalPath,
+    origPath,
+    hasWireGap,
+    spanMinutes,
+    firstAt,
+    lastAt,
+    maxCount,
+    origMaxCount,
+    crossings,
+    burstBuckets,
+  } = useMemo(() => {
+    const outlets = groupByOutlet(articles);
+    if (outlets.length < 2) {
+      return {
+        steps: [] as Step[],
+        totalPath: '',
+        origPath: '',
+        hasWireGap: false,
+        spanMinutes: 0,
+        firstAt: null as Date | null,
+        lastAt: null as Date | null,
+        maxCount: 0,
+        origMaxCount: 0,
+        crossings: [] as { level: number; minutes: number }[],
+        burstBuckets: [] as { x: number; w: number; h: number; count: number }[],
+      };
+    }
 
-      const start = outlets[0].firstPublishedAt.getTime();
-      const end = outlets[outlets.length - 1].firstPublishedAt.getTime();
-      const span = Math.max(end - start, 1);
-      const total = outlets.length;
+    const start = outlets[0].firstPublishedAt.getTime();
+    const end = outlets[outlets.length - 1].firstPublishedAt.getTime();
+    const span = Math.max(end - start, 1);
+    const total = outlets.length;
+    const plotW = W - PAD.left - PAD.right;
+    const plotH = H - PAD.top - PAD.bottom;
 
-      const xOf = (t: number) =>
-        PAD.left + ((t - start) / span) * (W - PAD.left - PAD.right);
-      const yOf = (n: number) =>
-        H - PAD.bottom - (n / total) * (H - PAD.top - PAD.bottom);
+    const xOf = (t: number) => PAD.left + ((t - start) / span) * plotW;
+    const yOf = (n: number) => H - PAD.bottom - (n / total) * plotH;
 
-      const built: Step[] = outlets.map((o, i) => ({
-        outlet: o.name,
-        at: o.firstPublishedAt,
-        count: i + 1,
-        x: xOf(o.firstPublishedAt.getTime()),
-        y: yOf(i + 1),
-      }));
-
-      // Step path: hold the current count, jump at each new newsroom. Drawn as
-      // explicit horizontal-then-vertical segments so the flat stretches — the
-      // periods when nobody followed — are literally flat.
-      const d: string[] = [`M ${built[0].x.toFixed(1)} ${yOf(0).toFixed(1)}`];
-      built.forEach((s, i) => {
-        if (i > 0) d.push(`L ${s.x.toFixed(1)} ${built[i - 1].y.toFixed(1)}`);
-        d.push(`L ${s.x.toFixed(1)} ${s.y.toFixed(1)}`);
-      });
-      // Carry the final level to the right edge: the count has not dropped, the
-      // story simply stopped being picked up.
-      d.push(`L ${(W - PAD.right).toFixed(1)} ${built[built.length - 1].y.toFixed(1)}`);
-
-      // When the story crossed into confirmed and corroborated.
-      const marks = [2, 3]
-        .filter((level) => total >= level)
-        .map((level) => ({
-          level,
-          minutes:
-            (outlets[level - 1].firstPublishedAt.getTime() - start) / 60000,
-        }));
+    let runningOrig = 0;
+    const built: Step[] = outlets.map((o, i) => {
+      const hasOriginal = o.articles.some((a) => !a.is_syndicated);
+      const isWireOnly = !hasOriginal;
+      if (!isWireOnly) runningOrig += 1;
+      const wireCredit =
+        o.articles.find((a) => a.wire_credit)?.wire_credit ?? null;
+      const regionRaw = o.first.source.region || 'Global';
+      const region = regionRaw
+        .replace(/-/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
 
       return {
-        steps: built,
-        path: d.join(' '),
-        spanMinutes: span / 60000,
-        firstAt: outlets[0].firstPublishedAt,
-        lastAt: outlets[outlets.length - 1].firstPublishedAt,
-        maxCount: total,
-        crossings: marks,
+        outlet: o.name,
+        region,
+        at: o.firstPublishedAt,
+        lagMinutes: (o.firstPublishedAt.getTime() - start) / 60000,
+        isWireOnly,
+        wireCredit,
+        count: i + 1,
+        origCount: runningOrig,
+        x: xOf(o.firstPublishedAt.getTime()),
+        y: yOf(i + 1),
+        yOrig: yOf(runningOrig),
       };
-    }, [articles]);
+    });
+
+    const buildStepPath = (pts: { x: number; y: number }[]) => {
+      const d: string[] = [`M ${pts[0].x.toFixed(1)} ${yOf(0).toFixed(1)}`];
+      pts.forEach((p, i) => {
+        if (i > 0) d.push(`L ${p.x.toFixed(1)} ${pts[i - 1].y.toFixed(1)}`);
+        d.push(`L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
+      });
+      d.push(`L ${(W - PAD.right).toFixed(1)} ${pts[pts.length - 1].y.toFixed(1)}`);
+      return d.join(' ');
+    };
+
+    const totalPath = buildStepPath(built.map((s) => ({ x: s.x, y: s.y })));
+    const origPath = buildStepPath(built.map((s) => ({ x: s.x, y: s.yOrig })));
+    const hasWireGap = runningOrig < total && runningOrig > 0;
+
+    // 12-bucket baseline pickup burst histogram to make surge windows obvious at a glance
+    const counts = new Array<number>(HIST_BUCKETS).fill(0);
+    outlets.forEach((o) => {
+      const ratio = (o.firstPublishedAt.getTime() - start) / span;
+      const idx = Math.min(HIST_BUCKETS - 1, Math.floor(ratio * HIST_BUCKETS));
+      counts[idx] += 1;
+    });
+    const maxBucket = Math.max(...counts, 1);
+    const bucketW = plotW / HIST_BUCKETS;
+    const maxBarH = Math.min(plotH * 0.24, 40);
+    const burstBuckets = counts.map((c, idx) => ({
+      x: PAD.left + idx * bucketW + 2,
+      w: Math.max(bucketW - 4, 2),
+      h: c > 0 ? Math.max((c / maxBucket) * maxBarH, 4) : 0,
+      count: c,
+    }));
+
+    // When the story crossed into confirmed (2) and corroborated (3).
+    const marks = [2, 3]
+      .filter((level) => total >= level)
+      .map((level) => ({
+        level,
+        minutes: (outlets[level - 1].firstPublishedAt.getTime() - start) / 60000,
+      }));
+
+    return {
+      steps: built,
+      totalPath,
+      origPath,
+      hasWireGap,
+      spanMinutes: span / 60000,
+      firstAt: outlets[0].firstPublishedAt,
+      lastAt: outlets[outlets.length - 1].firstPublishedAt,
+      maxCount: total,
+      origMaxCount: runningOrig,
+      crossings: marks,
+      burstBuckets,
+    };
+  }, [articles]);
 
   if (steps.length < 2) return null;
 
@@ -155,13 +231,12 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
   const yOf = (n: number) =>
     H - PAD.bottom - (n / maxCount) * (H - PAD.top - PAD.bottom);
 
-  // Two or three ticks, always including the top. More would be clutter on a
-  // count that rarely exceeds twenty.
   const yTicks = [...new Set([1, Math.round(maxCount / 2), maxCount])]
     .filter((n) => n >= 1)
     .sort((a, b) => a - b);
 
   const active = hovered !== null ? steps[hovered] : null;
+  const primarySeriesPath = hasWireGap ? origPath : totalPath;
 
   return (
     <section aria-labelledby="cadence-heading" className="border-t border-[var(--border)] py-12">
@@ -169,44 +244,59 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
       <h2 id="cadence-heading" className="text-display-lg font-display text-[var(--foreground)]">
         How corroboration built up
       </h2>
-      <p className="text-body-sm measure mb-6 mt-1.5 text-[var(--foreground-muted)]">
-        {interpret(maxCount, spanMinutes)}
+      <p className="text-body-sm measure mb-5 mt-1.5 text-[var(--foreground-muted)]">
+        {interpret(maxCount, origMaxCount, spanMinutes)}
       </p>
 
-      {/*
-        Threshold crossings, in words above the chart.
+      {/* Threshold crossings + dual-series legend */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+        {crossings.length > 0 && (
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+            {crossings.map(({ level, minutes }) => (
+              <p key={level} className="text-body-sm text-[var(--foreground-muted)]">
+                <span
+                  className="font-data font-semibold"
+                  style={{
+                    color: level >= 3 ? 'var(--verified-teal)' : 'var(--signal-amber)',
+                  }}
+                >
+                  {level >= 3 ? 'Corroborated' : 'Confirmed'}
+                </span>{' '}
+                {minutes < 1 ? 'immediately' : `after ${formatSpan(minutes)}`}
+              </p>
+            ))}
+          </div>
+        )}
 
-        The single most useful sentence this data supports, and it is only
-        sayable because the y-axis is the corroboration count rather than a
-        volume of articles.
-      */}
-      {crossings.length > 0 && (
-        <div className="mb-6 flex flex-wrap gap-x-6 gap-y-2">
-          {crossings.map(({ level, minutes }) => (
-            <p key={level} className="text-body-sm text-[var(--foreground-muted)]">
+        <div className="font-data flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--foreground-subtle)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-[2px] w-4 rounded-full bg-[var(--verified-teal)]" aria-hidden="true" />
+            {hasWireGap ? `Original origins (${origMaxCount})` : `Independent newsrooms (${maxCount})`}
+          </span>
+          {hasWireGap && (
+            <span className="inline-flex items-center gap-1.5">
               <span
-                className="font-data font-semibold"
-                style={{
-                  color:
-                    level >= 3 ? 'var(--verified-teal)' : 'var(--signal-amber)',
-                }}
-              >
-                {level >= 3 ? 'Corroborated' : 'Confirmed'}
-              </span>{' '}
-              {minutes < 1 ? 'immediately' : `after ${formatSpan(minutes)}`}
-            </p>
-          ))}
+                className="h-0 w-4 border-t-2 border-dashed border-[var(--signal-amber)]"
+                aria-hidden="true"
+              />
+              All publishers incl. wire ({maxCount})
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-[1px] bg-[var(--foreground)]/15" aria-hidden="true" />
+            Pickup bursts
+          </span>
         </div>
-      )}
+      </div>
 
       <figure className="m-0">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="h-auto w-full overflow-visible"
           role="img"
-          aria-label={`Cumulative independent newsrooms over time: ${maxCount} newsrooms across ${formatSpan(spanMinutes)}. The table below lists every value.`}
+          aria-label={`Cumulative newsrooms over time: ${maxCount} publishers (${origMaxCount} original) across ${formatSpan(spanMinutes)}. The table below lists every value.`}
         >
-          {/* Gridlines and y labels. Recessive: the curve is the content. */}
+          {/* Gridlines and y labels */}
           {yTicks.map((n) => (
             <g key={n}>
               <line
@@ -231,7 +321,23 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
             </g>
           ))}
 
-          {/* Threshold bands, in the same two signal colours as the meter. */}
+          {/* Baseline pickup burst histogram */}
+          {burstBuckets.map((b, idx) =>
+            b.h > 0 ? (
+              <rect
+                key={`b-${idx}`}
+                x={b.x}
+                y={H - PAD.bottom - b.h}
+                width={b.w}
+                height={b.h}
+                rx={1.5}
+                fill="var(--foreground)"
+                opacity="0.08"
+              />
+            ) : null
+          )}
+
+          {/* Threshold bands */}
           {crossings.map(({ level }) => (
             <line
               key={`t-${level}`}
@@ -242,61 +348,49 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
               stroke={level >= 3 ? 'var(--verified-teal)' : 'var(--signal-amber)'}
               strokeWidth="1"
               strokeDasharray="3 3"
-              opacity="0.5"
+              opacity="0.45"
               vectorEffect="non-scaling-stroke"
             />
           ))}
 
-          {/* Area under the curve, very faint — gives the shape mass without
-              competing with the stroke. */}
-          <path
-            d={`${path} L ${(W - PAD.right).toFixed(1)} ${yOf(0).toFixed(1)} L ${steps[0].x.toFixed(1)} ${yOf(0).toFixed(1)} Z`}
-            fill="var(--accent)"
-            opacity="0.07"
-          />
+          {/* Secondary dashed curve for all publishers when wire reprints inflate count */}
+          {hasWireGap && (
+            <>
+              <path
+                d={`${totalPath} L ${(W - PAD.right).toFixed(1)} ${yOf(0).toFixed(1)} L ${steps[0].x.toFixed(1)} ${yOf(0).toFixed(1)} Z`}
+                fill="var(--signal-amber)"
+                opacity="0.06"
+              />
+              <path
+                d={totalPath}
+                fill="none"
+                stroke="var(--signal-amber)"
+                strokeWidth="1.75"
+                strokeDasharray="4 3"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </>
+          )}
 
+          {/* Primary solid area + curve (original reporting origins) */}
           <path
-            d={path}
+            d={`${primarySeriesPath} L ${(W - PAD.right).toFixed(1)} ${yOf(0).toFixed(1)} L ${steps[0].x.toFixed(1)} ${yOf(0).toFixed(1)} Z`}
+            fill="var(--verified-teal)"
+            opacity="0.09"
+          />
+          <path
+            d={primarySeriesPath}
             fill="none"
-            stroke="var(--accent)"
-            strokeWidth="2"
+            stroke="var(--verified-teal)"
+            strokeWidth="2.25"
             strokeLinejoin="round"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
           />
 
-          {/* One target per newsroom. The hit area is far larger than the dot,
-              and each is focusable so the chart is reachable by keyboard. */}
-          {steps.map((s, i) => (
-            <g key={s.outlet}>
-              <circle
-                cx={s.x}
-                cy={s.y}
-                r={i === 0 ? 4.5 : 3.5}
-                fill={i === 0 ? 'var(--accent)' : 'var(--background)'}
-                stroke="var(--accent)"
-                strokeWidth="2"
-                vectorEffect="non-scaling-stroke"
-              />
-              <circle
-                cx={s.x}
-                cy={s.y}
-                r="14"
-                fill="transparent"
-                tabIndex={0}
-                role="button"
-                aria-label={`${s.outlet}, newsroom ${s.count} of ${maxCount}, published ${s.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}`}
-                onClick={() => setHovered((curr) => (curr === i ? null : i))}
-                onMouseEnter={() => setHovered(i)}
-                onMouseLeave={() => setHovered(null)}
-                onFocus={() => setHovered(i)}
-                onBlur={() => setHovered(null)}
-                className="cursor-pointer focus:outline-none"
-              />
-            </g>
-          ))}
-
-          {/* Marker for the hovered step, drawn last so it sits on top. */}
+          {/* Interactive crosshair guide */}
           {active && (
             <line
               x1={active.x}
@@ -305,10 +399,56 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
               y2={H - PAD.bottom}
               stroke="var(--foreground)"
               strokeWidth="1"
-              opacity="0.25"
+              strokeDasharray="2 2"
+              opacity="0.35"
               vectorEffect="non-scaling-stroke"
             />
           )}
+
+          {/* One target per newsroom */}
+          {steps.map((s, i) => {
+            const isActive = hovered === i;
+            const dotY = hasWireGap && !s.isWireOnly ? s.yOrig : s.y;
+            const dotStroke =
+              hasWireGap && s.isWireOnly ? 'var(--signal-amber)' : 'var(--verified-teal)';
+            return (
+              <g key={s.outlet}>
+                {isActive && (
+                  <circle
+                    cx={s.x}
+                    cy={dotY}
+                    r={8}
+                    fill={dotStroke}
+                    opacity="0.18"
+                  />
+                )}
+                <circle
+                  cx={s.x}
+                  cy={dotY}
+                  r={isActive ? 5 : i === 0 ? 4.5 : 3.5}
+                  fill={i === 0 || isActive ? dotStroke : 'var(--background)'}
+                  stroke={dotStroke}
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <circle
+                  cx={s.x}
+                  cy={dotY}
+                  r="14"
+                  fill="transparent"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${s.outlet}, ${s.isWireOnly ? 'wire reprint' : 'original reporting'}, newsroom ${s.count} of ${maxCount}, published ${s.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}`}
+                  onClick={() => setHovered((curr) => (curr === i ? null : i))}
+                  onMouseEnter={() => setHovered(i)}
+                  onMouseLeave={() => setHovered(null)}
+                  onFocus={() => setHovered(i)}
+                  onBlur={() => setHovered(null)}
+                  className="cursor-pointer focus:outline-none"
+                />
+              </g>
+            );
+          })}
 
           {/* x axis ends */}
           <text
@@ -334,30 +474,46 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
           </text>
         </svg>
 
-        {/* Reserved height, so the figure does not jump as the pointer moves
-            across it. */}
-        <figcaption className="mt-2 flex min-h-[2.5rem] items-start">
+        {/* Reserved height readout so the figure never jumps */}
+        <figcaption className="mt-2.5 flex min-h-[2.75rem] items-start border-t border-[var(--border)] pt-2.5">
           {active ? (
-            <span className="text-body-sm text-[var(--foreground)]">
-              <span className="font-data font-semibold">{active.outlet}</span>
-              <span className="text-[var(--foreground-subtle)]">
-                {' '}
-                · newsroom {active.count} of {maxCount},{' '}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px]">
+              <span className="font-data font-semibold text-[var(--foreground)]">
+                {active.outlet}
+              </span>
+              <span
+                className="font-data rounded-[var(--radius-chip)] px-1.5 py-[1px] text-[10px] font-medium"
+                style={{
+                  backgroundColor: active.isWireOnly
+                    ? 'color-mix(in srgb, var(--signal-amber) 14%, transparent)'
+                    : 'color-mix(in srgb, var(--verified-teal) 14%, transparent)',
+                  color: active.isWireOnly ? 'var(--signal-amber)' : 'var(--verified-teal)',
+                }}
+              >
+                {active.isWireOnly
+                  ? active.wireCredit
+                    ? `${active.wireCredit} wire`
+                    : 'Wire reprint'
+                  : 'Original reporting'}
+              </span>
+              <span className="font-data text-[11.5px] text-[var(--foreground-muted)]">
+                {active.region}
+              </span>
+              <span className="font-data text-[11.5px] text-[var(--foreground-subtle)]">
+                · #{active.count}/{maxCount} · {formatLagShort(active.lagMinutes)} ·{' '}
                 {active.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}
               </span>
-            </span>
+            </div>
           ) : (
             <span className="text-body-sm text-[var(--foreground-subtle)]">
-              Each step is one newsroom publishing for the first time. Select or
-              hover a point for the outlet and time.
+              Each step marks one newsroom publishing for the first time. Hover or tap any point to inspect timing, lag, and reporting origin.
             </span>
           )}
         </figcaption>
       </figure>
 
-      {/* Identity is never colour-alone, and a chart is never the only route to
-          the data. */}
-      <details className="group mt-6">
+      {/* Accessible tabular view */}
+      <details className="group mt-5">
         <summary className="text-label cursor-pointer list-none text-[var(--foreground-muted)] transition-colors marker:content-[''] hover:text-[var(--foreground)]">
           <span className="inline-flex items-center gap-1.5">
             View as table
@@ -368,13 +524,13 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
         </summary>
         <table className="mt-3 w-full text-left">
           <caption className="sr-only">
-            Each newsroom&rsquo;s first publication, and the running count of
-            independent newsrooms
+            Each newsroom&rsquo;s first publication, origin classification, and running count
           </caption>
           <thead>
             <tr className="border-b border-[var(--border)]">
               <th scope="col" className="text-label py-1.5 text-[var(--foreground-subtle)]">#</th>
               <th scope="col" className="text-label py-1.5 text-[var(--foreground-subtle)]">Newsroom</th>
+              <th scope="col" className="text-label py-1.5 text-[var(--foreground-subtle)]">Origin</th>
               <th scope="col" className="text-label py-1.5 text-[var(--foreground-subtle)]">First published</th>
             </tr>
           </thead>
@@ -389,6 +545,9 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
                   {i === 0 && (
                     <span className="font-data ml-2 text-[11px] text-[var(--accent)]">broke it</span>
                   )}
+                </td>
+                <td className="font-data py-1.5 text-[11px] text-[var(--foreground-muted)]">
+                  {s.isWireOnly ? (s.wireCredit ? `${s.wireCredit} wire` : 'Wire reprint') : 'Original'}
                 </td>
                 <td className="font-data py-1.5 text-[12px] tabular-nums text-[var(--foreground-muted)]">
                   {s.at.toLocaleString('en-GB', { ...dateFmt, ...timeFmt })}

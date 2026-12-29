@@ -45,9 +45,13 @@ LEXICAL_FANOUT = 30
 # Stories handed to the model as grounding context.
 STORY_CONTEXT_LIMIT = 4
 
-# Headlines shown per story, to convey how outlets framed it without flooding
-# the prompt.
+# Headlines shown per story in default synthesis mode, to convey how outlets
+# framed it without flooding the prompt.
 HEADLINES_PER_STORY = 3
+
+# Framing mode compares newsroom word choice side by side, so collect and
+# surface more distinct outlet headlines per cluster.
+FRAMING_HEADLINES_PER_STORY = 6
 
 # Excerpt characters per outlet in the grounding context. Enough for the lede
 # sentence, which is where wire copy puts the who/what/where.
@@ -125,6 +129,33 @@ def _is_meta_briefing_query(terms: list[str]) -> bool:
     return all(t in _META_BRIEFING_WORDS for t in terms)
 
 
+def _normalize_region_filter(region: Optional[str]) -> Optional[str]:
+    clean = (region or "").strip().lower()
+    if not clean or clean in ("all", "global"):
+        return None
+    return clean
+
+
+def _region_article_q(region: str) -> Q:
+    if region == "nigeria":
+        return (
+            Q(source__country__iexact="NG")
+            | Q(source__country__icontains="nigeria")
+            | Q(source__region__iexact="nigeria")
+        )
+    return Q(source__region__iexact=region)
+
+
+def _region_story_q(region: str) -> Q:
+    if region == "nigeria":
+        return (
+            Q(articles__source__country__iexact="NG")
+            | Q(articles__source__country__icontains="nigeria")
+            | Q(articles__source__region__iexact="nigeria")
+        )
+    return Q(articles__source__region__iexact=region)
+
+
 def _cosine(a, b) -> float:
     if a is None or b is None:
         return 0.0
@@ -177,6 +208,29 @@ class RetrievedStory:
     # is actually asking about.
     excerpts: list[tuple[str, str]] = field(default_factory=list)
     image_url: Optional[str] = None
+    # Wire Room v2 evidence-audit & mode-specific metadata (populated from
+    # Story.ai_summary and already-fetched articles with zero N+1 queries).
+    original_reporting_count: Optional[int] = None
+    wire_reprints: Optional[int] = None
+    regions: list[str] = field(default_factory=list)
+    discrepancies: list[str] = field(default_factory=list)
+    open_questions: list[str] = field(default_factory=list)
+    timeline_events: list[dict] = field(default_factory=list)
+    article_timestamps: list[tuple[str, str, str]] = field(default_factory=list)
+    claim_lines: list[str] = field(default_factory=list)
+    articles: list[dict] = field(default_factory=list)
+    last_updated_at: object = None
+
+    def __post_init__(self) -> None:
+        ind = max(int(self.independent_count or 0), 0)
+        if self.original_reporting_count is None:
+            self.original_reporting_count = ind
+        else:
+            self.original_reporting_count = max(0, min(int(self.original_reporting_count), ind))
+        if self.wire_reprints is None:
+            self.wire_reprints = max(ind - self.original_reporting_count, 0)
+        else:
+            self.wire_reprints = max(0, int(self.wire_reprints))
 
     @property
     def outlets(self) -> list[str]:
@@ -204,7 +258,143 @@ def _corroboration_weight(independent_count: int) -> float:
     return math.log1p(max(independent_count, 0)) / math.log(10)
 
 
-def _retrieve_meta_briefing(terms: list[str], limit: int) -> list[RetrievedStory]:
+def _story_origin_counts(story) -> tuple[int, int]:
+    """Return (original_reporting_count, wire_reprints) clamped to independent_count."""
+    ind = max(int(getattr(story, "independent_count", 0) or 0), 0)
+    raw_orig = getattr(story, "original_reporting_count", None)
+    orig = ind if raw_orig is None else max(0, min(int(raw_orig), ind))
+    return orig, max(ind - orig, 0)
+
+
+def _extract_ai_metadata(story) -> tuple[list[str], list[str], list[dict], list[str]]:
+    """
+    Read structured discrepancies, open_questions, timeline events, and claim
+    status lines directly from `story.ai_summary` (zero extra DB queries).
+    """
+    ai = getattr(story, "ai_summary", None)
+    if not isinstance(ai, dict):
+        return [], [], [], []
+
+    discrepancies = [
+        " ".join(str(d).split()).strip()
+        for d in (ai.get("discrepancies") or [])
+        if isinstance(d, str) and d.strip()
+    ][:5]
+
+    open_questions = [
+        " ".join(str(q).split()).strip()
+        for q in (ai.get("open_questions") or [])
+        if isinstance(q, str) and q.strip()
+    ][:5]
+
+    timeline_events = [
+        {
+            "when": " ".join(str(ev.get("when") or "").split()).strip(),
+            "event": " ".join(str(ev.get("event") or "").split()).strip(),
+            "source": " ".join(str(ev.get("source") or "").split()).strip(),
+        }
+        for ev in (ai.get("timeline") or [])
+        if isinstance(ev, dict) and str(ev.get("event") or "").strip()
+    ][:8]
+
+    claim_lines: list[str] = []
+    for kf in (ai.get("key_facts") or [])[:5]:
+        if isinstance(kf, dict) and kf.get("fact"):
+            fact_text = " ".join(str(kf["fact"]).split()).strip()
+            srcs = [str(s).strip() for s in (kf.get("sources") or []) if str(s).strip()]
+            if srcs:
+                status = (
+                    "corroborated" if len(srcs) >= 3
+                    else "developing" if len(srcs) == 2
+                    else "single_source"
+                )
+                claim_lines.append(
+                    f"[{status}] {fact_text} (sources: {', '.join(srcs[:4])})"
+                )
+            else:
+                claim_lines.append(fact_text)
+    for oc in (ai.get("outlet_claims") or [])[:4]:
+        if isinstance(oc, dict) and oc.get("claim"):
+            src = str(oc.get("source") or "").strip()
+            claim_text = " ".join(str(oc["claim"]).split()).strip()
+            prefix = f"[attributed: {src}] " if src else "[attributed] "
+            claim_lines.append(f"{prefix}{claim_text}")
+
+    return discrepancies, open_questions, timeline_events, claim_lines[:8]
+
+
+def _make_bucket(story=None, similarity: float = 0.0) -> dict:
+    return {
+        "story": story,
+        "similarity": similarity,
+        "headlines": [],
+        "excerpts": [],
+        "image_url": None,
+        "regions": set(),
+        "raw_timestamps": [],
+        "articles": [],
+        "seen_article_ids": set(),
+        "seen_headline_keys": set(),
+        "fts_matched": False,
+        "fts_strict": False,
+    }
+
+
+def _finalize_timestamps(raw_timestamps: list[tuple]) -> list[tuple[str, str, str]]:
+    """Sort collected (published_dt, outlet, title) chronologically and format ISO strings."""
+    ordered = sorted(
+        raw_timestamps,
+        key=lambda item: (item[0] is None, item[0] or timezone.now(), item[1]),
+    )
+    out: list[tuple[str, str, str]] = []
+    for dt, outlet, title in ordered[:10]:
+        iso = dt.isoformat() if hasattr(dt, "isoformat") else str(dt or "")
+        out.append((iso, outlet, title))
+    return out
+
+
+def _build_retrieved_story(
+    story,
+    bucket: dict,
+    *,
+    similarity: float,
+    score: float,
+) -> RetrievedStory:
+    orig_count, wire_reprints = _story_origin_counts(story)
+    discrepancies, open_questions, timeline_events, claim_lines = _extract_ai_metadata(story)
+    regions = sorted(r for r in bucket.get("regions", ()) if r)
+    return RetrievedStory(
+        story_id=story.id,
+        slug=story.slug,
+        title=story.title,
+        summary=story.summary or "",
+        independent_count=story.independent_count,
+        first_seen_at=story.first_seen_at,
+        similarity=similarity,
+        score=score,
+        headlines=bucket["headlines"],
+        excerpts=bucket["excerpts"],
+        image_url=bucket["image_url"],
+        original_reporting_count=orig_count,
+        wire_reprints=wire_reprints,
+        regions=regions,
+        discrepancies=discrepancies,
+        open_questions=open_questions,
+        timeline_events=timeline_events,
+        article_timestamps=_finalize_timestamps(bucket.get("raw_timestamps", [])),
+        claim_lines=claim_lines,
+        articles=bucket.get("articles", []),
+        last_updated_at=getattr(story, "last_updated_at", None),
+    )
+
+
+def _retrieve_meta_briefing(
+    terms: list[str],
+    limit: int,
+    *,
+    min_outlets: int = 1,
+    region: Optional[str] = None,
+) -> list[RetrievedStory]:
     """
     Ground broad meta-questions ("What happened today that several outlets
     confirm?", "What is still unconfirmed?") in today's actual top wire stories
@@ -212,11 +402,20 @@ def _retrieve_meta_briefing(terms: list[str], limit: int) -> list[RetrievedStory
     """
     from core.models import Article, Source, Story
 
+    min_outlets = max(1, int(min_outlets or 1))
+    clean_region = _normalize_region_filter(region)
+
     cutoff = timezone.now() - timedelta(hours=36)
     asks_unconfirmed = "unconfirmed" in terms or "single" in terms or "alone" in terms
 
-    qs = Story.objects.filter(first_seen_at__gte=cutoff)
-    if asks_unconfirmed:
+    base_stories = Story.objects.all()
+    if min_outlets > 1:
+        base_stories = base_stories.filter(independent_count__gte=min_outlets)
+    if clean_region:
+        base_stories = base_stories.filter(_region_story_q(clean_region)).distinct()
+
+    qs = base_stories.filter(first_seen_at__gte=cutoff)
+    if asks_unconfirmed and min_outlets == 1:
         # Pair the biggest corroborated story with the oldest unconfirmed ones
         # so questions like "What is still unconfirmed about the biggest story?"
         # have real context for both.
@@ -226,8 +425,9 @@ def _retrieve_meta_briefing(terms: list[str], limit: int) -> list[RetrievedStory
         )
         selected_stories = top + [s for s in single if s.id not in {t.id for t in top}]
     else:
+        floor = max(2, min_outlets)
         selected_stories = list(
-            qs.filter(independent_count__gte=2).order_by("-independent_count", "-first_seen_at")[:limit]
+            qs.filter(independent_count__gte=floor).order_by("-independent_count", "-first_seen_at")[:limit]
         )
         if len(selected_stories) < limit:
             seen_ids = {s.id for s in selected_stories}
@@ -237,31 +437,43 @@ def _retrieve_meta_briefing(terms: list[str], limit: int) -> list[RetrievedStory
             selected_stories.extend(extras)
 
     if not selected_stories:
-        selected_stories = list(Story.objects.order_by("-independent_count", "-first_seen_at")[:limit])
+        selected_stories = list(
+            base_stories.order_by("-independent_count", "-first_seen_at")[:limit]
+        )
+
+    selected_stories = selected_stories[:limit]
+    if not selected_stories:
+        return []
+
+    # Single batched query across all selected stories (zero N+1 queries).
+    story_ids = [s.id for s in selected_stories]
+    buckets: dict[int, dict] = {s.id: _make_bucket(s, similarity=1.0) for s in selected_stories}
+    batched_articles = (
+        Article.objects.filter(
+            story_id__in=story_ids,
+            source__trust_tier=Source.TrustTier.AUTO_PUBLISH,
+        )
+        .select_related("source")
+        .order_by("story_id", "published_date", "id")
+    )
+    for article in batched_articles:
+        bucket = buckets.get(article.story_id)
+        if bucket is None:
+            continue
+        if len(bucket["articles"]) >= FRAMING_HEADLINES_PER_STORY * 2:
+            continue
+        _collect(bucket, article, FRAMING_HEADLINES_PER_STORY)
 
     results: list[RetrievedStory] = []
-    for rank, story in enumerate(selected_stories[:limit]):
-        bucket = {'headlines': [], 'excerpts': [], 'image_url': None}
-        articles = (
-            Article.objects.filter(story=story, source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
-            .select_related('source')
-            .order_by('published_date', 'id')[: HEADLINES_PER_STORY * 2]
+    for rank, story in enumerate(selected_stories):
+        results.append(
+            _build_retrieved_story(
+                story,
+                buckets[story.id],
+                similarity=1.0,
+                score=float(limit - rank),
+            )
         )
-        for article in articles:
-            _collect(bucket, article, HEADLINES_PER_STORY)
-        results.append(RetrievedStory(
-            story_id=story.id,
-            slug=story.slug,
-            title=story.title,
-            summary=story.summary or "",
-            independent_count=story.independent_count,
-            first_seen_at=story.first_seen_at,
-            similarity=1.0,
-            score=float(limit - rank),
-            headlines=bucket['headlines'],
-            excerpts=bucket['excerpts'],
-            image_url=bucket['image_url'],
-        ))
     return results
 
 
@@ -313,6 +525,8 @@ def retrieve_stories(
     limit: int = STORY_CONTEXT_LIMIT,
     *,
     query: str = "",
+    min_outlets: int = 1,
+    region: Optional[str] = None,
 ) -> list[RetrievedStory]:
     """
     Find the stories most worth grounding an answer in.
@@ -321,19 +535,31 @@ def retrieve_stories(
     (pgvector) with Postgres GIN full-text + title matching so exact proper
     nouns and version identifiers ("Claude", "Opus 5.6", "Gemini") are never
     buried by semantic neighbours, and drops unrelated low-similarity noise.
+
+    Optional `min_outlets` enforces a minimum independent-outlet corroboration
+    floor, and `region` restricts retrieval to sources matching that region.
     """
     from pgvector.django import CosineDistance
 
     from core.models import Article, Source
 
+    min_outlets = max(1, int(min_outlets or 1))
+    clean_region = _normalize_region_filter(region)
+
     terms = extract_query_terms(query)
     if _is_meta_briefing_query(terms):
-        return _retrieve_meta_briefing(terms, limit)
+        return _retrieve_meta_briefing(
+            terms, limit, min_outlets=min_outlets, region=clean_region,
+        )
 
     base_qs = Article.objects.filter(
         story__isnull=False,
         source__trust_tier=Source.TrustTier.AUTO_PUBLISH,
     )
+    if min_outlets > 1:
+        base_qs = base_qs.filter(story__independent_count__gte=min_outlets)
+    if clean_region:
+        base_qs = base_qs.filter(_region_article_q(clean_region))
 
     dense_candidates = list(
         base_qs.filter(embedding__isnull=False)
@@ -359,16 +585,7 @@ def retrieve_stories(
         fts_strict: bool = False,
     ) -> None:
         story = article.story
-        bucket = grouped.setdefault(story.id, {
-            'story': story,
-            'similarity': similarity,   # best-matching article represents the story
-            'headlines': [],
-            'excerpts': [],
-            'image_url': None,
-            'seen_article_ids': set(),
-            'fts_matched': False,
-            'fts_strict': False,
-        })
+        bucket = grouped.setdefault(story.id, _make_bucket(story, similarity=similarity))
         bucket['similarity'] = max(bucket['similarity'], similarity)
         if fts_matched:
             bucket['fts_matched'] = True
@@ -376,7 +593,7 @@ def retrieve_stories(
             bucket['fts_strict'] = True
         if article.id not in bucket['seen_article_ids']:
             bucket['seen_article_ids'].add(article.id)
-            _collect(bucket, article, HEADLINES_PER_STORY)
+            _collect(bucket, article, FRAMING_HEADLINES_PER_STORY)
 
     for article in dense_candidates:
         _add_candidate(article, 1.0 - float(article._distance))
@@ -410,29 +627,32 @@ def retrieve_stories(
             + W_CORROBORATION * _corroboration_weight(story.independent_count)
             + W_RECENCY * _recency_weight(story.first_seen_at)
         )
-        retrieved.append(RetrievedStory(
-            story_id=story.id,
-            slug=story.slug,
-            title=story.title,
-            summary=story.summary or "",
-            independent_count=story.independent_count,
-            first_seen_at=story.first_seen_at,
-            similarity=bucket['similarity'],
-            score=score,
-            headlines=bucket['headlines'],
-            excerpts=bucket['excerpts'],
-            image_url=bucket['image_url'],
-        ))
+        retrieved.append(
+            _build_retrieved_story(
+                story,
+                bucket,
+                similarity=bucket['similarity'],
+                score=score,
+            )
+        )
 
     retrieved.sort(key=lambda r: -r.score)
     return retrieved[:limit]
 
 
 def _collect(bucket: dict, article, max_headlines: int) -> None:
-    """Add one article's headline, excerpt and image to a story bucket."""
-    outlet = article.source.name
-    if len(bucket['headlines']) < max_headlines:
+    """
+    Add one already-fetched article's headline, excerpt, region, timestamp,
+    image, and lightweight verification dict to a story bucket (zero DB queries).
+    """
+    src = article.source
+    outlet = src.name
+    headline_key = (outlet, article.title)
+    seen_hk = bucket.setdefault("seen_headline_keys", set())
+    if len(bucket['headlines']) < max_headlines and headline_key not in seen_hk:
+        seen_hk.add(headline_key)
         bucket['headlines'].append((outlet, article.title))
+
     excerpt = (article.excerpt or "").strip()
     if (
         excerpt
@@ -440,8 +660,38 @@ def _collect(bucket: dict, article, max_headlines: int) -> None:
         and outlet not in {o for o, _ in bucket['excerpts']}
     ):
         bucket['excerpts'].append((outlet, _trim(excerpt, EXCERPT_CHARS)))
+
     if bucket['image_url'] is None and getattr(article, 'image_url', None):
         bucket['image_url'] = article.image_url
+
+    region_val = (getattr(src, "region", "") or "").strip().lower()
+    if region_val:
+        bucket.setdefault("regions", set()).add(region_val)
+
+    pub_dt = getattr(article, "published_date", None)
+    if pub_dt is not None and len(bucket.setdefault("raw_timestamps", [])) < 12:
+        bucket["raw_timestamps"].append((pub_dt, outlet, article.title))
+
+    if len(bucket.setdefault("articles", [])) < 12:
+        bucket["articles"].append({
+            "id": getattr(article, "id", None),
+            "outlet": outlet,
+            "publisher_domain": getattr(src, "publisher_domain", "") or getattr(src, "independence_key", "") or outlet,
+            "parent_organization": getattr(src, "parent_organization", "") or "",
+            "region": region_val or "global",
+            "source_type": getattr(src, "source_type", "news") or "news",
+            "source_role": getattr(src, "source_role", "major_newsroom") or "major_newsroom",
+            "title": article.title,
+            "excerpt": (article.excerpt or "")[:400],
+            "url": getattr(article, "url", ""),
+            "canonical_url": getattr(article, "canonical_url", "") or getattr(article, "url", ""),
+            "author": getattr(article, "author", "") or "",
+            "published_date": pub_dt,
+            "source_updated_at": getattr(article, "source_updated_at", None),
+            "is_syndicated": bool(getattr(article, "is_syndicated", False)),
+            "wire_credit": getattr(article, "wire_credit", "") or "",
+            "independence_group_id": getattr(article, "independence_group_id", "") or "",
+        })
 
 
 def _trim(text: str, limit: int) -> str:
@@ -452,7 +702,14 @@ def _trim(text: str, limit: int) -> str:
     return cut.rstrip(",;:—-") + "…"
 
 
-def retrieve_for_story(story_slug: str, query_vector, *, query: str = "") -> list[RetrievedStory]:
+def retrieve_for_story(
+    story_slug: str,
+    query_vector,
+    *,
+    query: str = "",
+    min_outlets: int = 1,
+    region: Optional[str] = None,
+) -> list[RetrievedStory]:
     """
     Grounding for a question asked FROM a story page.
 
@@ -477,26 +734,25 @@ def retrieve_for_story(story_slug: str, query_vector, *, query: str = "") -> lis
         .select_related('source')
         .order_by('published_date', 'id')
     )
-    bucket = {'headlines': [], 'excerpts': [], 'image_url': None}
+    bucket = _make_bucket(story, similarity=1.0)
     for article in articles:
         _collect(bucket, article, SCOPED_HEADLINES)
 
-    scoped = RetrievedStory(
-        story_id=story.id,
-        slug=story.slug,
-        title=story.title,
-        summary=story.summary or "",
-        independent_count=story.independent_count,
-        first_seen_at=story.first_seen_at,
+    scoped = _build_retrieved_story(
+        story,
+        bucket,
         similarity=1.0,
         score=float('inf'),
-        headlines=bucket['headlines'],
-        excerpts=bucket['excerpts'],
-        image_url=bucket['image_url'],
     )
 
     neighbours = [
-        s for s in retrieve_stories(query_vector, limit=SCOPED_RELATED + 1, query=query)
+        s for s in retrieve_stories(
+            query_vector,
+            limit=SCOPED_RELATED + 1,
+            query=query,
+            min_outlets=min_outlets,
+            region=region,
+        )
         if s.story_id != story.id
     ][:SCOPED_RELATED]
     return [scoped, *neighbours]
@@ -508,9 +764,8 @@ def citations(stories: list[RetrievedStory]) -> list[dict]:
 
     Numbered to match the `[n]` markers in the context and therefore in the
     answer, so every `[2]` the reader sees resolves to a real story they can
-    open — with its corroboration count attached, because a citation to a
-    single unconfirmed report is a different thing from a citation to a story
-    eight newsrooms stand behind, and the reader should see which it is.
+    open — with its corroboration count, reporting-origin breakdown, regions,
+    and noted discrepancies/open questions attached.
     """
     return [
         {
@@ -518,7 +773,12 @@ def citations(stories: list[RetrievedStory]) -> list[dict]:
             "slug": s.slug,
             "title": s.title,
             "independent_count": s.independent_count,
+            "original_reporting_count": s.original_reporting_count,
+            "wire_reprints": s.wire_reprints,
             "outlets": s.outlets[:6],
+            "regions": list(s.regions),
+            "discrepancies": list(s.discrepancies[:3]),
+            "open_questions": list(s.open_questions[:3]),
             "first_seen_at": s.first_seen_at.isoformat() if s.first_seen_at else None,
             "image_url": s.image_url,
         }
@@ -526,20 +786,78 @@ def citations(stories: list[RetrievedStory]) -> list[dict]:
     ]
 
 
-def build_extractive_answer(stories: list[RetrievedStory]) -> str:
+def build_extractive_answer(stories: list[RetrievedStory], mode: str = "synthesize") -> str:
     """
     An answer assembled from retrieved stories, with no model involved.
 
     This is the floor the feature never drops below. It's used when no API key
     is configured, and — more importantly — when the model call fails: hosted
     models return transient 503s, and by that point retrieval has already
-    succeeded, so we are holding everything needed to give a useful answer. The
-    old behaviour showed "Synthesis is temporarily unavailable" while sitting on
-    exactly this data.
+    succeeded, so we are holding everything needed to give a useful answer.
+    Supports all four Wire Room v2 modes (`synthesize`, `verify`, `framing`, `timeline`).
     """
     if not stories:
         return "Nothing on the wire matches that question yet."
 
+    clean_mode = (mode or "synthesize").strip().lower()
+
+    if clean_mode == "framing":
+        lines = ["How newsrooms are framing this coverage on the wire:\n"]
+        for n, story in enumerate(stories, start=1):
+            lines.append(f"**{story.title}** ({story.independent_count} independent outlets) [{n}]")
+            for outlet, headline in story.headlines[:FRAMING_HEADLINES_PER_STORY]:
+                lines.append(f"- **{outlet}**: {headline} [{n}]")
+            if story.discrepancies:
+                lines.append(f"_Noted discrepancy: {story.discrepancies[0]}_")
+            lines.append("")
+        return "\n".join(lines).strip()
+
+    if clean_mode == "timeline":
+        lines = ["Chronological coverage sequence on the wire:\n"]
+        for n, story in enumerate(stories, start=1):
+            first_ts = (
+                story.first_seen_at.strftime("%Y-%m-%d %H:%M UTC")
+                if hasattr(story.first_seen_at, "strftime")
+                else str(story.first_seen_at or "Unknown time")
+            )
+            lines.append(f"**{story.title}** — first reported {first_ts} [{n}]")
+            if story.timeline_events:
+                for ev in story.timeline_events[:4]:
+                    when = ev.get("when") or "Reported"
+                    src = f" ({ev['source']})" if ev.get("source") else ""
+                    lines.append(f"- **{when}** — {ev['event']}{src} [{n}]")
+            elif story.article_timestamps:
+                for ts, outlet, headline in story.article_timestamps[:4]:
+                    short_ts = ts[:16].replace("T", " ") + " UTC" if len(ts) >= 16 else ts
+                    lines.append(f"- **{short_ts}** — {outlet}: {headline} [{n}]")
+            elif story.summary and story.summary != story.title:
+                lines.append(f"- {story.summary} [{n}]")
+            lines.append("")
+        return "\n".join(lines).strip()
+
+    if clean_mode == "verify":
+        lines = ["Verification check from current wire coverage:\n"]
+        for n, story in enumerate(stories, start=1):
+            orig = story.original_reporting_count
+            reprints = story.wire_reprints
+            reprint_note = (
+                f", {reprints} wire reprint{'s' if reprints != 1 else ''} collapsed"
+                if reprints else ""
+            )
+            lines.append(
+                f"**{story.title}** — {orig} independent original origin"
+                f"{'s' if orig != 1 else ''}{reprint_note}. [{n}]"
+            )
+            if story.summary and story.summary != story.title:
+                lines.append(story.summary)
+            if story.discrepancies:
+                lines.append(f"- Disputed detail: {story.discrepancies[0]} [{n}]")
+            if story.outlets:
+                lines.append(f"_Sources: {', '.join(story.outlets[:5])}_")
+            lines.append("")
+        return "\n".join(lines).strip()
+
+    # Default: synthesize mode
     lines = ["Here is what the wire currently holds:\n"]
     for n, story in enumerate(stories, start=1):
         outlets = story.independent_count
@@ -558,9 +876,36 @@ def build_extractive_answer(stories: list[RetrievedStory]) -> str:
     return "\n".join(lines).strip()
 
 
-def build_context(stories: list[RetrievedStory]) -> str:
+def _distinctive_framing_terms(headlines: list[tuple[str, str]]) -> list[tuple[str, list[str]]]:
+    """Identify headline terms unique to each outlet to ground framing comparisons."""
+    if len(headlines) < 2:
+        return []
+    per_outlet: dict[str, set[str]] = {}
+    doc_freq: dict[str, int] = {}
+    for outlet, headline in headlines:
+        toks = {
+            t for t in extract_query_terms(headline)
+            if len(t) >= 4 and t not in _META_BRIEFING_WORDS
+        }
+        if outlet in per_outlet:
+            per_outlet[outlet] |= toks
+        else:
+            per_outlet[outlet] = set(toks)
+    for toks in per_outlet.values():
+        for t in toks:
+            doc_freq[t] = doc_freq.get(t, 0) + 1
+    out: list[tuple[str, list[str]]] = []
+    for outlet, toks in per_outlet.items():
+        unique = sorted([t for t in toks if doc_freq.get(t, 0) == 1])[:4]
+        if unique:
+            out.append((outlet, unique))
+    return out
+
+
+def build_context(stories: list[RetrievedStory], mode: str = "synthesize") -> str:
     """
-    Render retrieved stories as grounding context.
+    Render retrieved stories as grounding context tailored to the active
+    analytical mode (`synthesize`, `verify`, `framing`, `timeline`).
 
     Corroboration and age are stated explicitly so the model can qualify its
     answer — "one outlet reports" versus "six independent outlets agree" is
@@ -569,6 +914,7 @@ def build_context(stories: list[RetrievedStory]) -> str:
     """
     blocks = []
     now = timezone.now()
+    clean_mode = (mode or "synthesize").strip().lower()
 
     for i, story in enumerate(stories, start=1):
         age = now - story.first_seen_at
@@ -588,19 +934,99 @@ def build_context(stories: list[RetrievedStory]) -> str:
             "SINGLE SOURCE — not independently confirmed"
         )
 
+        first_iso = (
+            story.first_seen_at.strftime("%Y-%m-%d %H:%M UTC")
+            if hasattr(story.first_seen_at, "strftime")
+            else str(story.first_seen_at or "")
+        )
+        first_line = (
+            f"  First reported: {age_text} ({first_iso})"
+            if clean_mode == "timeline" and first_iso
+            else f"  First reported: {age_text}"
+        )
+
         lines = [
             f"[{i}] {story.title}",
-            f"  First reported: {age_text}",
+            first_line,
             f"  Corroboration: {confidence}",
         ]
+        if story.regions:
+            lines.append(f"  Regions: {', '.join(story.regions)}")
+
+        if clean_mode == "verify":
+            lines.append(
+                f"  Syndication breakdown: {story.original_reporting_count} original reporting "
+                f"origin(s), {story.wire_reprints} wire reprint(s) out of {story.independent_count} publisher(s)"
+            )
+            if story.claim_lines:
+                lines.append("  Claim & attribution status lines:")
+                lines.extend(f"    - {cl}" for cl in story.claim_lines[:6])
+            if story.discrepancies:
+                lines.append("  Disputed details:")
+                lines.extend(f"    - {d}" for d in story.discrepancies)
+            if story.open_questions:
+                lines.append("  Open / unresolved questions:")
+                lines.extend(f"    - {q}" for q in story.open_questions)
+
         if story.summary:
             lines.append(f"  Summary: {story.summary}")
-        if story.headlines:
-            lines.append("  How outlets headlined it:")
-            lines.extend(f"    - {outlet}: {headline}" for outlet, headline in story.headlines)
-        if story.excerpts:
-            lines.append("  What the coverage says:")
-            lines.extend(f"    - {outlet}: {excerpt}" for outlet, excerpt in story.excerpts)
+
+        if clean_mode == "framing":
+            lines.append(
+                f"  Reporting origins: {story.original_reporting_count} original, "
+                f"{story.wire_reprints} wire reprint(s)"
+            )
+            if story.headlines:
+                lines.append("  Side-by-side outlet headlines (compare framing and word choice):")
+                lines.extend(
+                    f"    - {outlet}: {headline}"
+                    for outlet, headline in story.headlines[:SCOPED_HEADLINES]
+                )
+            framing_diffs = _distinctive_framing_terms(story.headlines[:SCOPED_HEADLINES])
+            if framing_diffs:
+                lines.append("  Distinctive framing terms by outlet:")
+                lines.extend(
+                    f"    - {outlet}: {', '.join(terms)}"
+                    for outlet, terms in framing_diffs[:6]
+                )
+            if story.discrepancies:
+                lines.append("  Reported factual discrepancies (distinct from emphasis):")
+                lines.extend(f"    - {d}" for d in story.discrepancies)
+            if story.excerpts:
+                lines.append("  What the coverage says:")
+                lines.extend(f"    - {outlet}: {excerpt}" for outlet, excerpt in story.excerpts[:FRAMING_HEADLINES_PER_STORY])
+
+        elif clean_mode == "timeline":
+            if story.timeline_events:
+                lines.append("  Reported event timeline:")
+                for ev in story.timeline_events:
+                    when = ev.get("when") or "Reported"
+                    src = f" [{ev['source']}]" if ev.get("source") else ""
+                    lines.append(f"    - {when}: {ev['event']}{src}")
+            if story.article_timestamps:
+                lines.append("  Chronological publication timestamps:")
+                for ts, outlet, headline in story.article_timestamps:
+                    lines.append(f"    - {ts} | {outlet}: {headline}")
+            elif story.headlines:
+                lines.append("  How outlets headlined it:")
+                lines.extend(f"    - {outlet}: {headline}" for outlet, headline in story.headlines[:HEADLINES_PER_STORY])
+            if story.excerpts:
+                lines.append("  What the coverage says:")
+                lines.extend(f"    - {outlet}: {excerpt}" for outlet, excerpt in story.excerpts[:HEADLINES_PER_STORY])
+
+        else:
+            # synthesize & verify standard headlines + excerpts
+            headline_cap = SCOPED_HEADLINES if story.score == float("inf") else HEADLINES_PER_STORY
+            if story.headlines:
+                lines.append("  How outlets headlined it:")
+                lines.extend(f"    - {outlet}: {headline}" for outlet, headline in story.headlines[:headline_cap])
+            if story.excerpts:
+                lines.append("  What the coverage says:")
+                lines.extend(f"    - {outlet}: {excerpt}" for outlet, excerpt in story.excerpts[:headline_cap])
+            if clean_mode == "synthesize" and story.discrepancies:
+                lines.append("  Noted discrepancies:")
+                lines.extend(f"    - {d}" for d in story.discrepancies[:3])
+
         blocks.append("\n".join(lines))
 
     return "\n\n".join(blocks)

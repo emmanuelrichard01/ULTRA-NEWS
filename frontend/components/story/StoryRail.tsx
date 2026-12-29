@@ -1,5 +1,6 @@
 "use client";
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { AskSparkle } from '@/components/AskTrigger';
@@ -47,6 +48,7 @@ export default function StoryRail({
 }: StoryRailProps) {
   const { open } = useAsk();
   const [active, setActive] = useState<string | null>(sections[0]?.id ?? null);
+  const [readPct, setReadPct] = useState(0);
 
   useEffect(() => {
     const els = sections
@@ -67,10 +69,31 @@ export default function StoryRail({
     return () => io.disconnect();
   }, [sections]);
 
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const doc = document.documentElement;
+      const scrollable = Math.max(doc.scrollHeight - window.innerHeight, 1);
+      const pct = Math.min(100, Math.max(0, Math.round((window.scrollY / scrollable) * 100)));
+      setReadPct(pct);
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, []);
+
   const descriptor = describeCorroboration(independentCount);
   const spread = coverageSpread(firstSeenAt, lastUpdatedAt, independentCount);
   const orig = originalReportingCount ?? independentCount;
   const wireReprints = Math.max(independentCount - orig, 0);
+  const origShare = independentCount > 0 ? Math.round((orig / independentCount) * 100) : 100;
 
   return (
     <div className="space-y-4">
@@ -99,6 +122,30 @@ export default function StoryRail({
         <p className="mt-2.5 text-[12.5px] leading-snug text-[var(--foreground-muted)]">
           {descriptor.description(independentCount)}
         </p>
+
+        {/* Original vs wire ratio mini-bar */}
+        {independentCount >= 2 && (
+          <div className="mt-3 border-t border-[var(--border)] pt-3">
+            <div className="font-data mb-1.5 flex items-center justify-between text-[10.5px] text-[var(--foreground-subtle)]">
+              <span>Originality ratio</span>
+              <span className="tabular-nums font-medium text-[var(--foreground-muted)]">
+                {origShare}% original
+              </span>
+            </div>
+            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
+              <div
+                style={{ width: `${origShare}%`, backgroundColor: 'var(--verified-teal)' }}
+                className="h-full"
+              />
+              {wireReprints > 0 && (
+                <div
+                  style={{ width: `${100 - origShare}%`, backgroundColor: 'var(--signal-amber)' }}
+                  className="h-full"
+                />
+              )}
+            </div>
+          </div>
+        )}
 
         <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-[var(--border)] pt-3.5">
           <Fact label="Original origins" value={String(orig)} />
@@ -144,8 +191,14 @@ export default function StoryRail({
             cardPath={`/story/${slug}/opengraph-image`}
           />
         </div>
+        <Link
+          href={`/verify?q=${encodeURIComponent(title)}`}
+          className="pill pill-outline w-full justify-center text-[12px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+        >
+          Verify claim in workbench →
+        </Link>
         {story && (
-          <div className="pt-1">
+          <div className="pt-0.5">
             <DossierExport story={story} />
           </div>
         )}
@@ -154,9 +207,14 @@ export default function StoryRail({
       {/* ------------------------------------------------ contents */}
       {sections.length > 1 && (
         <nav aria-labelledby="toc-heading" className="border-t border-[var(--border)] pt-4">
-          <h2 id="toc-heading" className="eyebrow mb-2.5">
-            On this page
-          </h2>
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <h2 id="toc-heading" className="eyebrow">
+              On this page
+            </h2>
+            <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+              {readPct}%
+            </span>
+          </div>
           <ol className="relative space-y-0.5 border-l border-[var(--border)]">
             {sections.map((s) => {
               const isActive = s.id === active;

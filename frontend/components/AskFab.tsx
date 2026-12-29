@@ -40,15 +40,15 @@ export default function AskFab({ onOpen, hidden }: { onOpen: () => void; hidden:
     <button
       type="button"
       onClick={onOpen}
-      aria-label="Ask the wire room"
+      aria-label="Open The Wire Room — brief, fact-check, or compare coverage"
       tabIndex={away ? -1 : 0}
       aria-hidden={away}
-      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-40 flex h-11 items-center gap-2 rounded-[var(--radius-pill)] border border-white/25 bg-[rgb(14_13_12/0.82)] px-4 text-[13px] font-medium text-[#f4f1ec] shadow-[0_14px_34px_-8px_rgb(0_0_0/0.55),inset_0_1px_0_rgb(255_255_255/0.28),inset_0_-1px_0_rgb(106_168_223/0.22)] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-300 ease-[var(--ease-spring)] active:scale-95 dark:border-white/25 dark:bg-[rgb(244_241_236/0.88)] dark:text-[#0e0d0c] dark:shadow-[0_14px_34px_-8px_rgb(0_0_0/0.72),inset_0_1px_0_rgb(255_255_255/0.95),inset_0_-1px_0_rgb(23_85_127/0.18)] sm:hidden ${
+      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 z-40 flex h-11 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/25 bg-[color-mix(in_srgb,var(--inverse)_86%,transparent)] px-4 text-[13px] font-medium tracking-[-0.01em] text-[var(--inverse-foreground)] shadow-[0_14px_34px_-8px_rgb(0_0_0/0.55),inset_0_1px_0_rgb(255_255_255/0.28),inset_0_-1px_0_rgb(106_168_223/0.22)] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-300 ease-[var(--ease-spring)] active:scale-95 dark:border-white/25 dark:bg-[color-mix(in_srgb,var(--inverse)_90%,transparent)] dark:shadow-[0_14px_34px_-8px_rgb(0_0_0/0.72),inset_0_1px_0_rgb(255_255_255/0.95),inset_0_-1px_0_rgb(23_85_127/0.18)] sm:hidden ${
         away ? 'pointer-events-none translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
       }`}
     >
-      <AskSparkle className="text-[#6aa8df] dark:text-[#17557f]" />
-      Ask
+      <AskSparkle className="shrink-0 text-[#6aa8df] dark:text-[#17557f]" />
+      <span>Wire Room</span>
     </button>
   );
 }

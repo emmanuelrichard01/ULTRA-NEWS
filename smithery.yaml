@@ -1,0 +1,29 @@
+# Smithery configuration for ULTRA-NEWS Remote MCP Server (v5.0.0)
+# Live Streamable HTTP endpoint (read-only, zero authentication required):
+#   https://ultra-news-emc.koyeb.app/api/v1/mcp
+# Protocol versions: 2025-03-26 (primary), 2024-11-05 (backward-compatible)
+# Capabilities: 13 read-only tools, 3 resources, 4 resource templates, 5 prompts
+
+startCommand:
+  type: http
+  url: https://ultra-news-emc.koyeb.app/api/v1/mcp
+  configSchema:
+    type: object
+    description: >-
+      Zero-auth, strictly read-only Streamable HTTP MCP 5.0.0 server exposing
+      ULTRA-NEWS's corroborated story graph, atomic claim verification,
+      syndication lineage, dual timelines, corrections ledger, and source trust
+      profiles. No API keys or credentials required.
+    properties:
+      endpointUrl:
+        type: string
+        title: MCP Endpoint URL (optional)
+        description: >-
+          Override only when connecting to a self-hosted ULTRA-NEWS instance.
+          Leave empty to use the live hosted Wire Room endpoint.
+        default: https://ultra-news-emc.koyeb.app/api/v1/mcp
+  urlFunction: |-
+    (config) => ({
+      url: (config && config.endpointUrl ? config.endpointUrl : 'https://ultra-news-emc.koyeb.app/api/v1/mcp').replace(/\/$/, '')
+    })
+  exampleConfig: {}

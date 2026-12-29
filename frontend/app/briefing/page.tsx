@@ -14,6 +14,7 @@ import {
   BriefingExportButtons,
   BriefingRegionBar,
 } from '@/components/BriefingControls';
+import BriefingVisualSummary from '@/components/BriefingVisualSummary';
 import { BRIEFING_REGIONS } from '@/lib/briefing-regions';
 import ShareMenu from '@/components/ShareMenu';
 import { RankedList } from '@/components/cards';
@@ -191,39 +192,87 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
         )}
 
         {/* "What changed since previous briefing" strip (Blueprint §15) */}
-        {diff?.has_previous && (diff.new_stories.length > 0 || diff.escalated_stories.length > 0) && (
-          <section
-            aria-label="What changed since the previous briefing"
-            className="mt-6 border border-[var(--border)] bg-[var(--surface)] px-5 py-4"
-          >
-            <p className="eyebrow mb-2">What changed since the previous briefing</p>
-            <p className="text-body-sm text-[var(--foreground-muted)]">{diff.summary}</p>
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {diff.new_stories.slice(0, 3).map((s) => (
-                <li key={s.slug}>
-                  <Link
-                    href={`/story/${s.slug}`}
-                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/35 bg-[var(--accent)]/8 px-3 py-1 text-[11px] text-[var(--foreground)] hover:border-[var(--accent)]"
-                  >
-                    <span className="text-[var(--accent)]">NEW</span>
-                    <span className="max-w-[240px] truncate">{s.title}</span>
-                  </Link>
-                </li>
-              ))}
-              {diff.escalated_stories.slice(0, 3).map((s) => (
-                <li key={s.slug}>
-                  <Link
-                    href={`/story/${s.slug}`}
-                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
-                  >
-                    <span>+{s.delta} outlets</span>
-                    <span className="max-w-[220px] truncate">{s.title}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {diff?.has_previous &&
+          ((diff.new_stories?.length ?? 0) > 0 ||
+            (diff.escalated_stories?.length ?? 0) > 0 ||
+            (diff.dropped_stories?.length ?? 0) > 0) && (
+            <section
+              aria-label="What changed since the previous briefing"
+              className="mt-6 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] px-4 py-4 sm:px-5"
+            >
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="eyebrow">What changed since the previous briefing</p>
+                <div className="font-data flex flex-wrap items-center gap-2 text-[10.5px] tabular-nums">
+                  {(diff.new_stories?.length ?? 0) > 0 && (
+                    <span className="rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2 py-0.5 font-semibold text-[var(--verified-teal)]">
+                      + {diff.new_stories.length} new
+                    </span>
+                  )}
+                  {(diff.escalated_stories?.length ?? 0) > 0 && (
+                    <span className="rounded-full border border-[var(--signal-amber)]/40 bg-[var(--signal-amber)]/10 px-2 py-0.5 font-semibold text-[var(--signal-amber)]">
+                      ▲ {diff.escalated_stories.length} escalated
+                    </span>
+                  )}
+                  {(diff.dropped_stories?.length ?? 0) > 0 && (
+                    <span className="rounded-full border border-[var(--border-strong)] bg-[var(--surface-sunken)] px-2 py-0.5 text-[var(--foreground-subtle)]">
+                      − {diff.dropped_stories.length} rotated out
+                    </span>
+                  )}
+                </div>
+              </div>
+              <p className="text-body-sm text-[var(--foreground-muted)]">{diff.summary}</p>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {(diff.new_stories ?? []).slice(0, 3).map((s) => (
+                  <li key={s.slug} className="max-w-full min-w-0">
+                    <Link
+                      href={`/story/${s.slug}`}
+                      className="font-data inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/8 px-3 py-1 text-[11px] text-[var(--foreground)] transition-colors hover:border-[var(--verified-teal)]"
+                    >
+                      <span className="shrink-0 font-semibold text-[var(--verified-teal)]">
+                        + NEW
+                      </span>
+                      <span className="min-w-0 max-w-[200px] truncate sm:max-w-[250px]">
+                        {s.title}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+                {(diff.escalated_stories ?? []).slice(0, 3).map((s) => (
+                  <li key={s.slug} className="max-w-full min-w-0">
+                    <Link
+                      href={`/story/${s.slug}`}
+                      className="font-data inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[var(--signal-amber)]/40 bg-[var(--signal-amber)]/8 px-3 py-1 text-[11px] text-[var(--foreground)] transition-colors hover:border-[var(--signal-amber)]"
+                    >
+                      <span className="shrink-0 font-semibold tabular-nums text-[var(--signal-amber)]">
+                        ▲ +{s.delta} {s.delta === 1 ? 'outlet' : 'outlets'}
+                      </span>
+                      <span className="min-w-0 max-w-[190px] truncate sm:max-w-[240px]">
+                        {s.title}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+                {(diff.dropped_stories ?? []).slice(0, 3).map((s) => (
+                  <li key={s.slug} className="max-w-full min-w-0">
+                    <Link
+                      href={`/story/${s.slug}`}
+                      className="font-data inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface-sunken)] px-3 py-1 text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                    >
+                      <span className="shrink-0 font-semibold text-[var(--foreground-subtle)]">
+                        − rotated out
+                      </span>
+                      <span className="min-w-0 max-w-[190px] truncate sm:max-w-[230px]">
+                        {s.title}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+        {/* Editorial intelligence strip: originality, diversity & 1-N chapter index */}
+        <BriefingVisualSummary briefing={briefing} />
 
         {/* ------------------------------------------------------ overview */}
         <section aria-label="Overview" className="mx-auto max-w-3xl border-b border-[var(--border)] py-12">

@@ -59,6 +59,7 @@ export default function AskTrigger({ onClick, className = '' }: AskTriggerProps)
     <button
       type="button"
       onClick={onClick}
+      title="The Wire Room — Brief, Fact-Check, Framing & Timeline (⌘K)"
       {...glassPointer}
       className={`glass-control ai-border group flex shrink-0 items-center gap-2.5 rounded-[var(--radius-pill)] py-2 pl-3.5 pr-2.5 text-left ${className}`}
     >
@@ -69,12 +70,12 @@ export default function AskTrigger({ onClick, className = '' }: AskTriggerProps)
           Ask the wire room
         </span>
         <span className="block text-[11px] text-[var(--foreground-subtle)]">
-          Answers built from the reporting, with sources
+          Brief, fact-check &amp; compare coverage
         </span>
       </span>
       <span className="sr-only sm:hidden">Ask the wire room</span>
 
-      <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--glass-border)] bg-[var(--background)]/75 px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] sm:inline-block">
+      <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--glass-border)] bg-[var(--background)]/75 px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] transition-colors group-hover:border-[var(--glass-border-strong)] group-hover:text-[var(--foreground-muted)] sm:inline-block">
         ⌘K
       </kbd>
     </button>

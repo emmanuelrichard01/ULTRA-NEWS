@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from 'react';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
 import type { StoryClaimItem } from '@/lib/types';
 
 /**
@@ -83,13 +84,101 @@ const CLASS_LABELS: Record<string, string> = {
   expert_analysis: 'Analysis',
 };
 
+type FilterKey = 'all' | 'corroborated' | 'disputed' | 'attributed' | 'sensitive';
+
+function bucketOf(claim: StoryClaimItem): 'corroborated' | 'developing' | 'disputed' | 'attributed' {
+  const s = claim.expanded_status || claim.status;
+  if (s === 'disputed' || s === 'contradicted') return 'disputed';
+  if (s === 'corroborated') return 'corroborated';
+  if (claim.primary_source_only || s === 'unsupported' || s === 'single_source_unconfirmed') {
+    return 'attributed';
+  }
+  return 'developing';
+}
+
 export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<FilterKey>('all');
+
+  const summary = useMemo(() => {
+    const items = claims ?? [];
+    let corroborated = 0;
+    let developing = 0;
+    let disputed = 0;
+    let attributed = 0;
+    let sensitive = 0;
+    for (const c of items) {
+      const b = bucketOf(c);
+      if (b === 'corroborated') corroborated += 1;
+      else if (b === 'disputed') disputed += 1;
+      else if (b === 'attributed') attributed += 1;
+      else developing += 1;
+      if (c.sensitive_category) sensitive += 1;
+    }
+    return {
+      total: items.length,
+      corroborated,
+      developing,
+      disputed,
+      attributed,
+      sensitive,
+    };
+  }, [claims]);
+
+  const filteredClaims = useMemo(() => {
+    const items = claims ?? [];
+    if (filter === 'all') return items;
+    if (filter === 'corroborated') return items.filter((c) => bucketOf(c) === 'corroborated');
+    if (filter === 'disputed') return items.filter((c) => bucketOf(c) === 'disputed');
+    if (filter === 'attributed') return items.filter((c) => bucketOf(c) === 'attributed');
+    if (filter === 'sensitive') return items.filter((c) => Boolean(c.sensitive_category));
+    return items;
+  }, [claims, filter]);
 
   if (!claims || claims.length === 0) return null;
 
   const toggle = (id: string) =>
     setOpenIds((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const expandableVisible = filteredClaims.filter((c) => c.evidence.length > 0);
+  const allOpen =
+    expandableVisible.length > 0 &&
+    expandableVisible.every((c) => Boolean(openIds[c.claim_id]));
+
+  const toggleAll = () => {
+    if (allOpen) {
+      setOpenIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      expandableVisible.forEach((c) => {
+        next[c.claim_id] = true;
+      });
+      setOpenIds(next);
+    }
+  };
+
+  const filterPills: { key: FilterKey; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: summary.total },
+    ...(summary.corroborated > 0
+      ? [{ key: 'corroborated' as const, label: 'Corroborated', count: summary.corroborated }]
+      : []),
+    ...(summary.disputed > 0
+      ? [{ key: 'disputed' as const, label: 'Disputed', count: summary.disputed }]
+      : []),
+    ...(summary.attributed > 0
+      ? [{ key: 'attributed' as const, label: 'Attributed / single', count: summary.attributed }]
+      : []),
+    ...(summary.sensitive > 0
+      ? [{ key: 'sensitive' as const, label: 'High-impact', count: summary.sensitive }]
+      : []),
+  ];
+
+  const segments = [
+    { key: 'corroborated', count: summary.corroborated, label: 'Corroborated', color: 'var(--verified-teal)' },
+    { key: 'developing', count: summary.developing, label: 'Developing', color: 'var(--foreground-muted)' },
+    { key: 'attributed', count: summary.attributed, label: 'Attributed / single', color: 'var(--signal-amber)' },
+    { key: 'disputed', count: summary.disputed, label: 'Disputed', color: 'var(--wire-red)' },
+  ].filter((s) => s.count > 0);
 
   return (
     <section
@@ -106,13 +195,88 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
           {claims.length} atomic {claims.length === 1 ? 'claim' : 'claims'}
         </span>
       </div>
-      <p className="text-body-sm measure mb-6 mt-1.5 text-[var(--foreground-muted)]">
+      <p className="text-body-sm measure mb-5 mt-1.5 text-[var(--foreground-muted)]">
         Claims are evaluated per independent reporting origin. Wire reprints share one origin,
         and attributed official assertions are separated from independent verification.
       </p>
 
+      {/* Consensus Breakdown Bar */}
+      {summary.total >= 2 && (
+        <div className="mb-6">
+          <div
+            className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+            role="img"
+            aria-label={`Claim breakdown: ${segments.map((s) => `${s.count} ${s.label.toLowerCase()}`).join(', ')}`}
+          >
+            {segments.map((seg) => (
+              <div
+                key={seg.key}
+                style={{
+                  width: `${(seg.count / summary.total) * 100}%`,
+                  backgroundColor: seg.color,
+                }}
+                className="h-full border-r border-[var(--background)] last:border-r-0"
+              />
+            ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            {segments.map((seg) => (
+              <span
+                key={seg.key}
+                className="font-data inline-flex items-center gap-1.5 text-[11px] tabular-nums text-[var(--foreground-muted)]"
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: seg.color }}
+                  aria-hidden="true"
+                />
+                <strong className="font-semibold text-[var(--foreground)]">{seg.count}</strong>{' '}
+                {seg.label}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Filter pills + expand/collapse all */}
+      {(filterPills.length > 2 || expandableVisible.length > 1) && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter claims by status">
+            {filterPills.length > 2 &&
+              filterPills.map((pill) => {
+                const active = filter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setFilter(pill.key)}
+                    aria-pressed={active}
+                    className={`font-data rounded-[var(--radius-chip)] border px-2.5 py-1 text-[11px] transition-colors ${
+                      active
+                        ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                    }`}
+                  >
+                    {pill.label}{' '}
+                    <span className="tabular-nums opacity-75">{pill.count}</span>
+                  </button>
+                );
+              })}
+          </div>
+          {expandableVisible.length > 1 && (
+            <button
+              type="button"
+              onClick={toggleAll}
+              className="font-data text-[11px] text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"
+            >
+              {allOpen ? 'Collapse all evidence' : 'Expand all evidence'}
+            </button>
+          )}
+        </div>
+      )}
+
       <ol className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-        {claims.map((claim) => {
+        {filteredClaims.map((claim) => {
           const meta = STATUS_META[claim.expanded_status] ?? STATUS_META[claim.status] ?? STATUS_META.single_source_unconfirmed;
           const isExpanded = Boolean(openIds[claim.claim_id]);
           return (
@@ -152,8 +316,8 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                 </p>
               )}
 
-              {claim.evidence.length > 0 && (
-                <div className="mt-3">
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                {claim.evidence.length > 0 && (
                   <button
                     type="button"
                     onClick={() => toggle(claim.claim_id)}
@@ -166,46 +330,60 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                     </span>
                     <span aria-hidden="true">{isExpanded ? '▴' : '▾'}</span>
                   </button>
+                )}
+                <Link
+                  href={`/verify?q=${encodeURIComponent(claim.claim_text)}`}
+                  className="font-data text-[11px] text-[var(--foreground-subtle)] transition-colors hover:text-[var(--verified-teal)]"
+                >
+                  Verify in workbench →
+                </Link>
+              </div>
 
-                  {isExpanded && (
-                    <ul className="mt-3 space-y-3 border-l-2 border-[var(--border)] pl-4">
-                      {claim.evidence.map((ev, idx) => (
-                        <li key={`${claim.claim_id}-${idx}`} className="text-[12.5px]">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <a
-                              href={ev.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-data font-semibold text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--accent)]"
-                            >
-                              {ev.outlet}
-                            </a>
-                            <span className="font-data rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
-                              {STANCE_LABELS[ev.stance] ?? ev.stance}
-                            </span>
-                            <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
-                              {CLASS_LABELS[ev.evidence_class] ?? ev.evidence_class}
-                              {ev.wire_credit ? ` (${ev.wire_credit})` : ''}
-                            </span>
-                            <span className="font-data text-[10px] text-[var(--foreground-subtle)]">
-                              · group {ev.independence_group_id}
-                            </span>
-                          </div>
-                          {ev.span_excerpt && (
-                            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
-                              “{ev.span_excerpt}”
-                            </p>
-                          )}
-                          {ev.rationale && (
-                            <p className="font-data mt-0.5 text-[11px] text-[var(--foreground-subtle)]">
-                              {ev.rationale}
-                            </p>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+              {isExpanded && claim.evidence.length > 0 && (
+                <ul className="mt-3 space-y-3 border-l-2 border-[var(--border)] pl-4">
+                  {claim.evidence.map((ev, idx) => (
+                    <li key={`${claim.claim_id}-${idx}`} className="text-[12.5px]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <a
+                          href={ev.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-data font-semibold text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--accent)]"
+                        >
+                          {ev.outlet}
+                        </a>
+                        {ev.publisher_domain && (
+                          <Link
+                            href={`/sources/${encodeURIComponent(ev.publisher_domain)}`}
+                            className="font-data text-[10.5px] text-[var(--foreground-subtle)] hover:text-[var(--verified-teal)] hover:underline"
+                          >
+                            profile
+                          </Link>
+                        )}
+                        <span className="font-data rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
+                          {STANCE_LABELS[ev.stance] ?? ev.stance}
+                        </span>
+                        <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                          {CLASS_LABELS[ev.evidence_class] ?? ev.evidence_class}
+                          {ev.wire_credit ? ` (${ev.wire_credit})` : ''}
+                        </span>
+                        <span className="font-data text-[10px] text-[var(--foreground-subtle)]">
+                          · group {ev.independence_group_id}
+                        </span>
+                      </div>
+                      {ev.span_excerpt && (
+                        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                          “{ev.span_excerpt}”
+                        </p>
+                      )}
+                      {ev.rationale && (
+                        <p className="font-data mt-0.5 text-[11px] text-[var(--foreground-subtle)]">
+                          {ev.rationale}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               )}
             </li>
           );

@@ -1,0 +1,203 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.emmanuelrichard01/ultra-news",
+  "title": "Ultra News",
+  "description": "Corroborated news intelligence, atomic claim verification, and source trust graph over MCP.",
+  "version": "5.0.0",
+  "websiteUrl": "https://ultra-news.vercel.app",
+  "repository": {
+    "url": "https://github.com/emmanuelrichard01/ULTRA-NEWS",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ultra-news-emc.koyeb.app/api/v1/mcp"
+    }
+  ],
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "license": "MIT",
+      "readOnly": true,
+      "authRequired": false,
+      "methodologyVersion": "evidence-graph-v1",
+      "protocolVersions": [
+        "2025-03-26",
+        "2024-11-05"
+      ],
+      "discoveryUrl": "https://ultra-news-emc.koyeb.app/api/v1/mcp",
+      "methodologyUrl": "https://ultra-news.vercel.app/methodology",
+      "evalScorecardUrl": "https://ultra-news-emc.koyeb.app/api/v1/methodology/evals",
+      "llmsTxtUrl": "https://ultra-news.vercel.app/llms.txt",
+      "stdioBridge": {
+        "path": "tools/ultranews-mcp/ultranews_mcp.py",
+        "command": "python3 tools/ultranews-mcp/ultranews_mcp.py",
+        "selfHostedCommand": "python backend/manage.py run_mcp"
+      },
+      "tags": [
+        "news",
+        "fact-checking",
+        "verification",
+        "journalism",
+        "intelligence",
+        "osint",
+        "evidence-graph",
+        "read-only"
+      ],
+      "tools": [
+        {
+          "name": "get_wire_briefing",
+          "title": "Get Wire Room Briefing",
+          "description": "Return today's corroborated Wire Room Briefing: stories confirmed by at least two independent newsrooms, with independent reporting-origin counts, original vs wire-reprint breakdown, coverage health, changes since the prior briefing, cited overview, and fastest-moving stories to watch.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "search_verified_stories",
+          "title": "Search Verified Stories",
+          "description": "Search the Ultra News corroborated story graph by semantic query, topic, region, date range, or minimum independent outlet count. Returns ranked story clusters with corroboration, reporting-origin, and wire-syndication counts.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_story_dossier",
+          "title": "Get Story Verification Dossier",
+          "description": "Fetch the complete verification dossier for a story by slug: consensus lead, atomic claim-evidence ledger, newsroom coverage comparison, dual event/publication timeline, explicit discrepancies, open questions, primary-source alignment, captured corrections, original vs wire-reprint counts, and every contributing article.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "check_claim_corroboration",
+          "title": "Check Claim Corroboration",
+          "description": "Decompose and check how well a breaking headline or factual claim is corroborated across independent reporting origins in the Wire Room. Returns legacy and expanded claim statuses, atomic sub-claim evaluations, evidence strength, coverage completeness, syndication warning, and matched stories. Never treats not_seen_on_wire as false.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "list_source_trust",
+          "title": "List Source Registry & Trust Graph",
+          "description": "List monitored news and primary sources with separated ingestion health and reporting metrics (articles_broken_first, corroboration_rate, original_reporting_rate, publisher_domain, region, parent_organization, source_role).",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "compare_newsroom_coverage",
+          "title": "Compare Newsroom Coverage",
+          "description": "Compare how independent newsrooms report a story: agreed facts, material disagreements vs differing editorial emphasis, per-outlet framing and timestamps, primary sources separated from journalism, syndication lineage, and unknowns.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_event_timeline",
+          "title": "Get Dual Event & Publication Timeline",
+          "description": "Return a story's separated Event Timeline (when real-world developments happened) and Publication/Update Timeline (when each newsroom filed or revised its report), plus any captured corrections or retractions.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_claim_evidence",
+          "title": "Get Claim-Level Evidence Ledger",
+          "description": "Return atomic claims for a story with traceable per-article evidence spans, stance (supports/contradicts/attributes/mentions/contextualises), directness, evidence class, reporting-origin independence groups, and methodology.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_source_profile",
+          "title": "Get Multidimensional Source Profile",
+          "description": "Return a publisher's identity, parent organisation, region, language, historical corroboration and original-reporting metrics, captured corrections, topic specialisations, and separated ingestion health.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_story_updates",
+          "title": "Get Story Updates Since Timestamp",
+          "description": "Return material changes on a story since an ISO-8601 timestamp (default 24h ago): new independent reports, primary documents, headline updates, corrections, and syndicated pickups, with an explicit explanation of why each change matters.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_regional_briefing",
+          "title": "Get Regional Intelligence Briefing",
+          "description": "Generate a corroborated regional or country-level briefing (global, africa, nigeria, europe, americas, asia, middle-east, oceania) with optional topic filter, time window, coverage-health disclosure, and diff vs prior snapshot.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_corrections_and_retractions",
+          "title": "Get Corrections & Retractions Ledger",
+          "description": "Surface captured article corrections, retractions, headline updates, and material edits across the wire (or scoped to a single story slug).",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_methodology",
+          "title": "Get Verification Methodology & Limitations",
+          "description": "Explain Ultra News's current methodology version, legacy and expanded claim status definitions, independence and syndication rules, sensitive-claim policy, separated quality dimensions, and known corpus limitations.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        }
+      ],
+      "resources": [
+        {
+          "uri": "ultranews://briefing/latest",
+          "name": "Latest Corroborated Briefing",
+          "mimeType": "application/json"
+        },
+        {
+          "uri": "ultranews://sources/trust",
+          "name": "Source Registry & Trust Graph",
+          "mimeType": "application/json"
+        },
+        {
+          "uri": "ultranews://methodology/current",
+          "name": "Verification Methodology & Editorial Policy",
+          "mimeType": "application/json"
+        }
+      ],
+      "resourceTemplates": [
+        {
+          "uriTemplate": "ultranews://stories/{slug}/dossier",
+          "name": "Story Verification Dossier",
+          "mimeType": "application/json"
+        },
+        {
+          "uriTemplate": "ultranews://stories/{slug}/comparison",
+          "name": "Newsroom Coverage Comparison",
+          "mimeType": "application/json"
+        },
+        {
+          "uriTemplate": "ultranews://stories/{slug}/timeline",
+          "name": "Dual Event & Publication Timeline",
+          "mimeType": "application/json"
+        },
+        {
+          "uriTemplate": "ultranews://sources/{domain}/profile",
+          "name": "Publisher Multidimensional Profile",
+          "mimeType": "application/json"
+        }
+      ],
+      "prompts": [
+        {
+          "name": "global_wire_briefing",
+          "arguments": []
+        },
+        {
+          "name": "compare_newsrooms",
+          "arguments": ["slug"]
+        },
+        {
+          "name": "investigate_claim",
+          "arguments": ["claim"]
+        },
+        {
+          "name": "nigeria_west_africa_briefing",
+          "arguments": []
+        },
+        {
+          "name": "story_changes_since_yesterday",
+          "arguments": ["slug"]
+        }
+      ]
+    }
+  }
+}

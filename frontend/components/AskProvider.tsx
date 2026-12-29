@@ -31,17 +31,28 @@ import AskWireModal from './AskWireModal';
  */
 
 /**
+ * Analytical research mode supported by The Wire Room v2.
+ */
+export type AskMode = 'synthesize' | 'verify' | 'framing' | 'timeline';
+
+/**
  * What a caller can hand the dialog when opening it.
  *
- *   query  asked immediately — a suggestion chip, a "what's the latest on…"
- *          link. Opening with a question and making the reader press Ask again
- *          would be a confirmation step for something they already chose.
- *   story  scopes the question to one story ("Ask about this story"). The
- *          backend then grounds the answer in that story's whole cluster first.
+ *   query       asked immediately — a suggestion chip, a "what's the latest on…"
+ *               link. Opening with a question and making the reader press Ask again
+ *               would be a confirmation step for something they already chose.
+ *   story       scopes the question to one story ("Ask about this story"). The
+ *               backend then grounds the answer in that story's whole cluster first.
+ *   mode        selects the analytical lens ('synthesize' | 'verify' | 'framing' | 'timeline').
+ *   minOutlets  optional corroboration floor (1 | 2 | 3 independent outlets).
+ *   region      optional regional filter passed to the backend retrieval query.
  */
 export interface AskOptions {
   query?: string;
   story?: { slug: string; title: string };
+  mode?: AskMode;
+  minOutlets?: 1 | 2 | 3;
+  region?: string;
 }
 
 export interface AskRequest {

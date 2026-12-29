@@ -30,6 +30,8 @@ export default function robots(): MetadataRoute.Robots {
           // Internal endpoints. `/api/revalidate` is a webhook that takes a
           // secret; there is nothing to index and no reason to advertise it.
           '/api/',
+          // Protected editorial review console (gated by X-Admin-Key).
+          '/admin/',
           // A retired tier route kept alive as a redirect to the equivalent
           // corroboration filter. Indexing it would compete with the edition
           // it forwards to.

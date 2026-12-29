@@ -87,15 +87,31 @@ def test_llm_stream_sends_citations_first_then_tokens():
     provider.stream.return_value = LLMStream("gpt-oss", iter(["Talks ", "resumed [1]."]))
 
     events = _collect(ask_service.llm_events(provider, "q", [0.1] * 384, stories))
+    types = [e["type"] if isinstance(e, dict) else e for e in events]
 
-    meta = events[0]
-    assert meta["type"] == "metadata"
+    # Pipeline stage events arrive first, metadata arrives before model and chunks.
+    assert types[0] == "stage"
+    meta_idx = types.index("metadata")
+    model_idx = types.index("model")
+    first_chunk_idx = types.index("chunk")
+    assert meta_idx < model_idx < first_chunk_idx
+
+    meta = events[meta_idx]
     assert [c["slug"] for c in meta["citations"]] == ["story-1", "story-2"]
     assert meta["citations"][1]["independent_count"] == 1
-    assert events[1] == {"type": "model", "model": "gpt-oss"}
+    assert meta["citations"][0]["original_reporting_count"] == 3
+    assert meta["mode"] == "synthesize"
+    assert meta["cached"] is False
+    assert meta["evidence_audit"]["stories_scanned"] == 2
+    assert meta["evidence_audit"]["evidence_strength"] == "high"
+    assert events[model_idx] == {"type": "model", "model": "gpt-oss"}
     text = "".join(e["text"] for e in events if isinstance(e, dict) and e["type"] == "chunk")
     assert text == "Talks resumed [1]."
-    assert events[-2]["type"] == "done"
+    assert "followups" in types
+    done = events[-2]
+    assert done["type"] == "done"
+    assert done["mode"] == "synthesize"
+    assert isinstance(done["latency_ms"], int)
     assert events[-1] == "[DONE]"
 
 
@@ -366,3 +382,256 @@ def test_follow_up_answers_are_not_cached():
 
     from core.services import answer_cache
     assert answer_cache.lookup(vector) is None
+
+
+# ==========================================================================
+# Wire Room v2: modes, stages, verification, followups, cache isolation
+# ==========================================================================
+
+def _rich_story() -> RetrievedStory:
+    now = timezone.now()
+    return RetrievedStory(
+        story_id=10,
+        slug="central-bank-rate-hold",
+        title="Central bank holds benchmark interest rate at 19.5%",
+        summary="Policymakers kept the benchmark rate steady at 19.5% after inflation cooled.",
+        independent_count=4,
+        original_reporting_count=2,
+        wire_reprints=2,
+        first_seen_at=now - timedelta(hours=2),
+        last_updated_at=now - timedelta(minutes=20),
+        similarity=0.88,
+        score=1.4,
+        headlines=[
+            ("Reuters", "Central bank holds benchmark interest rate at 19.5%"),
+            ("BBC News", "Policymakers pause rate hikes as inflation eases"),
+            ("Financial Times", "Rate hold at 19.5% signals cautious monetary pivot"),
+            ("Metro Herald", "Central bank holds benchmark interest rate at 19.5%"),
+        ],
+        excerpts=[
+            ("Reuters", "The central bank kept its benchmark rate at 19.5% on Tuesday."),
+            ("BBC News", "Inflation slowed in November, giving policymakers room to hold rates at 19.5%."),
+        ],
+        regions=["europe", "global"],
+        discrepancies=["Analysts split on whether a rate cut arrives in Q2 or Q3."],
+        open_questions=["Will the central bank release dissent minutes next week?"],
+        timeline_events=[
+            {"when": "09:00 UTC", "event": "Policy committee voted to hold at 19.5%.", "source": "Reuters"},
+            {"when": "10:15 UTC", "event": "Governor addressed press briefing.", "source": "BBC News"},
+        ],
+        article_timestamps=[
+            ((now - timedelta(hours=2)).isoformat(), "Reuters", "Central bank holds benchmark interest rate at 19.5%"),
+            ((now - timedelta(hours=1)).isoformat(), "BBC News", "Policymakers pause rate hikes as inflation eases"),
+        ],
+        claim_lines=[
+            "[corroborated] Benchmark rate held at 19.5% (sources: Reuters, BBC News, Financial Times)",
+        ],
+        articles=[
+            {
+                "id": 101,
+                "outlet": "Reuters",
+                "publisher_domain": "reuters.com",
+                "source_type": "news",
+                "title": "Central bank holds benchmark interest rate at 19.5%",
+                "excerpt": "The central bank held its benchmark interest rate at 19.5% on Tuesday.",
+                "is_syndicated": False,
+                "independence_group_id": "pub:reuters.com",
+            },
+            {
+                "id": 102,
+                "outlet": "BBC News",
+                "publisher_domain": "bbci.co.uk",
+                "source_type": "news",
+                "title": "Policymakers pause rate hikes as inflation eases",
+                "excerpt": "The central bank kept its benchmark interest rate unchanged at 19.5%.",
+                "is_syndicated": False,
+                "independence_group_id": "pub:bbci.co.uk",
+            },
+            {
+                "id": 103,
+                "outlet": "Metro Herald",
+                "publisher_domain": "metroherald.example",
+                "source_type": "news",
+                "title": "Central bank holds benchmark interest rate at 19.5%",
+                "excerpt": "(Reuters) — The central bank held its benchmark interest rate at 19.5%.",
+                "is_syndicated": True,
+                "wire_credit": "Reuters",
+                "independence_group_id": "wire:reuters",
+            },
+        ],
+    )
+
+
+def test_mode_specific_context_and_system_prompts():
+    story = _rich_story()
+
+    framing_ctx = build_context([story], mode="framing")
+    assert "Side-by-side outlet headlines" in framing_ctx
+    assert "Financial Times: Rate hold at 19.5% signals cautious monetary pivot" in framing_ctx
+    assert "Distinctive framing terms" in framing_ctx
+
+    timeline_ctx = build_context([story], mode="timeline")
+    assert "Reported event timeline" in timeline_ctx
+    assert "09:00 UTC" in timeline_ctx
+    assert "Chronological publication timestamps" in timeline_ctx
+
+    verify_ctx = build_context([story], mode="verify")
+    assert "Syndication breakdown: 2 original reporting origin(s), 2 wire reprint(s)" in verify_ctx
+    assert "Claim & attribution status lines" in verify_ctx
+
+    for mode, expected_prompt in ask_service.MODE_SYSTEM_PROMPTS.items():
+        provider = MagicMock()
+        provider.stream.return_value = LLMStream("m", iter(["Grounded [1]."]))
+        vec = [0.11] * 384
+        _collect(ask_service.llm_events(provider, "rate policy", vec, [story], mode=mode))
+        _, kwargs = provider.stream.call_args
+        assert kwargs["system"] == expected_prompt
+
+
+def test_verify_mode_and_verify_prefix_emit_inline_verification_before_prose():
+    story = _rich_story()
+    provider = MagicMock()
+    provider.stream.return_value = LLMStream("m", iter(["Two independent origins confirm the hold [1]."]))
+
+    # Explicit verify mode
+    events = _collect(
+        ask_service.llm_events(
+            provider,
+            "Central bank holds benchmark interest rate at 19.5%",
+            [0.12] * 384,
+            [story],
+            mode="verify",
+            min_outlets=2,
+        )
+    )
+    types = [e["type"] if isinstance(e, dict) else e for e in events]
+    assert "verification" in types
+    assert types.index("verification") < types.index("model") < types.index("chunk")
+
+    verif = next(e["result"] for e in events if isinstance(e, dict) and e["type"] == "verification")
+    assert verif["verdict"] == "developing"
+    assert verif["expanded_status"] == "developing"
+    assert verif["evidence_strength"] in ("moderate", "high", "limited", "insufficient")
+    assert verif["freshness"] in ("breaking", "recent", "aging", "stale", "unknown")
+    assert verif["coverage_completeness"]
+    assert verif["note"]
+    assert verif["syndication_warning"] and "wire reprint" in verif["syndication_warning"].lower()
+    assert 1 <= len(verif["sub_claims"]) <= 4
+
+    meta = next(e for e in events if isinstance(e, dict) and e["type"] == "metadata")
+    audit = meta["evidence_audit"]
+    assert audit["stories_scanned"] == 1
+    assert audit["total_publishers"] == 4
+    assert audit["original_origins"] == 2
+    assert audit["wire_reprints"] == 2
+    assert audit["regions"] == ["europe", "global"]
+    assert audit["evidence_strength"] == "moderate"
+    assert audit["min_outlets_applied"] == 2
+
+    # Auto-triggered by "verify:" / "is it true" / "fact check" prefix in synthesize mode
+    for prefix_query in (
+        "verify: Central bank holds benchmark interest rate at 19.5%",
+        "Is it true the central bank held interest rates at 19.5%?",
+        "fact check central bank rate hold at 19.5%",
+    ):
+        provider.stream.return_value = LLMStream("m", iter(["Checked [1]."]))
+        pref_events = _collect(
+            ask_service.llm_events(provider, prefix_query, [0.13] * 384, [story], mode="synthesize")
+        )
+        assert any(isinstance(e, dict) and e["type"] == "verification" for e in pref_events)
+
+
+def test_grounded_followups_derive_strictly_from_story_metadata():
+    story = _rich_story()
+    followups = ask_service.build_grounded_followups([story], mode="synthesize")
+
+    assert 2 <= len(followups) <= 3
+    assert all(q.endswith("?") for q in followups)
+    # Must surface real open_question from story metadata
+    assert any("dissent minutes" in q.lower() for q in followups)
+    # Never invents outlets outside the story
+    joined = " ".join(followups)
+    assert "Al Jazeera" not in joined
+
+
+@pytest.mark.parametrize("mode", ["synthesize", "verify", "framing", "timeline"])
+def test_extractive_events_work_across_all_four_modes(mode):
+    story = _rich_story()
+    events = _collect(
+        ask_service.extractive_events(
+            [story],
+            query="Central bank holds benchmark interest rate at 19.5%",
+            mode=mode,
+            min_outlets=2,
+            region="europe",
+        )
+    )
+    types = [e["type"] if isinstance(e, dict) else e for e in events]
+    assert "stage" in types
+    assert "metadata" in types
+    assert "chunk" in types
+    assert "followups" in types
+    assert events[-2]["type"] == "done"
+    assert events[-2]["synthesis_type"] == "extractive"
+    assert events[-2]["mode"] == mode
+    assert isinstance(events[-2]["latency_ms"], int)
+    assert events[-1] == "[DONE]"
+
+    chunk = next(e["text"] for e in events if isinstance(e, dict) and e["type"] == "chunk")
+    assert "[1]" in chunk
+    if mode == "verify":
+        assert "verification" in types
+    if mode == "framing":
+        assert "Reuters" in chunk and "BBC News" in chunk
+    if mode == "timeline":
+        assert "09:00 UTC" in chunk
+
+
+def test_cache_scope_keys_isolate_modes_min_outlets_and_regions():
+    from core.services import answer_cache
+
+    story = _rich_story()
+    vec = [0.22 if i % 2 == 0 else 0.11 for i in range(384)]
+
+    # Store in framing mode with min_outlets=2, region="europe"
+    provider = MagicMock()
+    provider.stream.return_value = LLMStream("m", iter(["Framing answer [1]."]))
+    _collect(
+        ask_service.llm_events(
+            provider, "rate framing", vec, [story], mode="framing", min_outlets=2, region="europe",
+        )
+    )
+
+    # Default synthesize lookup must NOT collide with framing/min_outlets/region entry
+    assert answer_cache.lookup(vec) is None
+    assert answer_cache.lookup(vec, scope=answer_cache.make_scope_key(mode="verify", min_outlets=2, region="europe")) is None
+    assert answer_cache.lookup(vec, scope=answer_cache.make_scope_key(mode="framing", min_outlets=3, region="europe")) is None
+    assert answer_cache.lookup(vec, scope=answer_cache.make_scope_key(mode="framing", min_outlets=2, region="africa")) is None
+
+    # Exact composite scope hits and preserves v2 metadata
+    exact_scope = answer_cache.make_scope_key(mode="framing", min_outlets=2, region="europe")
+    hit = answer_cache.lookup(vec, scope=exact_scope)
+    assert hit is not None
+    assert hit["mode"] == "framing"
+    assert hit["evidence_audit"]["min_outlets_applied"] == 2
+    assert len(hit["followups"]) >= 2
+
+    # Replay via cached_events emits metadata(cached=True), chunk, followups, done(latency_ms=0), [DONE]
+    replayed = _collect(ask_service.cached_events(hit, mode="framing"))
+    assert replayed[0]["type"] == "metadata"
+    assert replayed[0]["cached"] is True
+    assert replayed[0]["mode"] == "framing"
+    assert replayed[0]["evidence_audit"]["original_origins"] == 2
+    assert any(isinstance(e, dict) and e["type"] == "followups" for e in replayed)
+    assert replayed[-2]["type"] == "done"
+    assert replayed[-2]["latency_ms"] == 0
+    assert replayed[-1] == "[DONE]"
+
+
+def test_history_prompt_caps_at_five_turns_and_fences_each_question():
+    turns = [{"q": f"turn question {i}", "a": f"turn answer {i} [1]."} for i in range(1, 7)]
+    prompt = ask_service.build_user_prompt("CTX", "final follow-up", history=turns)
+    assert "<<<turn question 1>>>" not in prompt
+    for i in range(2, 7):
+        assert f"Reader: <<<turn question {i}>>>" in prompt
+

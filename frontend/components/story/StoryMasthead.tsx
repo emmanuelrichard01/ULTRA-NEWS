@@ -5,7 +5,9 @@ import CategoryPill from '@/components/CategoryPill';
 import NewsImage from '@/components/NewsImage';
 import VideoBadge from '@/components/VideoBadge';
 import AskAboutStory from './AskAboutStory';
+import { StoryAudioTrigger } from './StoryAudioPlayer';
 import { describeCorroboration } from '@/lib/corroboration';
+import { relativeTime } from '@/lib/time';
 import type { StoryDetailFull } from '@/lib/types';
 
 /**
@@ -27,6 +29,61 @@ interface StoryMastheadProps {
   brokenBy?: { name: string; at: string } | null;
   /** The first outlet photograph in the cluster, credited to that outlet. */
   image?: { url: string; credit: string } | null;
+}
+
+const REGION_DISPLAY: Record<string, string> = {
+  africa: 'Africa',
+  nigeria: 'Africa',
+  'west-africa': 'Africa',
+  americas: 'Americas',
+  'north-america': 'Americas',
+  'south-america': 'Americas',
+  us: 'Americas',
+  usa: 'Americas',
+  europe: 'Europe',
+  uk: 'Europe',
+  eu: 'Europe',
+  'middle-east': 'Middle East',
+  mena: 'Middle East',
+  asia: 'Asia',
+  'asia-pacific': 'Asia',
+  india: 'Asia',
+  oceania: 'Oceania',
+  australia: 'Oceania',
+  global: 'Global wire',
+};
+
+function normalizeRegionLabel(raw?: string | null): string {
+  const key = (raw || '').trim().toLowerCase().replace(/\s+/g, '-');
+  return REGION_DISPLAY[key] ?? 'Global wire';
+}
+
+function strengthMeta(level?: string) {
+  switch (level) {
+    case 'high':
+      return { label: 'High', bars: 3, color: 'var(--verified-teal)' };
+    case 'moderate':
+      return { label: 'Moderate', bars: 2, color: 'var(--signal-amber)' };
+    case 'limited':
+      return { label: 'Limited', bars: 1, color: 'var(--foreground-muted)' };
+    default:
+      return { label: 'Developing', bars: 1, color: 'var(--foreground-subtle)' };
+  }
+}
+
+function freshnessMeta(level?: string) {
+  switch (level) {
+    case 'breaking':
+      return { label: 'Breaking', color: 'var(--wire-red)' };
+    case 'recent':
+      return { label: 'Active', color: 'var(--verified-teal)' };
+    case 'aging':
+      return { label: 'Settling', color: 'var(--signal-amber)' };
+    case 'stale':
+      return { label: 'Archived', color: 'var(--foreground-subtle)' };
+    default:
+      return { label: 'Live', color: 'var(--verified-teal)' };
+  }
 }
 
 export default function StoryMasthead({ story, outletNames, brokenBy, image }: StoryMastheadProps) {
@@ -53,6 +110,30 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
   const reprintOnlyOutlets = Math.max(0, outlets - originalCount);
   const syndicatedCount = syndicatedArticles.length;
   const showSyndication = reprintOnlyOutlets > 0 || syndicatedCount > 0;
+
+  // Distinct geographic regions reporting on this story
+  const regions = [
+    ...new Set(
+      story.articles
+        .map((a) => normalizeRegionLabel(a.source.region))
+        .filter((r) => r !== 'Global wire')
+    ),
+  ];
+  const hasGlobalWire = story.articles.some(
+    (a) => normalizeRegionLabel(a.source.region) === 'Global wire'
+  );
+  const regionCount = regions.length;
+  const regionSummary =
+    regionCount > 0
+      ? `${regions.slice(0, 2).join(', ')}${regionCount > 2 ? ` +${regionCount - 2}` : ''}`
+      : hasGlobalWire
+        ? 'International wires'
+        : 'Regional feed';
+
+  const strength = strengthMeta(story.evidence_strength);
+  const fresh = freshnessMeta(story.freshness);
+  const origDenominator = Math.max(originalCount + reprintOnlyOutlets, 1);
+  const origPct = Math.round((originalCount / origDenominator) * 100);
 
   return (
     <header className="border-b border-[var(--border)] pb-10">
@@ -157,8 +238,120 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
           )}
         </div>
       </div>
-      <div className="mt-8">
-        <AskAboutStory slug={story.slug} title={story.title} independentCount={story.independent_count} />
+
+      {/* Broadsheet Evidence Telemetry Strip — four distinct audit dimensions
+          (strength, originality mix, geographic spread, freshness) separated by
+          crisp hairlines without nested card clutter. */}
+      <dl
+        aria-label="Evidence telemetry"
+        className="mt-7 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-[var(--border)] py-3.5 sm:grid-cols-4"
+      >
+        <div>
+          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+            Evidence strength
+          </dt>
+          <dd className="mt-1.5 flex items-center gap-2">
+            <span className="font-data text-[13px] font-semibold text-[var(--foreground)]">
+              {strength.label}
+            </span>
+            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+              {[1, 2, 3].map((step) => (
+                <span
+                  key={step}
+                  className="h-1.5 w-3 rounded-[1px]"
+                  style={{
+                    backgroundColor:
+                      step <= strength.bars ? strength.color : 'var(--border-strong)',
+                  }}
+                />
+              ))}
+            </span>
+          </dd>
+        </div>
+
+        <div>
+          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+            Reporting mix
+          </dt>
+          <dd className="mt-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-data text-[13px] font-semibold tabular-nums text-[var(--foreground)]">
+                {originalCount} orig
+                {reprintOnlyOutlets > 0 ? ` · ${reprintOnlyOutlets} wire` : ''}
+              </span>
+              <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+                {origPct}%
+              </span>
+            </div>
+            <div
+              className="mt-1.5 flex h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+              aria-hidden="true"
+            >
+              <div
+                style={{ width: `${origPct}%`, backgroundColor: 'var(--verified-teal)' }}
+                className="h-full"
+              />
+              {reprintOnlyOutlets > 0 && (
+                <div
+                  style={{ width: `${100 - origPct}%`, backgroundColor: 'var(--signal-amber)' }}
+                  className="h-full"
+                />
+              )}
+            </div>
+          </dd>
+        </div>
+
+        <div>
+          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+            Geographic reach
+          </dt>
+          <dd className="mt-1.5">
+            <span className="font-data block text-[13px] font-semibold tabular-nums text-[var(--foreground)]">
+              {regionCount > 0
+                ? `${regionCount} ${regionCount === 1 ? 'region' : 'regions'}`
+                : 'Global wire'}
+            </span>
+            <span className="font-data block truncate text-[10.5px] text-[var(--foreground-subtle)]">
+              {regionSummary}
+            </span>
+          </dd>
+        </div>
+
+        <div>
+          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+            Freshness
+          </dt>
+          <dd className="mt-1.5">
+            <span className="inline-flex items-center gap-1.5 font-data text-[13px] font-semibold text-[var(--foreground)]">
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: fresh.color }}
+                aria-hidden="true"
+              />
+              {fresh.label}
+            </span>
+            <span
+              className="font-data block truncate text-[10.5px] text-[var(--foreground-subtle)]"
+              suppressHydrationWarning
+            >
+              Updated {relativeTime(new Date(story.last_updated_at))}
+            </span>
+          </dd>
+        </div>
+      </dl>
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <StoryAudioTrigger label="Listen to brief" className="lg:hidden" />
+          <AskAboutStory slug={story.slug} title={story.title} independentCount={story.independent_count} />
+        </div>
+        <Link
+          href={`/verify?q=${encodeURIComponent(story.title)}`}
+          className="font-data inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--verified-teal)]"
+        >
+          <span>Verify claim atomically</span>
+          <span aria-hidden="true">→</span>
+        </Link>
       </div>
 
       {image && (

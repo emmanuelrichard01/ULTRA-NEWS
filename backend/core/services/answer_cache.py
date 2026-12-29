@@ -136,14 +136,39 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return float(va @ vb / denom) if denom else 0.0
 
 
+def make_scope_key(
+    scope: str = "",
+    *,
+    mode: str = "synthesize",
+    min_outlets: int = 1,
+    region: str | None = None,
+) -> str:
+    """
+    Build a collision-free cache scope key across story scope, research mode,
+    corroboration floor, and region filter (zero DB migration required).
+
+    When called with legacy defaults (`mode="synthesize"`, `min_outlets=1`,
+    `region=None`), returns `scope` verbatim so existing callers and tests using
+    `answer_cache.lookup(vec, scope=...)` stay 100% backward compatible.
+    """
+    clean_scope = (scope or "").strip()
+    clean_mode = (mode or "synthesize").strip().lower()
+    clean_min = max(1, int(min_outlets or 1))
+    clean_region = (region or "").strip().lower()
+    if clean_region in ("all", "global"):
+        clean_region = ""
+    if clean_mode == "synthesize" and clean_min == 1 and not clean_region:
+        return clean_scope
+    return f"{clean_scope}|m={clean_mode}|o={clean_min}|r={clean_region}"
+
+
 def lookup(query_vector: list[float], scope: str = "") -> dict | None:
     """
     Return a cached answer for a semantically equivalent question, or None.
 
-    `scope` is the story slug for a question asked from a story page. "What
-    happens next?" asked about two different stories is the same string and a
-    near-identical vector, and must not share an answer — so scoped and open
-    questions never match across scopes.
+    `scope` is the story slug (or composite scope key from `make_scope_key`) so
+    different stories, analytical modes, corroboration floors, and regions
+    never collide in cache.
     """
     try:
         index = cache.get(_INDEX_KEY) or []
@@ -176,21 +201,40 @@ def lookup(query_vector: list[float], scope: str = "") -> dict | None:
 
     answer_cache_events.labels("hit").inc()
     logger.info("Answer cache hit (similarity=%.3f) for %r", best_similarity, best["query"][:60])
-    return {
+    result = {
         "answer": best["answer"],
         "context_sources": best["context_sources"],
         "synthesis_type": best["synthesis_type"],
         "citations": best.get("citations", []),
         "model": best.get("model"),
+        "mode": best.get("mode", "synthesize"),
         "cached": True,
         "cached_similarity": round(best_similarity, 4),
     }
+    if best.get("evidence_audit") is not None:
+        result["evidence_audit"] = best["evidence_audit"]
+    if best.get("verification") is not None:
+        result["verification"] = best["verification"]
+    if best.get("followups") is not None:
+        result["followups"] = best["followups"]
+    return result
 
 
-def store(query: str, query_vector: list[float], answer: str,
-          context_sources: list[str], synthesis_type: str, *,
-          citations: list[dict] | None = None, scope: str = "",
-          model: str | None = None) -> None:
+def store(
+    query: str,
+    query_vector: list[float],
+    answer: str,
+    context_sources: list[str],
+    synthesis_type: str,
+    *,
+    citations: list[dict] | None = None,
+    scope: str = "",
+    model: str | None = None,
+    mode: str | None = None,
+    evidence_audit: dict | None = None,
+    verification: dict | None = None,
+    followups: list[str] | None = None,
+) -> None:
     """Record an answer for reuse by later paraphrases of the same question."""
     if not answer.strip():
         return
@@ -204,9 +248,16 @@ def store(query: str, query_vector: list[float], answer: str,
         "citations": citations or [],
         "scope": scope,
         "model": model,
+        "mode": (mode or "synthesize").strip().lower(),
         "generation": current_generation(),
         "stored_at": time.time(),
     }
+    if evidence_audit is not None:
+        entry["evidence_audit"] = evidence_audit
+    if verification is not None:
+        entry["verification"] = verification
+    if followups is not None:
+        entry["followups"] = list(followups)
 
     try:
         index = cache.get(_INDEX_KEY) or []

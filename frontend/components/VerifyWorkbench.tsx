@@ -1,12 +1,17 @@
 "use client";
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
+import { CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import { useGlassPointer } from '@/components/LiquidGlass';
 import { verifyClaim } from '@/lib/api';
 import { relativeTime } from '@/lib/time';
-import type { ClaimVerificationResult, VerificationSubClaim } from '@/lib/types';
+import type {
+  ClaimEvidenceLink,
+  ClaimVerificationResult,
+  VerificationSubClaim,
+} from '@/lib/types';
 
 /**
  * Interactive Atomic Claim Verification Workbench (Blueprint §4.4).
@@ -17,38 +22,55 @@ import type { ClaimVerificationResult, VerificationSubClaim } from '@/lib/types'
  * labels `not_seen_on_wire` as false.
  */
 
-const STATUS_STYLE: Record<string, { label: string; badge: string }> = {
+const RECENT_STORAGE_KEY = 'ultranews:verify:recent';
+const MAX_RECENT_CHECKS = 5;
+
+interface RecentCheck {
+  claim: string;
+  status: string;
+  strength: string;
+}
+
+const STATUS_STYLE: Record<string, { label: string; badge: string; dot: string }> = {
   corroborated: {
     label: 'Corroborated',
     badge: 'border-[var(--verified-teal)]/40 bg-[var(--verified-teal)]/12 text-[var(--verified-teal)]',
+    dot: 'var(--verified-teal)',
   },
   developing: {
     label: 'Developing',
     badge: 'border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/12 text-[var(--signal-amber)]',
+    dot: 'var(--signal-amber)',
   },
   partially_supported: {
     label: 'Partially supported',
     badge: 'border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/12 text-[var(--signal-amber)]',
+    dot: 'var(--signal-amber)',
   },
   disputed: {
     label: 'Disputed',
     badge: 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/12 text-[var(--wire-red)]',
+    dot: 'var(--wire-red)',
   },
   contradicted: {
     label: 'Contradicted',
     badge: 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/12 text-[var(--wire-red)]',
+    dot: 'var(--wire-red)',
   },
   unsupported: {
     label: 'Attributed only',
     badge: 'border-[var(--border-strong)] bg-[var(--surface-sunken)] text-[var(--foreground-muted)]',
+    dot: 'var(--signal-amber)',
   },
   single_source_unconfirmed: {
     label: 'Single source',
     badge: 'border-[var(--border-strong)] bg-[var(--surface-sunken)] text-[var(--foreground-muted)]',
+    dot: 'var(--signal-amber)',
   },
   not_seen_on_wire: {
     label: 'Not seen on wire',
     badge: 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground-subtle)]',
+    dot: 'var(--foreground-subtle)',
   },
 };
 
@@ -57,7 +79,191 @@ const STANCE_COLOR: Record<string, string> = {
   contradicts: 'text-[var(--wire-red)]',
   attributes: 'text-[var(--signal-amber)]',
   mentions: 'text-[var(--foreground-subtle)]',
+  contextualises: 'text-[var(--foreground-muted)]',
+  unclear: 'text-[var(--foreground-subtle)]',
 };
+
+type BalanceBucket = 'supports' | 'attributes' | 'contradicts';
+type CompoundBucket = 'corroborated' | 'developing' | 'disputed' | 'unseen';
+
+interface DimensionSpec {
+  id: 'strength' | 'freshness' | 'coverage';
+  kicker: string;
+  label: string;
+  detail: string;
+  steps: 0 | 1 | 2 | 3;
+  colorVar: string;
+}
+
+function getStrengthSpec(
+  strength: ClaimVerificationResult['evidence_strength'],
+  expandedStatus: string
+): DimensionSpec {
+  const contested = expandedStatus === 'disputed' || expandedStatus === 'contradicted';
+  switch (strength) {
+    case 'high':
+      return {
+        id: 'strength',
+        kicker: 'Evidence strength',
+        label: 'High',
+        detail: '3+ independent reporting origins',
+        steps: 3,
+        colorVar: '--verified-teal',
+      };
+    case 'moderate':
+      return {
+        id: 'strength',
+        kicker: 'Evidence strength',
+        label: 'Moderate',
+        detail: '2 origins or cautious sourcing',
+        steps: 2,
+        colorVar: '--signal-amber',
+      };
+    case 'limited':
+      return {
+        id: 'strength',
+        kicker: 'Evidence strength',
+        label: 'Limited',
+        detail: contested ? 'Contested or refuted reports' : 'Single origin or official-only',
+        steps: 1,
+        colorVar: contested ? '--wire-red' : '--signal-amber',
+      };
+    default:
+      return {
+        id: 'strength',
+        kicker: 'Evidence strength',
+        label: 'Insufficient',
+        detail: 'No verified wire match',
+        steps: 0,
+        colorVar: '--foreground-subtle',
+      };
+  }
+}
+
+function getFreshnessSpec(freshness: ClaimVerificationResult['freshness']): DimensionSpec {
+  switch (freshness) {
+    case 'breaking':
+      return {
+        id: 'freshness',
+        kicker: 'Freshness',
+        label: 'Breaking',
+        detail: 'Updated within 2 hours',
+        steps: 3,
+        colorVar: '--wire-red',
+      };
+    case 'recent':
+      return {
+        id: 'freshness',
+        kicker: 'Freshness',
+        label: 'Recent',
+        detail: 'Updated within 24 hours',
+        steps: 3,
+        colorVar: '--verified-teal',
+      };
+    case 'aging':
+      return {
+        id: 'freshness',
+        kicker: 'Freshness',
+        label: 'Aging',
+        detail: '24–72 hour window',
+        steps: 2,
+        colorVar: '--signal-amber',
+      };
+    case 'stale':
+      return {
+        id: 'freshness',
+        kicker: 'Freshness',
+        label: 'Stale',
+        detail: 'Older than 72 hours',
+        steps: 1,
+        colorVar: '--foreground-subtle',
+      };
+    default:
+      return {
+        id: 'freshness',
+        kicker: 'Freshness',
+        label: 'Unknown',
+        detail: 'No matched timeline',
+        steps: 0,
+        colorVar: '--foreground-subtle',
+      };
+  }
+}
+
+function getCoverageSpec(coverage: ClaimVerificationResult['coverage_completeness']): DimensionSpec {
+  switch (coverage) {
+    case 'broad':
+      return {
+        id: 'coverage',
+        kicker: 'Coverage',
+        label: 'Broad',
+        detail: 'Healthy multi-region feed reach',
+        steps: 3,
+        colorVar: '--verified-teal',
+      };
+    case 'partial':
+      return {
+        id: 'coverage',
+        kicker: 'Coverage',
+        label: 'Partial',
+        detail: 'Degraded feeds or narrow scope',
+        steps: 2,
+        colorVar: '--signal-amber',
+      };
+    default:
+      return {
+        id: 'coverage',
+        kicker: 'Coverage',
+        label: 'Limited',
+        detail: 'Feed outages or narrow reach',
+        steps: 1,
+        colorVar: '--wire-red',
+      };
+  }
+}
+
+function classifyCompoundBucket(sub: VerificationSubClaim): CompoundBucket {
+  const status = sub.expanded_status || sub.status;
+  if (status === 'corroborated') return 'corroborated';
+  if (status === 'disputed' || status === 'contradicted') return 'disputed';
+  if (status === 'not_seen_on_wire') return 'unseen';
+  return 'developing';
+}
+
+function readRecentChecks(): RecentCheck[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.sessionStorage.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is RecentCheck =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as RecentCheck).claim === 'string' &&
+          (item as RecentCheck).claim.trim().length >= 3 &&
+          typeof (item as RecentCheck).status === 'string' &&
+          typeof (item as RecentCheck).strength === 'string'
+      )
+      .slice(0, MAX_RECENT_CHECKS);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentChecks(items: RecentCheck[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      RECENT_STORAGE_KEY,
+      JSON.stringify(items.slice(0, MAX_RECENT_CHECKS))
+    );
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
 
 function verificationToMarkdown(res: ClaimVerificationResult): string {
   const lines = [
@@ -121,6 +327,413 @@ function downloadText(filename: string, content: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function DimensionCards({ result }: { result: ClaimVerificationResult }) {
+  const cards = [
+    getStrengthSpec(result.evidence_strength, result.expanded_status),
+    getFreshnessSpec(result.freshness),
+    getCoverageSpec(result.coverage_completeness),
+  ];
+
+  return (
+    <div
+      className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3"
+      aria-label="Verification dimensions"
+    >
+      {cards.map((card) => (
+        <div
+          key={card.id}
+          className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-3"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+              {card.kicker}
+            </span>
+            <span
+              className="font-data text-[12px] font-semibold"
+              style={{ color: `var(${card.colorVar})` }}
+            >
+              {card.label}
+            </span>
+          </div>
+
+          <div
+            className="mt-2.5 flex items-center gap-1.5"
+            role="meter"
+            aria-label={`${card.kicker}: ${card.label}`}
+            aria-valuemin={0}
+            aria-valuemax={3}
+            aria-valuenow={card.steps}
+            aria-valuetext={`${card.label} — ${card.detail}`}
+          >
+            {[0, 1, 2].map((stepIdx) => {
+              const active = stepIdx < card.steps;
+              return (
+                <span
+                  key={stepIdx}
+                  className="h-1.5 flex-1 rounded-[2px] transition-colors duration-200"
+                  style={{
+                    backgroundColor: active ? `var(${card.colorVar})` : 'var(--border)',
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          <p className="font-data mt-2 truncate text-[10.5px] text-[var(--foreground-subtle)]">
+            {card.detail}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
+  const [selectedBucket, setSelectedBucket] = useState<BalanceBucket | null>(null);
+
+  const balance = useMemo(() => {
+    const groups: Record<BalanceBucket, ClaimEvidenceLink[]> = {
+      supports: [],
+      attributes: [],
+      contradicts: [],
+    };
+    for (const sc of result.sub_claims ?? []) {
+      for (const ev of sc.evidence_sample ?? []) {
+        if (ev.stance === 'supports') {
+          groups.supports.push(ev);
+        } else if (ev.stance === 'attributes') {
+          groups.attributes.push(ev);
+        } else if (ev.stance === 'contradicts') {
+          groups.contradicts.push(ev);
+        }
+      }
+    }
+    const total =
+      groups.supports.length + groups.attributes.length + groups.contradicts.length;
+    return { groups, total };
+  }, [result]);
+
+  const isNotSeen =
+    result.expanded_status === 'not_seen_on_wire' || result.verdict === 'not_seen_on_wire';
+
+  const segments: {
+    key: BalanceBucket;
+    label: string;
+    shortLabel: string;
+    count: number;
+    colorVar: string;
+  }[] = [
+    {
+      key: 'supports',
+      label: 'Supporting',
+      shortLabel: 'Supporting',
+      count: balance.groups.supports.length,
+      colorVar: '--verified-teal',
+    },
+    {
+      key: 'attributes',
+      label: 'Attributed / Official-only',
+      shortLabel: 'Attributed / Official',
+      count: balance.groups.attributes.length,
+      colorVar: '--signal-amber',
+    },
+    {
+      key: 'contradicts',
+      label: 'Contradicting',
+      shortLabel: 'Contradicting',
+      count: balance.groups.contradicts.length,
+      colorVar: '--wire-red',
+    },
+  ];
+
+  const activeItems = selectedBucket ? balance.groups[selectedBucket] : [];
+  const activeSegment = selectedBucket
+    ? segments.find((seg) => seg.key === selectedBucket) ?? null
+    : null;
+
+  // Compute proportional SVG bar geometry (viewBox width 100)
+  let cursor = 0;
+  const svgBars =
+    balance.total > 0
+      ? segments
+          .filter((seg) => seg.count > 0)
+          .map((seg) => {
+            const width = (seg.count / balance.total) * 100;
+            const x = cursor;
+            cursor += width;
+            return { ...seg, x, width };
+          })
+      : [];
+
+  return (
+    <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3.5 sm:p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+          Evidence balance gauge
+        </span>
+        <span className="font-data text-[11px] tabular-nums text-[var(--foreground-muted)]">
+          {balance.total > 0
+            ? `${balance.total} sampled evidence ${balance.total === 1 ? 'link' : 'links'}`
+            : '0 sampled evidence links'}
+        </span>
+      </div>
+
+      {balance.total === 0 ? (
+        <div className="mt-2.5">
+          <svg
+            viewBox="0 0 100 6"
+            preserveAspectRatio="none"
+            className="h-2 w-full overflow-hidden rounded-full"
+            role="img"
+            aria-label="Zero sampled evidence links in the monitored wire corpus"
+          >
+            <rect
+              x="0"
+              y="0"
+              width="100"
+              height="6"
+              rx="3"
+              fill="var(--surface-sunken)"
+            />
+            <line
+              x1="2"
+              y1="3"
+              x2="98"
+              y2="3"
+              stroke="var(--border-strong)"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
+          </svg>
+          <p className="font-data mt-2 text-[11px] leading-relaxed text-[var(--foreground-subtle)]">
+            {isNotSeen
+              ? 'Zero matching evidence links in monitored feeds — not_seen_on_wire records absence from the wire corpus, never proof that a claim is false.'
+              : 'No article-level stance links were attached to this cluster summary.'}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="mt-2.5 overflow-hidden rounded-full bg-[var(--surface-sunken)]">
+            <svg
+              viewBox="0 0 100 8"
+              preserveAspectRatio="none"
+              className="block h-2.5 w-full"
+              role="img"
+              aria-label={`Evidence balance: ${balance.groups.supports.length} supporting, ${balance.groups.attributes.length} attributed or official-only, ${balance.groups.contradicts.length} contradicting`}
+            >
+              {svgBars.map((bar, idx) => {
+                const dimmed = selectedBucket !== null && selectedBucket !== bar.key;
+                const gap = svgBars.length > 1 && idx < svgBars.length - 1 ? 0.6 : 0;
+                return (
+                  <rect
+                    key={bar.key}
+                    x={bar.x}
+                    y={0}
+                    width={Math.max(0.5, bar.width - gap)}
+                    height={8}
+                    fill={`var(${bar.colorVar})`}
+                    opacity={dimmed ? 0.28 : 1}
+                    className="cursor-pointer transition-opacity duration-200"
+                    onClick={() =>
+                      setSelectedBucket((prev) => (prev === bar.key ? null : bar.key))
+                    }
+                  >
+                    <title>
+                      {bar.label}: {bar.count} ({Math.round((bar.count / balance.total) * 100)}%)
+                    </title>
+                  </rect>
+                );
+              })}
+            </svg>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {segments.map((seg) => {
+              const pct = Math.round((seg.count / balance.total) * 100);
+              const isSelected = selectedBucket === seg.key;
+              return (
+                <button
+                  key={seg.key}
+                  type="button"
+                  disabled={seg.count === 0}
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    setSelectedBucket((prev) => (prev === seg.key ? null : seg.key))
+                  }
+                  className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] tabular-nums transition-colors disabled:cursor-default disabled:opacity-45 ${
+                    isSelected
+                      ? 'border-[var(--foreground)] bg-[var(--surface)] text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-[var(--surface)]/50 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: `var(${seg.colorVar})` }}
+                    aria-hidden="true"
+                  />
+                  <span>{seg.shortLabel}</span>
+                  <strong className="font-semibold text-[var(--foreground)]">{seg.count}</strong>
+                  <span className="text-[var(--foreground-subtle)]">({pct}%)</span>
+                </button>
+              );
+            })}
+            {selectedBucket && (
+              <button
+                type="button"
+                onClick={() => setSelectedBucket(null)}
+                className="font-data ml-auto text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 hover:text-[var(--foreground)]"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {activeSegment && activeItems.length > 0 && (
+            <div
+              className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
+              style={{ borderLeftWidth: '2px', borderLeftColor: `var(${activeSegment.colorVar})` }}
+            >
+              <p
+                className="font-data text-[10.5px] font-semibold uppercase tracking-[0.06em]"
+                style={{ color: `var(${activeSegment.colorVar})` }}
+              >
+                {activeSegment.label} ({activeItems.length})
+              </p>
+              <ul className="mt-1.5 space-y-1.5">
+                {activeItems.slice(0, 4).map((ev, i) => (
+                  <li key={`${ev.url}-${i}`} className="min-w-0 text-[12px]">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <a
+                        href={ev.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[var(--foreground)] hover:underline"
+                      >
+                        {ev.outlet} ↗
+                      </a>
+                      <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                        {ev.is_syndicated
+                          ? `wire reprint${ev.wire_credit ? ` (${ev.wire_credit})` : ''}`
+                          : ev.origin === 'primary_source'
+                            ? 'primary source'
+                            : 'original reporting'}
+                      </span>
+                    </div>
+                    {ev.span_excerpt && (
+                      <p className="mt-0.5 line-clamp-2 text-[11.5px] text-[var(--foreground-muted)]">
+                        “{ev.span_excerpt}”
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function CompoundClaimStrip({
+  subClaims,
+  activeFilter,
+  onSelectFilter,
+}: {
+  subClaims: VerificationSubClaim[];
+  activeFilter: CompoundBucket | null;
+  onSelectFilter: (bucket: CompoundBucket | null) => void;
+}) {
+  const counts: Record<CompoundBucket, number> = {
+    corroborated: 0,
+    developing: 0,
+    disputed: 0,
+    unseen: 0,
+  };
+
+  for (const sc of subClaims) {
+    counts[classifyCompoundBucket(sc)] += 1;
+  }
+
+  const total = subClaims.length;
+  const buckets: { key: CompoundBucket; label: string; count: number; colorVar: string }[] = [
+    { key: 'corroborated', label: 'Corroborated', count: counts.corroborated, colorVar: '--verified-teal' },
+    { key: 'developing', label: 'Developing', count: counts.developing, colorVar: '--signal-amber' },
+    { key: 'disputed', label: 'Disputed', count: counts.disputed, colorVar: '--wire-red' },
+    { key: 'unseen', label: 'Unseen', count: counts.unseen, colorVar: '--foreground-subtle' },
+  ];
+
+  return (
+    <div
+      className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3 sm:px-4"
+      aria-label="Compound claim proposition summary"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+          Compound claim split · {total} atomic propositions
+        </span>
+        {activeFilter && (
+          <button
+            type="button"
+            onClick={() => onSelectFilter(null)}
+            className="font-data text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 hover:text-[var(--foreground)]"
+          >
+            Show all ({total})
+          </button>
+        )}
+      </div>
+
+      <div
+        className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+        role="img"
+        aria-label={`${counts.corroborated} corroborated, ${counts.developing} developing, ${counts.disputed} disputed, ${counts.unseen} unseen propositions`}
+      >
+        {buckets
+          .filter((b) => b.count > 0)
+          .map((b) => (
+            <div
+              key={b.key}
+              style={{
+                width: `${(b.count / total) * 100}%`,
+                backgroundColor: `var(${b.colorVar})`,
+                opacity: activeFilter && activeFilter !== b.key ? 0.3 : 1,
+              }}
+              className="h-full border-r border-[var(--surface)] transition-opacity duration-200 last:border-r-0"
+            />
+          ))}
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        {buckets.map((b) => {
+          const selected = activeFilter === b.key;
+          return (
+            <button
+              key={b.key}
+              type="button"
+              disabled={b.count === 0}
+              aria-pressed={selected}
+              onClick={() => onSelectFilter(selected ? null : b.key)}
+              className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] tabular-nums transition-colors disabled:cursor-default disabled:opacity-45 ${
+                selected
+                  ? 'border-[var(--foreground)] bg-[var(--surface-elevated)] text-[var(--foreground)]'
+                  : 'border-[var(--border)] bg-[var(--surface-elevated)]/60 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: `var(${b.colorVar})` }}
+                aria-hidden="true"
+              />
+              <span>{b.label}</span>
+              <strong className="font-semibold text-[var(--foreground)]">{b.count}</strong>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number }) {
   const [open, setOpen] = useState(index === 0);
   const style = STATUS_STYLE[sub.expanded_status] ?? STATUS_STYLE[sub.status] ?? STATUS_STYLE.not_seen_on_wire;
@@ -148,7 +761,7 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
         )}
       </div>
 
-      <p className="mt-2.5 text-[15px] leading-relaxed text-[var(--foreground)]">{sub.text}</p>
+      <p className="mt-2.5 break-words text-[15px] leading-relaxed text-[var(--foreground)]">{sub.text}</p>
 
       {evidence.length > 0 && (
         <div className="mt-3">
@@ -164,7 +777,7 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
           {open && (
             <ul className="mt-3 space-y-2.5 border-l border-[var(--border)] pl-4">
               {evidence.map((ev, i) => (
-                <li key={`${ev.url}-${i}`} className="text-[13px]">
+                <li key={`${ev.url}-${i}`} className="min-w-0 text-[13px]">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className={`font-data text-[11px] font-semibold uppercase ${STANCE_COLOR[ev.stance] ?? 'text-[var(--foreground-muted)]'}`}>
                       {ev.stance}
@@ -182,12 +795,12 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
                           ? 'primary source'
                           : 'original reporting'}
                     </span>
-                    <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                    <span className="font-data break-all text-[10.5px] text-[var(--foreground-subtle)]">
                       · {ev.independence_group_id}
                     </span>
                   </div>
                   {ev.span_excerpt && (
-                    <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                    <p className="mt-1 break-words text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
                       “{ev.span_excerpt}”
                     </p>
                   )}
@@ -219,8 +832,16 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ClaimVerificationResult | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedMd, setCopiedMd] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [recentChecks, setRecentChecks] = useState<RecentCheck[]>([]);
+  const [compoundFilter, setCompoundFilter] = useState<CompoundBucket | null>(null);
   const buttonPointer = useGlassPointer<HTMLButtonElement>();
+
+  // Hydrate recent checks strictly after mount to avoid SSR hydration mismatches.
+  useEffect(() => {
+    setRecentChecks(readRecentChecks());
+  }, []);
 
   const runCheck = async (text: string) => {
     const trimmed = text.trim();
@@ -231,9 +852,33 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     setClaim(trimmed);
     setLoading(true);
     setError(null);
+    setCompoundFilter(null);
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(null, '', '/verify?q=' + encodeURIComponent(trimmed));
+      } catch {
+        // Ignore History API restrictions in sandboxed contexts.
+      }
+    }
+
     try {
       const data = await verifyClaim(trimmed, 5);
       setResult(data);
+      const entry: RecentCheck = {
+        claim: trimmed,
+        status: data.expanded_status || data.verdict,
+        strength: data.evidence_strength,
+      };
+      setRecentChecks((prev) => {
+        const key = trimmed.toLowerCase();
+        const next = [entry, ...prev.filter((item) => item.claim.toLowerCase() !== key)].slice(
+          0,
+          MAX_RECENT_CHECKS
+        );
+        writeRecentChecks(next);
+        return next;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to verify claim right now.');
     } finally {
@@ -246,7 +891,6 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
       void runCheck(initialQuery);
     }
     // Only auto-run once when arriving via `/verify?q=...`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -259,10 +903,48 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     const md = verificationToMarkdown(result);
     try {
       await navigator.clipboard.writeText(md);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setCopiedMd(true);
+      setTimeout(() => setCopiedMd(false), 1800);
     } catch {
       downloadText('ultra-news-verification.md', md, 'text/markdown;charset=utf-8');
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!result || typeof window === 'undefined') return;
+    const targetClaim = (result.claim || claim).trim();
+    const shareUrl = `${window.location.origin}/verify?q=${encodeURIComponent(targetClaim)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      try {
+        const el = document.createElement('textarea');
+        el.value = shareUrl;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 1800);
+      } catch {
+        // Silently ignore if clipboard is blocked.
+      }
+    }
+  };
+
+  const handleClearRecent = () => {
+    setRecentChecks([]);
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(RECENT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
     }
   };
 
@@ -270,9 +952,26 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     ? STATUS_STYLE[result.expanded_status] ?? STATUS_STYLE[result.verdict] ?? STATUS_STYLE.not_seen_on_wire
     : null;
 
+  const indexedSubClaims = useMemo(
+    () =>
+      (result?.sub_claims ?? []).map((sc, originalIndex) => ({
+        sc,
+        originalIndex,
+      })),
+    [result]
+  );
+
+  const visibleSubClaims = useMemo(
+    () =>
+      compoundFilter
+        ? indexedSubClaims.filter(({ sc }) => classifyCompoundBucket(sc) === compoundFilter)
+        : indexedSubClaims,
+    [indexedSubClaims, compoundFilter]
+  );
+
   return (
-    <div className="mt-8">
-      <form onSubmit={handleSubmit} className="glass-panel rounded-2xl border border-[var(--border-strong)] p-4 sm:p-5">
+    <div className="mt-8 min-w-0">
+      <form onSubmit={handleSubmit} className="glass-surface rounded-2xl border border-[var(--border-strong)] p-4 sm:p-5">
         <label htmlFor="claim-input" className="eyebrow mb-2.5 block">
           Paste a headline, quote, or compound claim
         </label>
@@ -322,6 +1021,62 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
         )}
       </form>
 
+      {/* Session-persisted Recent Checks History */}
+      {recentChecks.length > 0 && (
+        <div
+          aria-label="Recent claim checks"
+          className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 px-3.5 py-3 sm:px-4"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+              Recent checks · this session
+            </span>
+            <button
+              type="button"
+              onClick={handleClearRecent}
+              className="font-data text-[10.5px] text-[var(--foreground-subtle)] transition-colors hover:text-[var(--foreground)]"
+            >
+              Clear
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {recentChecks.map((item) => {
+              const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.not_seen_on_wire;
+              const isCurrent =
+                result !== null &&
+                result.claim.trim().toLowerCase() === item.claim.trim().toLowerCase();
+              return (
+                <button
+                  key={item.claim}
+                  type="button"
+                  disabled={loading}
+                  aria-current={isCurrent ? 'true' : undefined}
+                  onClick={() => void runCheck(item.claim)}
+                  title={`${item.claim} — ${style.label} (${item.strength})`}
+                  className={`font-data inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border px-3 py-1 text-[11.5px] transition-colors disabled:opacity-60 ${
+                    isCurrent
+                      ? 'border-[var(--foreground)] bg-[var(--surface-elevated)] text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-[var(--surface-elevated)]/70 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: style.dot }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 max-w-[180px] truncate sm:max-w-[260px]">
+                    {item.claim}
+                  </span>
+                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-[var(--foreground-subtle)]">
+                    {item.strength}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -335,8 +1090,8 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
         <section aria-label="Verification results" className="mt-8 space-y-8">
           {/* Overall Assessment Banner */}
           <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`font-data rounded-full border px-3 py-1 text-[12px] font-semibold ${overallStyle.badge}`}>
                     {overallStyle.label}
@@ -351,36 +1106,28 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                       Sensitive: {result.sensitive_category.replace(/_/g, ' ')}
                     </span>
                   )}
+                  <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                    {result.methodology_version}
+                  </span>
                 </div>
-
-                {/* Separated dimensions (Blueprint §7.1) */}
-                <dl className="font-data flex flex-wrap gap-x-5 gap-y-1 pt-1 text-[11.5px] text-[var(--foreground-muted)]">
-                  <div>
-                    <dt className="inline text-[var(--foreground-subtle)]">Evidence strength: </dt>
-                    <dd className="inline font-semibold text-[var(--foreground)]">{result.evidence_strength}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-[var(--foreground-subtle)]">Freshness: </dt>
-                    <dd className="inline font-semibold text-[var(--foreground)]">{result.freshness}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-[var(--foreground-subtle)]">Coverage: </dt>
-                    <dd className="inline font-semibold text-[var(--foreground)]">{result.coverage_completeness}</dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-[var(--foreground-subtle)]">Method: </dt>
-                    <dd className="inline text-[var(--foreground)]">{result.methodology_version}</dd>
-                  </div>
-                </dl>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareLink()}
+                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                >
+                  {copiedLink ? <CheckIcon size={12} /> : <LinkIcon size={12} />}
+                  {copiedLink ? 'Copied link' : 'Copy share link'}
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleCopyMd()}
-                  className="font-data rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
                 >
-                  {copied ? '✓ Copied MD' : 'Copy MD'}
+                  {copiedMd && <CheckIcon size={12} />}
+                  {copiedMd ? 'Copied MD' : 'Copy MD'}
                 </button>
                 <button
                   type="button"
@@ -391,14 +1138,24 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                       'application/json;charset=utf-8'
                     )
                   }
-                  className="font-data rounded-full border border-[var(--border)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
                 >
+                  <DownloadIcon size={12} />
                   Export JSON
                 </button>
               </div>
             </div>
 
-            <p className="text-body-md mt-4 text-[var(--foreground)]">{result.note}</p>
+            {/* 3 Broadsheet Dimension Cards (Blueprint §7.1) */}
+            <DimensionCards result={result} />
+
+            {/* Interactive SVG Evidence Balance Gauge */}
+            <EvidenceBalanceGauge
+              key={`${result.claim}-${result.generated_at}`}
+              result={result}
+            />
+
+            <p className="text-body-md mt-4 break-words text-[var(--foreground)]">{result.note}</p>
 
             {result.syndication_warning && (
               <p className="mt-3 border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/8 px-3.5 py-2 text-[12.5px] text-[var(--foreground-muted)]">
@@ -410,7 +1167,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
           {/* Atomic Sub-Claims Breakdown */}
           {result.sub_claims.length > 0 && (
             <div className="border-t border-[var(--border)] pt-6">
-              <div className="flex items-baseline justify-between gap-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <div>
                   <p className="eyebrow">Atomic proposition breakdown</p>
                   <h2 className="text-display-md font-display mt-1 text-[var(--foreground)]">
@@ -421,9 +1178,22 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                   {result.sub_claims.length} {result.sub_claims.length === 1 ? 'proposition' : 'propositions'}
                 </span>
               </div>
+
+              {result.sub_claims.length >= 2 && (
+                <CompoundClaimStrip
+                  subClaims={result.sub_claims}
+                  activeFilter={compoundFilter}
+                  onSelectFilter={setCompoundFilter}
+                />
+              )}
+
               <ol className="mt-4 divide-y divide-[var(--border)]">
-                {result.sub_claims.map((sc, idx) => (
-                  <SubClaimRow key={`${sc.text}-${idx}`} sub={sc} index={idx} />
+                {visibleSubClaims.map(({ sc, originalIndex }) => (
+                  <SubClaimRow
+                    key={`${sc.text}-${originalIndex}`}
+                    sub={sc}
+                    index={originalIndex}
+                  />
                 ))}
               </ol>
             </div>
@@ -442,7 +1212,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                   return (
                     <li
                       key={m.slug}
-                      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--border-hover)]"
+                      className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--border-hover)]"
                     >
                       <div className="font-data flex flex-wrap items-center gap-2 text-[11px] text-[var(--foreground-subtle)]">
                         <span className="uppercase">{m.status}</span>
@@ -453,17 +1223,20 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                       </div>
                       <Link
                         href={`/story/${m.slug}`}
-                        className="font-display mt-1.5 block text-[19px] leading-snug text-[var(--foreground)] hover:underline"
+                        className="font-display mt-1.5 block break-words text-[19px] leading-snug text-[var(--foreground)] hover:underline"
                       >
                         {m.title}
                       </Link>
                       {m.outlets && m.outlets.length > 0 && (
-                        <p className="font-data mt-2 text-[11px] text-[var(--foreground-subtle)]">
+                        <p className="font-data mt-2 break-words text-[11px] text-[var(--foreground-subtle)]">
                           {m.outlets.join(' · ')}
                         </p>
                       )}
                       {m.last_updated_at && (
-                        <p className="font-data mt-1 text-[10.5px] text-[var(--foreground-subtle)]">
+                        <p
+                          className="font-data mt-1 text-[10.5px] text-[var(--foreground-subtle)]"
+                          suppressHydrationWarning
+                        >
                           Updated {relativeTime(new Date(m.last_updated_at))}
                         </p>
                       )}
@@ -477,7 +1250,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
           {/* Epistemic Limitations & Caveats */}
           {result.limitations.length > 0 && (
             <div className="border-t border-[var(--border)] pt-6">
-              <p className="eyebrow mb-2">Limitations & epistemic boundaries</p>
+              <p className="eyebrow mb-2">Limitations &amp; epistemic boundaries</p>
               <ul className="space-y-1.5 text-[13px] text-[var(--foreground-muted)]">
                 {result.limitations.map((lim, i) => (
                   <li key={i} className="flex gap-2">

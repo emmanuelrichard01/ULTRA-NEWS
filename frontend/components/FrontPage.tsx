@@ -1,13 +1,18 @@
 import Link from 'next/link';
 
 import { OverlayCard, RankedList, SectionHeader } from './cards';
+import BeatActivityStrip from './BeatActivityStrip';
 import CorroborationMeter from './CorroborationMeter';
 import LiveTicker from './LiveTicker';
 import NewsImage from './NewsImage';
 import TopicBrowser from './TopicBrowser';
 import UnconfirmedPanel from './UnconfirmedPanel';
+import WirePulseStrip, {
+  type WireBriefingSummary,
+  type WireSourcesSummary,
+} from './WirePulseStrip';
 import { relativeTime } from '@/lib/time';
-import type { StoryDetail } from '@/lib/types';
+import type { StoryDetail, TopicPulseResponse } from '@/lib/types';
 import { ArrowRight } from '@/components/icons';
 
 /**
@@ -23,10 +28,13 @@ import { ArrowRight } from '@/components/icons';
  *                    beside them. Every photograph on this block is of a
  *                    story at least two newsrooms stand behind — the loudest
  *                    slot on the page goes to the strongest evidence.
- *   3. The gap       confirmed and not-yet-confirmed side by side. This pairing
+ *   3. Wire pulse    briefing audio jump, corroboration mix, registry health,
+ *                    and instant atomic claim verification
+ *   4. The gap       confirmed and not-yet-confirmed side by side. This pairing
  *                    is the product's argument; it survives the redesign
  *                    intact, just given room to be read.
- *   4. Topics        a browser over every beat.
+ *   5. Beat pulse    7-day SVG sparklines across all nine beats
+ *   6. Topics        a browser over every beat.
  *
  * The feed follows, under its own section header, with the filters that act
  * on it — filters belong beside the list they filter, not above the hero.
@@ -37,12 +45,18 @@ export default function FrontPage({
   feed,
   initialTopic,
   initialTopicStories,
+  briefingSummary,
+  sourcesSummary,
+  topicPulse,
 }: {
   leads: StoryDetail[];
   momentum: StoryDetail[];
   feed: StoryDetail[];
   initialTopic: string;
   initialTopicStories: StoryDetail[];
+  briefingSummary?: WireBriefingSummary | null;
+  sourcesSummary?: WireSourcesSummary | null;
+  topicPulse?: TopicPulseResponse | null;
 }) {
   const [hero, ...rest] = leads;
   const tiles = rest.slice(0, 3);
@@ -64,8 +78,12 @@ export default function FrontPage({
     .slice(0, 5);
   const unconfirmed = feed.filter((s) => s.independent_count <= 1);
 
+  const feedConfirmedCount = feed.filter((s) => s.independent_count >= 2).length;
+  const feedTotalCount = Math.max(feed.length, 1);
+  const confirmedShare = Math.round((feedConfirmedCount / feedTotalCount) * 100);
+
   return (
-    <div className="space-y-16 sm:space-y-20">
+    <div className="space-y-14 sm:space-y-18">
       <div>
         <LiveTicker stories={[...leads, ...moving, ...confirmed]} />
 
@@ -129,6 +147,13 @@ export default function FrontPage({
         )}
       </div>
 
+      {/* Broadsheet live telemetry + instant claim verification */}
+      <WirePulseStrip
+        stories={[...leads, ...feed]}
+        briefing={briefingSummary}
+        sources={sourcesSummary}
+      />
+
       {(confirmed.length > 0 || unconfirmed.length >= 3) && (
         <section aria-labelledby="gap-heading" className="reveal border-t border-[var(--border)] pt-12">
           <SectionHeader
@@ -136,6 +161,34 @@ export default function FrontPage({
             title="Confirmed, and not yet"
             description="The same hour of reporting, split by whether a second newsroom has stood it up."
           />
+
+          {/* Proportional confirmation split meter */}
+          {feed.length >= 4 && (
+            <div className="mb-8 max-w-xl">
+              <div className="font-data mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
+                <span className="text-[var(--verified-teal)]">
+                  {confirmedShare}% independently confirmed ({feedConfirmedCount} of {feed.length} latest)
+                </span>
+                <span className="text-[var(--foreground-subtle)]">
+                  {100 - confirmedShare}% single-origin
+                </span>
+              </div>
+              <div
+                className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+                aria-hidden="true"
+              >
+                <div
+                  style={{ width: `${confirmedShare}%`, backgroundColor: 'var(--verified-teal)' }}
+                  className="h-full"
+                />
+                <div
+                  style={{ width: `${100 - confirmedShare}%`, backgroundColor: 'var(--border-strong)' }}
+                  className="h-full"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-10 md:grid-cols-2 md:gap-12">
             {confirmed.length > 0 && (
               <div>
@@ -184,6 +237,9 @@ export default function FrontPage({
           </div>
         </section>
       )}
+
+      {/* 7-day SVG sparklines across all 9 beats */}
+      <BeatActivityStrip pulse={topicPulse} />
 
       <TopicBrowser initialTopic={initialTopic} initialStories={initialTopicStories} />
     </div>

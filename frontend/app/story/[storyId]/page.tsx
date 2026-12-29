@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import StoryMasthead from '@/components/story/StoryMasthead';
+import StoryScrollProgress from '@/components/story/StoryScrollProgress';
+import EvidenceConstellation from '@/components/story/EvidenceConstellation';
 import CorroborationTimeline from '@/components/story/CorroborationTimeline';
 import CoverageCadence from '@/components/story/CoverageCadence';
 import FramingMatrix from '@/components/story/FramingMatrix';
@@ -239,9 +241,12 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const comparison = story.newsroom_comparison ?? null;
   const dualEventTimeline = story.dual_timeline?.event_timeline ?? unfolding;
 
+  const showConstellation = outletGroups.length >= 2 || claims.length > 0;
+
   const sections: RailSection[] = [
     { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'What the sources say' : 'Lead reporting' },
     ...(keyFacts.length > 0 ? [{ id: 'facts', label: 'Key facts' }] : []),
+    ...(showConstellation ? [{ id: 'constellation', label: 'Visual audit' }] : []),
     ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
     ...(comparison && (comparison.newsrooms.length + comparison.primary_sources.length) >= 2
       ? [{ id: 'comparison', label: 'Newsroom comparison' }]
@@ -275,6 +280,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
       initialSegments={story.spoken_segments ?? []}
       fallbackText={listenText}
     >
+      <StoryScrollProgress />
       <div className="mx-auto max-w-6xl pb-24">
         {IS_INDEXABLE && (
           <JsonLd data={storyStructuredData(story, storyId)} />
@@ -306,6 +312,13 @@ export default async function StoryPage({ params }: StoryPageProps) {
             </div>
 
             <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
+            {showConstellation && (
+              <EvidenceConstellation
+                articles={articles}
+                claims={claims}
+                comparison={comparison}
+              />
+            )}
             <ClaimLedger claims={claims} />
             <NewsroomComparison comparison={comparison} />
             <StoryUnfolding timeline={unfolding} />
