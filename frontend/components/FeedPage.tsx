@@ -439,7 +439,7 @@ export default function FeedPage({
 
   return (
     <div
-      className={`mx-auto ${
+      className={`mx-auto w-full min-w-0 ${
         isFront
           ? "max-w-[var(--page-max)]"
           : showSidebar || Boolean(category)
@@ -463,7 +463,7 @@ export default function FeedPage({
         </>
       )}
 
-      <div className={isFront ? "mt-16 sm:mt-20" : ""}>
+      <div className={`min-w-0 ${isFront ? "mt-16 sm:mt-20" : ""}`}>
       {category ? (
         <BeatDeskHeader
           category={category}

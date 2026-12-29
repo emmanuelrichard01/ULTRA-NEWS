@@ -104,7 +104,7 @@ const nextConfig: NextConfig = {
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       `connect-src ${connectOrigins}`,
-      "media-src 'self' https:",
+      "media-src 'self' https: data: blob:",
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",

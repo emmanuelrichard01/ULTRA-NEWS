@@ -75,12 +75,12 @@ export default function BeatDeskHeader({
 
   return (
     <header
-      className="mb-8 min-w-0"
+      className="mb-8 w-full min-w-0 max-w-full"
       style={{ '--beat': hue } as CSSProperties}
     >
       {/* -------------------------------------- Top 9-Beat Live Switcher Strip */}
-      <nav aria-label="Switch beat desk" className="mb-4 min-w-0">
-        <div className="pb-scrollbar flex items-center gap-1.5 overflow-x-auto py-1">
+      <nav aria-label="Switch beat desk" className="mb-4 w-full min-w-0 max-w-full overflow-hidden">
+        <div className="pb-scrollbar flex w-full max-w-full items-center gap-1.5 overflow-x-auto py-1">
           {BEAT_ORDER.map((slug) => {
             const beatInfo = CATEGORY_MAP[slug];
             if (!beatInfo) return null;
@@ -170,7 +170,7 @@ export default function BeatDeskHeader({
               'linear-gradient(135deg, color-mix(in srgb, var(--beat) 6%, transparent) 0%, color-mix(in srgb, var(--beat) 2%, transparent) 42%, transparent 74%)',
           }}
         >
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(290px,360px)] lg:items-end">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(290px,360px)] lg:items-end">
             {/* Left: Desk eyebrow, serif masthead, coverage focus */}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">

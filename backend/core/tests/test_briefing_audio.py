@@ -257,7 +257,7 @@ def test_gemini_tts_skips_429_exhausted_model_on_subsequent_segments():
 
     def fake_generate(*, model, **_kwargs):
         calls.append(model)
-        if model == "gemini-3.8-flash-tts":
+        if model == "gemini-3.8-flash-lite-tts":
             raise RuntimeError("429 RESOURCE_EXHAUSTED: FreeTier daily quota exceeded")
         return fake_resp
 
@@ -270,13 +270,13 @@ def test_gemini_tts_skips_429_exhausted_model_on_subsequent_segments():
     out1 = provider.synthesize("First story.")
     out2 = provider.synthesize("Second story.")
 
-    assert out1.model == "gemini-3.8-flash-lite-tts"
-    assert out2.model == "gemini-3.8-flash-lite-tts"
-    # First call tried flash-tts (429) then flash-lite-tts; second call skipped flash-tts directly.
+    assert out1.model == "gemini-3.8-flash-tts"
+    assert out2.model == "gemini-3.8-flash-tts"
+    # First call tried flash-lite-tts (429) then flash-tts; second call skipped flash-lite-tts directly.
     assert calls == [
+        "gemini-3.8-flash-lite-tts",
         "gemini-3.8-flash-tts",
-        "gemini-3.8-flash-lite-tts",
-        "gemini-3.8-flash-lite-tts",
+        "gemini-3.8-flash-tts",
     ]
 
 

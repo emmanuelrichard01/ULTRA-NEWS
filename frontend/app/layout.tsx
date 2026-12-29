@@ -271,7 +271,7 @@ export default function RootLayout({
               {/* Pages set their own max-width — the feed reads at 6xl, articles
                   and the story page at 3xl for a comfortable measure. A single
                   7xl wrapper here forced every page to the widest one. */}
-              <main id="main" className="w-full flex-grow px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-10">
+              <main id="main" className="w-full min-w-0 max-w-full flex-grow overflow-x-clip px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-10">
                 {children}
               </main>
               <Footer />

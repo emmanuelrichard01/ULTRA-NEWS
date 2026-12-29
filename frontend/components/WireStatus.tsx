@@ -78,7 +78,7 @@ export default function WireStatus({ stories, totalCount }: WireStatusProps) {
   const isLive = minutesSince !== null && minutesSince < 120;
 
   return (
-    <div className="font-data flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+    <div className="font-data flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
       <span className="flex items-center gap-1.5">
         <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
           {isLive && (

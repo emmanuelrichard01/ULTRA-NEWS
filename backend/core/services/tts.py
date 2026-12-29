@@ -34,8 +34,8 @@ DEFAULT_ANCHOR_STYLE = (
 )
 
 GEMINI_TTS_DEFAULT_MODELS = (
-    "gemini-3.8-flash-tts",
     "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts",
 )
 GEMINI_TTS_DEFAULT_VOICE = "Charon"
 

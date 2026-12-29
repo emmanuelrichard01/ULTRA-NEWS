@@ -739,7 +739,7 @@ function BarLink({
         href={href}
         aria-current={active ? 'page' : undefined}
         style={hue ? ({ '--bar-hue': hue } as React.CSSProperties) : undefined}
-        className={`group/link relative flex h-[var(--header-h)] items-center gap-1.5 whitespace-nowrap px-2 text-[12.5px] transition-colors after:absolute after:inset-x-2 after:bottom-[3px] after:h-[2px] after:origin-center after:rounded-full after:bg-[var(--bar-hue,var(--foreground))] after:transition-transform after:duration-300 after:ease-[var(--ease-out)] ${
+        className={`group/link relative flex h-[var(--header-h)] items-center gap-1.5 whitespace-nowrap px-1.5 text-[12.5px] transition-colors after:absolute after:inset-x-1.5 after:bottom-[3px] after:h-[2px] after:origin-center after:rounded-full after:bg-[var(--bar-hue,var(--foreground))] after:transition-transform after:duration-300 after:ease-[var(--ease-out)] ${
           active
             ? 'text-[var(--foreground)] after:scale-x-100'
             : 'text-[var(--foreground-muted)] after:scale-x-0 hover:text-[var(--foreground)] [@media(hover:hover)_and_(pointer:fine)]:hover:after:scale-x-50'
