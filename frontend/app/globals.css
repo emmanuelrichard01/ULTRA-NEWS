@@ -78,9 +78,9 @@
      3b. Page geometry
      -------------------------------------------- */
   --sidebar-width: 20rem;
-  /* The sticky section bar. Everything that sticks beneath it (date sentinels,
-     story nav) offsets by this rather than by a hardcoded h-14. */
-  --header-h: 3rem;
+  /* Unified single-row sticky navigation header. Every sticky sub-bar,
+     date sentinel, sidebar, and anchor jump derives from this token. */
+  --header-h: 3.75rem;
   --page-max: 80rem;
 
   /* --------------------------------------------
@@ -1378,6 +1378,37 @@ a {
   backdrop-filter: blur(28px) saturate(170%);
 }
 
+@media (max-width: 639px) {
+  :root {
+    --header-h: 3.5rem;
+  }
+}
+
+.glass-header {
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+  transition:
+    background-color var(--duration-normal) var(--ease-out),
+    border-color var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out);
+}
+
+.glass-header[data-stuck='true'] {
+  background: var(--glass-dock-bg);
+  border-bottom-color: var(--glass-border);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    0 8px 28px -12px rgb(14 13 12 / 0.12);
+}
+
+.dark .glass-header[data-stuck='true'] {
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    0 12px 34px -10px rgb(0 0 0 / 0.62);
+}
+
 .glass-dock {
   background: var(--glass-dock-bg);
   border-bottom: 1px solid var(--glass-border);
@@ -1488,6 +1519,11 @@ a {
   background: var(--inverse);
   color: var(--inverse-foreground);
 }
+.glass-track:not([data-lens-ready='true']) [aria-current='page'],
+.glass-track:not([data-lens-ready='true']) [data-glass-active='true'] {
+  background: var(--glass-lens-bg);
+  color: var(--foreground);
+}
 
 .glass-lens {
   border-radius: var(--radius-pill);
@@ -1589,6 +1625,7 @@ a {
 @media (prefers-reduced-transparency: reduce) {
   .glass-surface,
   .glass-dialog,
+  .glass-header,
   .glass-dock,
   .glass-control,
   .glass-track,
@@ -1600,6 +1637,7 @@ a {
     backdrop-filter: none;
   }
 
+  .glass-header,
   .glass-dock {
     background: var(--background);
   }
@@ -1617,6 +1655,7 @@ a {
 @media (prefers-contrast: more) {
   .glass-surface,
   .glass-dialog,
+  .glass-header,
   .glass-dock,
   .glass-control,
   .glass-track,
@@ -1628,6 +1667,7 @@ a {
     backdrop-filter: none;
   }
 
+  .glass-header,
   .glass-dock {
     background: var(--background);
   }
