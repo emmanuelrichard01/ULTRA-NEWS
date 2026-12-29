@@ -31,6 +31,7 @@ export interface StoryCardProps {
   title: string;
   slug: string;
   imageUrl?: string | null;
+  imageCandidates?: string[];
   excerpt?: string;
   /**
    * The time to show. Which timestamp this is comes from the edition — see
@@ -62,6 +63,7 @@ export default function StoryCard({
   title,
   slug,
   imageUrl,
+  imageCandidates,
   excerpt,
   timestamp,
   timestampPrefix,
@@ -184,11 +186,16 @@ export default function StoryCard({
 
           {/* Concentric 8px thumbnail leads on wide screens; drops right on mobile
               so the headline starts flush on the left reading margin. */}
-          {imageUrl && showImage && (
+          {showImage && (imageUrl || (imageCandidates && imageCandidates.length > 0)) && (
             <div className="media-frame order-last aspect-square w-20 shrink-0 self-start overflow-hidden rounded-[8px] sm:order-first sm:aspect-[4/3] sm:w-40 md:w-44">
               <NewsImage
                 src={imageUrl}
+                fallbackUrls={imageCandidates}
                 alt=""
+                category={categories[0]}
+                fallbackSources={sources}
+                variant="compact"
+                showFallbackText={false}
                 className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
               />
             </div>

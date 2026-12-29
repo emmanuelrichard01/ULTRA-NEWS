@@ -216,8 +216,13 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const outletNames = [...new Set(chronological.map((a) => a.source.name))];
   const first = chronological[0];
   const brokenBy = first ? { name: first.source.name, at: first.published_date } : null;
-  const pictured = chronological.find((a) => a.image_url);
-  const image = pictured?.image_url ? { url: pictured.image_url, credit: pictured.source.name } : null;
+  const imageGallery =
+    story.image_gallery && story.image_gallery.length > 0
+      ? story.image_gallery
+      : chronological
+          .filter((a) => Boolean(a.image_url))
+          .map((a) => ({ url: a.image_url as string, credit: a.source.name }));
+  const image = imageGallery[0] ?? null;
 
   const brief = story.ai_summary;
   const keyFacts = brief?.key_facts ?? [];
@@ -290,7 +295,13 @@ export default async function StoryPage({ params }: StoryPageProps) {
 
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-16">
           <article className="min-w-0 max-w-3xl">
-            <StoryMasthead story={story} outletNames={outletNames} brokenBy={brokenBy} image={image} />
+            <StoryMasthead
+              story={story}
+              outletNames={outletNames}
+              brokenBy={brokenBy}
+              image={image}
+              imageGallery={imageGallery}
+            />
             <StoryGlanceMobile
               independentCount={story.independent_count}
               articleCount={story.source_count}

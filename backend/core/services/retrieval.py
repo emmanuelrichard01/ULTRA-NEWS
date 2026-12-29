@@ -330,6 +330,7 @@ def _make_bucket(story=None, similarity: float = 0.0) -> dict:
         "headlines": [],
         "excerpts": [],
         "image_url": None,
+        "image_entries": [],
         "regions": set(),
         "raw_timestamps": [],
         "articles": [],
@@ -360,9 +361,12 @@ def _build_retrieved_story(
     similarity: float,
     score: float,
 ) -> RetrievedStory:
+    from core.services.image_quality import select_story_images
+
     orig_count, wire_reprints = _story_origin_counts(story)
     discrepancies, open_questions, timeline_events, claim_lines = _extract_ai_metadata(story)
     regions = sorted(r for r in bucket.get("regions", ()) if r)
+    best_img, _, _ = select_story_images(bucket.get("image_entries") or [])
     return RetrievedStory(
         story_id=story.id,
         slug=story.slug,
@@ -374,7 +378,7 @@ def _build_retrieved_story(
         score=score,
         headlines=bucket["headlines"],
         excerpts=bucket["excerpts"],
-        image_url=bucket["image_url"],
+        image_url=best_img or bucket["image_url"],
         original_reporting_count=orig_count,
         wire_reprints=wire_reprints,
         regions=regions,
@@ -661,8 +665,19 @@ def _collect(bucket: dict, article, max_headlines: int) -> None:
     ):
         bucket['excerpts'].append((outlet, _trim(excerpt, EXCERPT_CHARS)))
 
-    if bucket['image_url'] is None and getattr(article, 'image_url', None):
-        bucket['image_url'] = article.image_url
+    raw_img = getattr(article, 'image_url', None)
+    if raw_img:
+        bucket.setdefault("image_entries", []).append({
+            "image_url": raw_img,
+            "credit": outlet,
+            "is_syndicated": bool(getattr(article, "is_syndicated", False)),
+        })
+        if bucket['image_url'] is None:
+            from core.services.image_quality import normalize_image_url
+
+            norm = normalize_image_url(raw_img)
+            if norm:
+                bucket['image_url'] = norm
 
     region_val = (getattr(src, "region", "") or "").strip().lower()
     if region_val:

@@ -140,6 +140,8 @@ export function headlineSize(text: string, wide: boolean): number {
  */
 export async function photoDataUri(url: string | null | undefined): Promise<string | null> {
   if (!url || !/^https:\/\//.test(url)) return null;
+  const { isPlaceholderImageUrl } = await import('@/lib/imageHosts');
+  if (isPlaceholderImageUrl(url)) return null;
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(3000),
@@ -150,7 +152,7 @@ export async function photoDataUri(url: string | null | undefined): Promise<stri
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (type !== 'image/jpeg' && type !== 'image/png') return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength > 2_000_000) return null;
+    if (buf.byteLength < 800 || buf.byteLength > 2_000_000) return null;
     return `data:${type};base64,${buf.toString('base64')}`;
   } catch {
     return null;

@@ -114,6 +114,10 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
               src={article.image_url}
               alt=""
               priority
+              category={article.categories?.[0]}
+              fallbackSources={[article.source.name]}
+              variant="overlay"
+              showFallbackText={false}
               className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
             />
           </div>

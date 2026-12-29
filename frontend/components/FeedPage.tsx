@@ -820,6 +820,7 @@ function cardProps(story: StoryDetail, edition: Edition) {
     title: story.title,
     slug: story.slug,
     imageUrl: story.image_url,
+    imageCandidates: story.image_candidates,
     excerpt: story.summary,
     timestamp:
       edition.timeField === "last_updated_at"

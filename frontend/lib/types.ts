@@ -23,6 +23,8 @@ export interface StoryDetail {
   velocity_score: number;
   status: 'wire' | 'developing' | 'corroborated';
   image_url: string | null;
+  image_credit?: string | null;
+  image_candidates?: string[];
   categories: string[];
   sources: string[];
   framing_preview?: { source: string; title: string; url: string }[];
@@ -253,7 +255,16 @@ export interface AISummary {
   audio?: BriefingAudio | null;
 }
 
+export interface StoryImageGalleryItem {
+  url: string;
+  credit: string;
+}
+
 export interface StoryDetailFull extends Omit<StoryDetail, 'sources' | 'image_url'> {
+  image_url?: string | null;
+  image_credit?: string | null;
+  image_candidates?: string[];
+  image_gallery?: StoryImageGalleryItem[];
   articles: StoryArticle[];
   ai_summary?: AISummary | null;
   synthesis_status?: 'idle' | 'pending' | 'completed' | 'failed';
@@ -420,6 +431,8 @@ export interface BriefingItem {
   categories: string[];
   sources: string[];
   image_url: string | null;
+  image_credit?: string | null;
+  image_candidates?: string[];
 }
 
 export interface BriefingAudioChapter {

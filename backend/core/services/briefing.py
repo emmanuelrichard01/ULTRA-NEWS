@@ -111,10 +111,16 @@ def _window_stories(
     *,
     region: Optional[str] = None,
     topic: Optional[str] = None,
+    limit: int = BRIEFING_STORIES,
 ):
     from django.db.models import Q
 
     from core.models import Story
+
+    max_items = max(1, min(25, int(limit or BRIEFING_STORIES)))
+    # Keep category diversity tight on short briefings (<= 10) and loosen
+    # proportionally when a caller asks for up to 20-25 stories via MCP.
+    max_per_cat = 2 if max_items <= 10 else max(3, (max_items + 3) // 4)
 
     since = timezone.now() - timedelta(hours=hours)
     qs = Story.objects.filter(first_seen_at__gte=since, independent_count__gte=2).prefetch_related('categories')
@@ -151,7 +157,7 @@ def _window_stories(
         )
         candidates = list(
             qs.order_by("-regional_sources", "-independent_count", "-last_updated_at", "-id")[
-                : BRIEFING_STORIES * 4
+                : max_items * 4
             ]
         )
 
@@ -166,12 +172,12 @@ def _window_stories(
             return (tier, reg_src, story.independent_count, story.last_updated_at, story.id)
 
         candidates.sort(key=_regional_rank, reverse=True)
-        return _apply_diversity_cap(candidates, BRIEFING_STORIES, max_per_category=2)
+        return _apply_diversity_cap(candidates, max_items, max_per_category=max_per_cat)
 
     candidates = list(
-        qs.order_by('-independent_count', '-last_updated_at', '-id')[: BRIEFING_STORIES * 3]
+        qs.order_by('-independent_count', '-last_updated_at', '-id')[: max_items * 3]
     )
-    return _apply_diversity_cap(candidates, BRIEFING_STORIES, max_per_category=2)
+    return _apply_diversity_cap(candidates, max_items, max_per_category=max_per_cat)
 
 
 def _watch_stories(exclude: set[int]):
@@ -186,26 +192,45 @@ def _watch_stories(exclude: set[int]):
 
 
 def _story_payload(stories) -> list[dict]:
-    """Card fields for each story, with outlets and the earliest image."""
+    """Card fields for each story, with outlets and quality-ranked photo candidates."""
     from core.models import Article, Source
     from core.services.evidence import compute_freshness
+    from core.services.image_quality import select_story_images
+    from core.services.scraper import is_interstitial_text
 
     ids = [s.id for s in stories]
     rows = (
         Article.objects.filter(story_id__in=ids, source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
         .order_by('story_id', 'published_date', 'id')
-        .values('story_id', 'title', 'excerpt', 'image_url', 'source__name', 'source__region')
+        .values(
+            'story_id',
+            'title',
+            'excerpt',
+            'image_url',
+            'is_syndicated',
+            'source__name',
+            'source__region',
+        )
     )
-    from core.services.scraper import is_interstitial_text
 
     extra: dict[int, dict] = {}
     for row in rows:
         card = extra.setdefault(
             row['story_id'],
-            {'outlets': [], 'regions': set(), 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+            {
+                'outlets': [],
+                'regions': set(),
+                'image_entries': [],
+                'headlines': [],
+                'clean_excerpt': '',
+            },
         )
-        if card['image_url'] is None and row['image_url']:
-            card['image_url'] = row['image_url']
+        if row['image_url']:
+            card['image_entries'].append({
+                'image_url': row['image_url'],
+                'credit': row['source__name'],
+                'is_syndicated': row.get('is_syndicated', False),
+            })
         if row.get('source__region'):
             card['regions'].add(row['source__region'])
         excerpt = " ".join((row['excerpt'] or "").split())[:240]
@@ -222,8 +247,15 @@ def _story_payload(stories) -> list[dict]:
     for n, story in enumerate(stories, start=1):
         card = extra.get(
             story.id,
-            {'outlets': [], 'regions': set(), 'image_url': None, 'headlines': [], 'clean_excerpt': ''},
+            {
+                'outlets': [],
+                'regions': set(),
+                'image_entries': [],
+                'headlines': [],
+                'clean_excerpt': '',
+            },
         )
+        best_img, best_credit, candidates = select_story_images(card['image_entries'])
         raw_summary = story.summary or ""
         safe_summary = (
             card['clean_excerpt']
@@ -252,7 +284,9 @@ def _story_payload(stories) -> list[dict]:
             "last_updated_at": story.last_updated_at.isoformat(),
             "categories": topic_slugs(story),
             "sources": card['outlets'][:6],
-            "image_url": card['image_url'],
+            "image_url": best_img,
+            "image_credit": best_credit,
+            "image_candidates": [c["url"] for c in candidates],
             "_headlines": card['headlines'],
         })
     return payload
@@ -349,13 +383,14 @@ def build_briefing(
     region: Optional[str] = None,
     topic: Optional[str] = None,
     window_hours: Optional[int] = None,
+    limit: Optional[int] = None,
 ) -> dict:
     """
     The current briefing, from cache when the story set has not changed.
 
     `provider="default"` resolves the configured provider; pass None to force
     the extractive path (tests, keyless).
-    Optional `region`, `topic`, and `window_hours` generate regional or topical
+    Optional `region`, `topic`, `window_hours`, and `limit` generate tailored
     intelligence editions while keeping the default global cache key intact.
     """
     from core.services.evidence import (
@@ -369,31 +404,55 @@ def build_briefing(
     if region_norm not in SUPPORTED_REGIONS:
         region_norm = "global"
     topic_norm = (topic or "").strip().lower() or None
+    effective_limit = (
+        max(1, min(25, int(limit))) if limit is not None else BRIEFING_STORIES
+    )
 
     requested_window = (
         max(1, min(168, int(window_hours)))
         if window_hours is not None else WINDOW_HOURS
     )
-    stories = _window_stories(requested_window, region=region_norm, topic=topic_norm)
+    stories = _window_stories(
+        requested_window,
+        region=region_norm,
+        topic=topic_norm,
+        limit=effective_limit,
+    )
     window = requested_window
     if len(stories) < MIN_STORIES and window < FALLBACK_WINDOW_HOURS:
-        stories = _window_stories(FALLBACK_WINDOW_HOURS, region=region_norm, topic=topic_norm)
+        stories = _window_stories(
+            FALLBACK_WINDOW_HOURS,
+            region=region_norm,
+            topic=topic_norm,
+            limit=effective_limit,
+        )
         window = FALLBACK_WINDOW_HOURS
     if len(stories) < MIN_STORIES and (region_norm != "global" or topic_norm):
         # Regional/topical desks can have quieter windows; widen to 7 days
         # before returning an empty edition, and disclose the exact window.
-        stories = _window_stories(168, region=region_norm, topic=topic_norm)
+        stories = _window_stories(
+            168,
+            region=region_norm,
+            topic=topic_norm,
+            limit=effective_limit,
+        )
         window = 168
 
     ids = [s.id for s in stories]
     # Preserve the exact global cache key so scheduled global briefings & R2
     # audio reuse remain 100% backward-compatible.
     digest = hashlib.blake2s(json.dumps(ids).encode(), digest_size=6).hexdigest()
-    is_default_global = (region_norm == "global" and topic_norm is None and window_hours is None)
+    is_default_global = (
+        region_norm == "global"
+        and topic_norm is None
+        and window_hours is None
+        and limit is None
+    )
     if is_default_global:
         key = f"briefing:v1:{timezone.now():%Y%m%d%H}:{digest}"
     else:
-        scope_tag = f"{region_norm}:{topic_norm or 'all'}:{window}h"
+        limit_tag = f":n{effective_limit}" if limit is not None else ""
+        scope_tag = f"{region_norm}:{topic_norm or 'all'}:{window}h{limit_tag}"
         key = f"briefing:v2:{scope_tag}:{timezone.now():%Y%m%d%H}:{digest}"
 
     try:
@@ -623,10 +682,16 @@ def get_briefing_optional(
     region: Optional[str] = None,
     topic: Optional[str] = None,
     window_hours: Optional[int] = None,
+    limit: Optional[int] = None,
 ) -> Optional[dict]:
     """For callers that must never raise — the endpoint wraps this."""
     try:
-        return build_briefing(region=region, topic=topic, window_hours=window_hours)
+        return build_briefing(
+            region=region,
+            topic=topic,
+            window_hours=window_hours,
+            limit=limit,
+        )
     except Exception:  # noqa: BLE001
         logger.exception("Briefing unavailable")
         return None

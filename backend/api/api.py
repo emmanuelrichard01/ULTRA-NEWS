@@ -466,15 +466,16 @@ def _card_articles(story_ids: list[int]) -> dict[int, dict]:
     """
     Fetch just the article fields the feed cards render, for one page of stories.
 
-    A single values() query over the page's stories, returning five columns and
-    no model instances. It replaces a prefetch that hydrated every publishable
-    article of every story — with its Source joined — to use three of them.
-
-    Ordered by (story, published_date, id) so the first row per story is the
-    earliest report, which is what should supply the image and lead attribution.
+    A single values() query over the page's stories, returning minimal columns and
+    no model instances. Ordered by (story, published_date, id) so attribution and
+    framing reflect earliest reporting while image selection ranks every outlet's
+    photograph across the cluster via `select_story_images` (rejecting publisher
+    placeholders and diversifying fallback CDNs).
     """
     if not story_ids:
         return {}
+
+    from core.services.image_quality import select_story_images
 
     rows = (
         Article.objects
@@ -484,7 +485,7 @@ def _card_articles(story_ids: list[int]) -> dict[int, dict]:
         )
         .order_by('story_id', 'published_date', 'id')
         .values(
-            'story_id', 'title', 'url', 'image_url', 'video_url',
+            'story_id', 'title', 'url', 'image_url', 'video_url', 'is_syndicated',
             'source__name', 'source__publisher_domain', 'source__url',
         )
     )
@@ -493,6 +494,9 @@ def _card_articles(story_ids: list[int]) -> dict[int, dict]:
     for row in rows.iterator(chunk_size=500):
         card = cards.setdefault(row['story_id'], {
             'image_url': None,
+            'image_credit': None,
+            'image_candidates': [],
+            '_image_entries': [],
             'sources': [],
             'framing_preview': [],
             '_seen': set(),
@@ -504,10 +508,12 @@ def _card_articles(story_ids: list[int]) -> dict[int, dict]:
         if row['video_url']:
             card['_video_publishers'].add(row['source__publisher_domain'] or row['source__name'])
 
-        # First image encountered wins — rows arrive oldest-first, so this is the
-        # image from whichever outlet broke the story.
-        if card['image_url'] is None and row['image_url']:
-            card['image_url'] = row['image_url']
+        if row['image_url']:
+            card['_image_entries'].append({
+                'image_url': row['image_url'],
+                'credit': row['source__name'],
+                'is_syndicated': row.get('is_syndicated', False),
+            })
 
         name = row['source__name']
         if name in card['_seen']:
@@ -526,6 +532,10 @@ def _card_articles(story_ids: list[int]) -> dict[int, dict]:
     for card in cards.values():
         card.pop('_seen', None)
         card['video_outlets'] = len(card.pop('_video_publishers', ()))
+        best_url, best_credit, candidates = select_story_images(card.pop('_image_entries', ()))
+        card['image_url'] = best_url
+        card['image_credit'] = best_credit
+        card['image_candidates'] = [c['url'] for c in candidates]
     return cards
 
 
@@ -744,6 +754,8 @@ def list_stories(
             "velocity_score": story.velocity_score,
             "status": story.status,
             "image_url": card.get("image_url"),
+            "image_credit": card.get("image_credit"),
+            "image_candidates": card.get("image_candidates", []),
             "categories": topic_slugs(story),
             "sources": card.get("sources", []),
             "framing_preview": card.get("framing_preview", []),
@@ -782,6 +794,7 @@ def get_story(request, story_slug: str):
     This is the page that 'sells the product' (V3 UI spec §4.2).
     """
     from core.invalidation import story_cache_key
+    from core.services.image_quality import select_story_images
 
     cache_key = story_cache_key(story_slug)
     cached = cache.get(cache_key)
@@ -827,6 +840,17 @@ def get_story(request, story_slug: str):
         })
 
     chronological_articles = list(reversed(filtered_articles))
+    best_image_url, best_image_credit, ranked_image_gallery = select_story_images(
+        [
+            {
+                "image_url": a.image_url,
+                "credit": a.source.name,
+                "is_syndicated": a.is_syndicated,
+            }
+            for a in chronological_articles
+            if a.image_url
+        ]
+    )
 
     from core.services.evidence import (
         METHODOLOGY_VERSION,
@@ -878,6 +902,10 @@ def get_story(request, story_slug: str):
         "wire_reprints": max(story.independent_count - orig_count, 0),
         "velocity_score": story.velocity_score,
         "status": story.status,
+        "image_url": best_image_url,
+        "image_credit": best_image_credit,
+        "image_candidates": [c["url"] for c in ranked_image_gallery],
+        "image_gallery": ranked_image_gallery,
         "evidence_strength": evidence_strength,
         "freshness": compute_freshness(story.last_updated_at),
         "methodology_version": METHODOLOGY_VERSION,
@@ -1177,10 +1205,22 @@ def get_related_stories(request, story_slug: str, limit: int = 5):
             CosineDistance('embedding', story.embedding)
         )[:limit]
         
+        from core.services.image_quality import select_story_images
+
         items = []
         for s in related:
             story_articles = list(s.articles.all())
-            first_article = story_articles[0] if story_articles else None
+            best_url, best_credit, candidates = select_story_images(
+                [
+                    {
+                        "image_url": a.image_url,
+                        "credit": a.source.name,
+                        "is_syndicated": getattr(a, "is_syndicated", False),
+                    }
+                    for a in story_articles
+                    if a.image_url
+                ]
+            )
             items.append({
                 "id": s.id,
                 "title": s.title,
@@ -1190,10 +1230,12 @@ def get_related_stories(request, story_slug: str, limit: int = 5):
                 "source_count": s.source_count,
                 "independent_count": s.independent_count,
                 "status": s.status,
-                "image_url": first_article.image_url if first_article else None,
+                "image_url": best_url,
+                "image_credit": best_credit,
+                "image_candidates": [c["url"] for c in candidates],
                 "categories": topic_slugs(s),
             })
-        
+
         return {"items": items}
     except Exception as e:
         logger.warning("Related stories lookup failed for %s: %s", story_slug, e)
@@ -1211,19 +1253,22 @@ def get_briefing(
     region: Optional[str] = None,
     topic: Optional[str] = None,
     hours: Optional[int] = None,
+    limit: Optional[int] = None,
 ):
     """
     Today's corroborated stories, digested, with [n] citations.
     Supports optional `region` (global, africa, nigeria, europe, americas,
-    asia, middle-east, oceania), `topic`, and `hours` (1–168).
+    asia, middle-east, oceania), `topic`, `hours` (1–168), and `limit` (1–25).
     """
     from core.services.briefing import get_briefing_optional
 
     bounded_hours = max(1, min(168, int(hours))) if hours is not None else None
+    bounded_limit = max(1, min(25, int(limit))) if limit is not None else None
     briefing = get_briefing_optional(
         region=(region or "").strip().lower() or None,
         topic=(topic or "").strip().lower() or None,
         window_hours=bounded_hours,
+        limit=bounded_limit,
     )
     if briefing is None:
         return 503, {"detail": "The briefing is unavailable right now."}

@@ -2,14 +2,13 @@ import Link from 'next/link';
 
 import CorroborationMeter from '@/components/CorroborationMeter';
 import CategoryPill from '@/components/CategoryPill';
-import NewsImage from '@/components/NewsImage';
 import VideoBadge from '@/components/VideoBadge';
 import { RevealLine } from '@/components/EditorialMotion';
-import { BrandGlyph } from '@/components/BrandMark';
 import ShareMenu from '@/components/ShareMenu';
 import AskAboutStory from './AskAboutStory';
 import DossierExport from './DossierExport';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
+import StoryLeadVisual, { type StoryImageOption } from './StoryLeadVisual';
 import { describeCorroboration } from '@/lib/corroboration';
 import { storyEvidence } from '@/lib/share';
 import { relativeTime } from '@/lib/time';
@@ -28,8 +27,10 @@ interface StoryMastheadProps {
   story: StoryDetailFull;
   outletNames: string[];
   brokenBy?: { name: string; at: string } | null;
-  /** The first outlet photograph in the cluster, credited to that outlet. */
+  /** The lead outlet photograph in the cluster, credited to that outlet. */
   image?: { url: string; credit: string } | null;
+  /** Ranked multi-newsroom photo candidates for cascade & visual comparison. */
+  imageGallery?: StoryImageOption[];
 }
 
 const REGION_DISPLAY: Record<string, string> = {
@@ -87,7 +88,13 @@ function freshnessMeta(level?: string) {
   }
 }
 
-export default function StoryMasthead({ story, outletNames, brokenBy, image }: StoryMastheadProps) {
+export default function StoryMasthead({
+  story,
+  outletNames,
+  brokenBy,
+  image,
+  imageGallery,
+}: StoryMastheadProps) {
   const outlets = story.independent_count;
   const descriptor = describeCorroboration(outlets);
   const firstSeen = new Date(story.first_seen_at);
@@ -381,43 +388,20 @@ export default function StoryMasthead({ story, outletNames, brokenBy, image }: S
         </div>
       </dl>
 
-      {/* Calibrated Lead Visual — photograph OR darkroom typographic dossier plate */}
-      {image ? (
-        <figure className="mt-6">
-          <div className="media-frame aspect-[16/9] max-h-[min(19.5rem,35svh)] w-full sm:aspect-[21/9]">
-            <NewsImage
-              src={image.url}
-              alt=""
-              priority
-              showFallbackText={false}
-              className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
-            />
-          </div>
-          <figcaption className="font-data mt-2 text-[11px] text-[var(--foreground-subtle)]">
-            Image via {image.credit}. Ultra News links to original reporting; it does not republish it.
-          </figcaption>
-        </figure>
-      ) : (
-        <div
-          aria-hidden="true"
-          className="relative mt-6 flex min-h-[7.5rem] items-end justify-between overflow-hidden bg-[radial-gradient(120%_95%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_42%,#0e0d0c)_0%,#0e0d0c_66%)] px-5 py-5 text-[#f4f1ec] sm:min-h-[8.5rem] sm:px-7"
-        >
-          <div className="relative z-10 min-w-0">
-            <p className="font-data text-[10px] uppercase tracking-[0.14em] text-[#a39e96]">
-              Corroborated Dossier · {story.methodology_version || 'evidence-graph-v1'}
-            </p>
-            <p className="font-display mt-1 text-[clamp(1.65rem,2.6vw,2.4rem)] leading-[1.05] text-[#f4f1ec]">
-              {outlets} independent {outlets === 1 ? 'newsroom' : 'newsrooms'} on record
-            </p>
-          </div>
-          <div className="relative z-10 hidden shrink-0 items-center gap-3 sm:flex">
-            <span className="font-data text-[10.5px] uppercase tracking-[0.1em] text-[#a39e96]">
-              {regionSummary}
-            </span>
-            <BrandGlyph size={28} variant="static" />
-          </div>
-        </div>
-      )}
+      {/* Calibrated Lead Visual — multi-newsroom photograph cascade OR darkroom dossier plate */}
+      <StoryLeadVisual
+        gallery={
+          imageGallery && imageGallery.length > 0
+            ? imageGallery
+            : image
+            ? [image]
+            : []
+        }
+        category={story.categories?.[0]}
+        outlets={outlets}
+        methodologyVersion={story.methodology_version}
+        regionSummary={regionSummary}
+      />
     </header>
   );
 }

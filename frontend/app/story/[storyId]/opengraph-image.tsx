@@ -51,7 +51,16 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
   );
   const outlets = groupByOutlet(articles).map((o) => o.name);
   const count = story.independent_count;
-  const photo = await photoDataUri(articles.find((a) => a.image_url)?.image_url);
+  const ogCandidates = [
+    story.image_url,
+    ...(story.image_candidates ?? []),
+    ...articles.map((a) => a.image_url),
+  ].filter((u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx);
+  let photo: string | null = null;
+  for (const candidate of ogCandidates.slice(0, 4)) {
+    photo = await photoDataUri(candidate);
+    if (photo) break;
+  }
   const category = story.categories?.[0];
   const dateline = [
     category ? CATEGORY_MAP[category]?.displayName ?? category : null,

@@ -54,6 +54,8 @@ function asStory(item: BriefingItem): StoryDetail {
     velocity_score: 0,
     status: 'developing',
     image_url: item.image_url,
+    image_credit: item.image_credit,
+    image_candidates: item.image_candidates,
     categories: item.categories,
     sources: item.sources,
     recent_outlets: item.recent_outlets,
@@ -265,8 +267,10 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
                   <div className="media-frame aspect-[16/10]">
                     <NewsImage
                       src={lead.image_url}
+                      fallbackUrls={lead.image_candidates}
                       alt=""
                       priority
+                      category={lead.categories[0]}
                       fallbackSources={lead.sources}
                       className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
                     />
@@ -387,8 +391,11 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
                           <div className="media-frame hidden aspect-[4/3] self-start sm:block">
                             <NewsImage
                               src={item.image_url}
+                              fallbackUrls={item.image_candidates}
                               alt=""
+                              category={item.categories[0]}
                               fallbackSources={item.sources}
+                              variant="compact"
                               showFallbackText={false}
                               className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
                             />

@@ -603,18 +603,82 @@ class RSSScraper(BaseScraper):
 
     @classmethod
     def _entry_image(cls, entry) -> Optional[str]:
+        """
+        Extract the highest-quality non-placeholder image from a feed item.
+
+        Inspects every `media:content` item (skipping videos and reading declared
+        dimensions), `media:thumbnail`, image `enclosure` links, and embedded
+        `<img src>` tags inside `content`/`summary`, then ranks candidates via
+        `image_quality.score_image_url` so low-res thumbnails and publisher
+        placeholders never beat a real high-resolution photo.
+        """
+        from core.services.image_quality import normalize_image_url, score_image_url
+
+        base_url = (entry.get('link') or '').strip()
+        candidates: list[tuple[int, str]] = []
+
+        def _add(raw: Optional[str], width=None, height=None) -> None:
+            if not raw:
+                return
+            candidate = raw.strip()
+            if base_url and not candidate.startswith(('http://', 'https://', '//')):
+                candidate = urljoin(base_url, candidate)
+            norm = normalize_image_url(candidate)
+            if not norm:
+                return
+            w = cls._parse_int(width)
+            h = cls._parse_int(height)
+            s = score_image_url(norm, width=w, height=h)
+            if s > -1000:
+                candidates.append((s, norm))
+
         # Skip video items: `media_content[0]` used to be taken whatever it was,
         # so a feed that lists its clip first set an .mp4 as the article's image
         # and every card for it rendered a broken picture.
         for item in entry.get('media_content') or []:
             if item.get('url') and not cls._is_video_media(item):
-                return item.get('url')
-        if entry.get('media_thumbnail'):
-            return entry.media_thumbnail[0].get('url')
+                _add(item.get('url'), item.get('width'), item.get('height'))
+
+        for thumb in entry.get('media_thumbnail') or []:
+            if thumb.get('url'):
+                _add(thumb.get('url'), thumb.get('width'), thumb.get('height'))
+
         for link in entry.get('links', []):
             if getattr(link, 'rel', '') == 'enclosure' and getattr(link, 'type', '').startswith('image/'):
-                return link.href
-        return None
+                _add(getattr(link, 'href', None))
+
+        # WordPress / Substack / regional feeds often place the lead photo inside
+        # HTML `content` or `summary` rather than `media:content`.
+        html_blobs: list[str] = []
+        for block in entry.get('content') or []:
+            if isinstance(block, dict) and block.get('value'):
+                html_blobs.append(str(block['value']))
+        if entry.get('summary'):
+            html_blobs.append(str(entry.get('summary')))
+        if entry.get('description'):
+            html_blobs.append(str(entry.get('description')))
+
+        if html_blobs:
+            combined_html = "\n".join(html_blobs)
+            for match in re.finditer(
+                r'<img\b[^>]*\b(?:src|data-src|data-lazy-src)=["\']([^"\']+)["\']',
+                combined_html,
+                re.IGNORECASE,
+            ):
+                _add(html.unescape(match.group(1)))
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda pair: -pair[0])
+        return candidates[0][1]
+
+    @staticmethod
+    def _parse_int(value) -> Optional[int]:
+        try:
+            n = int(str(value).strip())
+            return n if n > 0 else None
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _entry_tags(entry) -> list[str]:
@@ -649,6 +713,7 @@ class RSSScraper(BaseScraper):
             list(pool.map(lambda e: self._enrich(client, e), entries))
 
     def _enrich(self, client: httpx.Client, entry: Dict[str, Any]) -> None:
+        from core.services.image_quality import normalize_image_url, score_image_url
         from core.url_safety import is_safe_outbound_url
 
         safe, reason = is_safe_outbound_url(entry['url'])
@@ -697,30 +762,97 @@ class RSSScraper(BaseScraper):
 
         image = self._extract_og_image(downloaded, entry['url'])
         if image:
-            entry['image_url'] = image
+            existing = normalize_image_url(entry.get('image_url'))
+            if not existing or score_image_url(image, from_og=True) >= score_image_url(existing):
+                entry['image_url'] = image
         if not entry.get('video_url'):
             entry['video_url'] = extract_video(downloaded, entry['url'])
 
     @staticmethod
-    def _extract_og_image(html: str, base_url: str) -> Optional[str]:
+    def _extract_og_image(page_html: str, base_url: str) -> Optional[str]:
+        """
+        Extract the best non-placeholder editorial image from article HTML.
+
+        Checks `og:image:secure_url`, `og:image`, `twitter:image`,
+        `twitter:image:src`, `<link rel="image_src">`, and JSON-LD `image`
+        declarations, filtering out known publisher placeholders (`no-image.png`,
+        `facebook-default`, logos, icons) and ranking remaining candidates.
+        """
+        import json as _json
+
+        from core.services.image_quality import normalize_image_url, score_image_url
+
         try:
             from lxml import html as lxml_html
 
-            tree = lxml_html.fromstring(html)
+            tree = lxml_html.fromstring(page_html)
         except Exception:
             return None
 
+        candidates: list[tuple[int, str]] = []
+        seen: set[str] = set()
+
+        def _consider(raw: Optional[str], *, from_og: bool = True) -> None:
+            if not raw or not isinstance(raw, str):
+                return
+            candidate = raw.strip()
+            if not candidate:
+                return
+            if not candidate.startswith(('http://', 'https://', '//')):
+                candidate = urljoin(base_url, candidate)
+            norm = normalize_image_url(candidate)
+            if not norm or norm in seen:
+                return
+            seen.add(norm)
+            s = score_image_url(norm, from_og=from_og)
+            if s > -1000:
+                candidates.append((s, norm))
+
         for xpath in (
+            '//meta[@property="og:image:secure_url"]/@content',
             '//meta[@property="og:image"]/@content',
+            '//meta[@name="og:image"]/@content',
             '//meta[@name="twitter:image"]/@content',
+            '//meta[@property="twitter:image"]/@content',
+            '//meta[@name="twitter:image:src"]/@content',
+            '//link[@rel="image_src"]/@href',
         ):
-            found = tree.xpath(xpath)
-            if found and found[0]:
-                candidate = found[0].strip()
-                if not candidate.startswith(('http://', 'https://')):
-                    candidate = urljoin(base_url, candidate)
-                return candidate
-        return None
+            for found in tree.xpath(xpath):
+                _consider(found, from_og=True)
+
+        # JSON-LD NewsArticle / Article `image` fallback (often cleaner than OG
+        # social cards because it omits publisher watermark banners).
+        def _walk_jsonld(obj: Any) -> None:
+            if isinstance(obj, list):
+                for el in obj:
+                    _walk_jsonld(el)
+            elif isinstance(obj, dict):
+                img = obj.get("image") or obj.get("thumbnailUrl")
+                if isinstance(img, str):
+                    _consider(img, from_og=False)
+                elif isinstance(img, dict):
+                    _consider(img.get("url") or img.get("contentUrl"), from_og=False)
+                elif isinstance(img, list):
+                    for item in img:
+                        if isinstance(item, str):
+                            _consider(item, from_og=False)
+                        elif isinstance(item, dict):
+                            _consider(item.get("url") or item.get("contentUrl"), from_og=False)
+                if "@graph" in obj:
+                    _walk_jsonld(obj["@graph"])
+
+        import contextlib
+
+        for script_text in tree.xpath('//script[@type="application/ld+json"]/text()')[:6]:
+            if not script_text or len(script_text) > 150_000:
+                continue
+            with contextlib.suppress(ValueError, TypeError):
+                _walk_jsonld(_json.loads(script_text))
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda pair: -pair[0])
+        return candidates[0][1]
 
     # -- output ------------------------------------------------------------
 

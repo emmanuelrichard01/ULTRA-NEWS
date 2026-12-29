@@ -154,15 +154,6 @@ export function SectionHeader({
 // OverlayCard
 // ==========================================================================
 
-/**
- * The no-photograph ground for an overlay card: darkroom charcoal, lit from
- * one corner in the corroboration teal. Many publisher feeds ship no image, and
- * a flat grey block under white type read as a broken load. This reads as a
- * deliberate typographic plate.
- */
-const OVERLAY_FALLBACK =
-  'bg-[radial-gradient(120%_90%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_45%,#0e0d0c)_0%,#0e0d0c_62%)]';
-
 export function OverlayCard({
   story,
   size = 'tile',
@@ -202,10 +193,12 @@ export function OverlayCard({
         <div className="media-frame absolute inset-0 !rounded-none">
           <NewsImage
             src={story.image_url}
+            fallbackUrls={story.image_candidates}
             alt=""
             priority={priority}
+            category={category}
+            variant="overlay"
             showFallbackText={false}
-            fallbackClassName={OVERLAY_FALLBACK}
             className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
           />
         </div>
@@ -300,6 +293,7 @@ export function StoryTile({
 }) {
   const summary = showExcerpt ? cleanExcerpt(story.summary, story.title) : '';
   const byline = outletLine(story);
+  const category = story.categories?.[0];
 
   return (
     <article className={`min-w-0 ${className}`}>
@@ -312,8 +306,10 @@ export function StoryTile({
         <div className={`media-frame !rounded-none border-b border-[var(--border)]/60 ${aspect}`}>
           <NewsImage
             src={story.image_url}
+            fallbackUrls={story.image_candidates}
             alt=""
             priority={priority}
+            category={category}
             fallbackSources={story.sources}
             className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
           />

@@ -262,7 +262,11 @@ export default function FrontPage({
                         <div className="media-frame h-[66px] w-[90px] shrink-0 overflow-hidden rounded-[8px]">
                           <NewsImage
                             src={story.image_url}
+                            fallbackUrls={story.image_candidates}
                             alt=""
+                            category={story.categories?.[0]}
+                            fallbackSources={story.sources}
+                            variant="compact"
                             showFallbackText={false}
                             className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
                           />

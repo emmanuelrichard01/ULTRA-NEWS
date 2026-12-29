@@ -96,6 +96,13 @@ TOOLS: list[dict[str, Any]] = [
                     "maximum": 168,
                     "description": "Optional lookback window in hours (1–168).",
                 },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 25,
+                    "default": 7,
+                    "description": "Optional maximum corroborated stories to include (1–25, default 7).",
+                },
             },
             "additionalProperties": False,
         },
@@ -418,6 +425,13 @@ TOOLS: list[dict[str, Any]] = [
                     "default": 24,
                     "description": "Lookback window in hours (1–168).",
                 },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 25,
+                    "default": 7,
+                    "description": "Optional maximum corroborated stories to include (1–25, default 7).",
+                },
             },
             "required": ["region"],
             "additionalProperties": False,
@@ -691,22 +705,24 @@ def _tool_get_wire_briefing(raw_args: dict[str, Any]) -> dict[str, Any]:
     from core.services.briefing import build_briefing
 
     args = _ensure_dict(raw_args)
-    _reject_unknown_keys(args, {"region", "topic", "hours"})
+    _reject_unknown_keys(args, {"region", "topic", "hours", "limit"})
     region = _validated_str(args, "region", allowed_values=SUPPORTED_REGIONS, lower=True)
     topic = _validated_str(args, "topic", allowed_values=_VALID_TOPICS, lower=True)
     hours = _bounded_int(args, "hours", default=None, minimum=1, maximum=168)
-    return build_briefing(region=region, topic=topic, window_hours=hours)
+    limit = _bounded_int(args, "limit", default=None, minimum=1, maximum=25)
+    return build_briefing(region=region, topic=topic, window_hours=hours, limit=limit)
 
 
 def _tool_get_regional_briefing(raw_args: dict[str, Any]) -> dict[str, Any]:
     from core.services.briefing import build_briefing
 
     args = _ensure_dict(raw_args)
-    _reject_unknown_keys(args, {"region", "topic", "hours"})
+    _reject_unknown_keys(args, {"region", "topic", "hours", "limit"})
     region = _validated_str(args, "region", required=True, allowed_values=SUPPORTED_REGIONS, lower=True)
     topic = _validated_str(args, "topic", allowed_values=_VALID_TOPICS, lower=True)
     hours = _bounded_int(args, "hours", default=24, minimum=1, maximum=168)
-    return build_briefing(region=region, topic=topic, window_hours=hours)
+    limit = _bounded_int(args, "limit", default=None, minimum=1, maximum=25)
+    return build_briefing(region=region, topic=topic, window_hours=hours, limit=limit)
 
 
 def _tool_search_verified_stories(raw_args: dict[str, Any]) -> dict[str, Any]:
