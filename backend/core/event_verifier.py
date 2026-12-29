@@ -430,7 +430,11 @@ _COMMON_CAPS = {
     "Voters", "Summit", "Talks", "Dead", "Killed", "Dozens", "Hundreds",
     "Video", "Watch", "Photos", "Full", "List", "Morning", "Recap", "Briefing",
     "Plane", "Truck", "Aircraft", "Experts", "Potential", "Unclear",
+    "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+    "Eleven", "Twelve", "Twenty", "Thirty", "Forty", "Fifty", "Hundred", "Thousand",
 }
+
+_UPPER_US_RE = re.compile(r"(?<!\w)US(?!\w)")
 
 
 def extract_canonical_entities(text: str) -> set[str]:
@@ -442,6 +446,8 @@ def extract_canonical_entities(text: str) -> set[str]:
     for canonical, pattern in _ENTITY_MATCHERS:
         if pattern.search(text):
             entities.add(canonical)
+    if _UPPER_US_RE.search(text):
+        entities.add("ent:us")
 
     for match in _PROPER_NOUN_RE.finditer(text):
         token = match.group(1)

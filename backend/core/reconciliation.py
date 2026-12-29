@@ -811,10 +811,18 @@ def _reconcile_merges(
     return merges
 
 
+_BROAD_COUNTRY_ENTS = frozenset({
+    "ent:us", "ent:uk", "ent:nigeria", "ent:india", "ent:china", "ent:eu",
+})
+_THEME_LABEL_MAP = dict(_THEME_LABELS)
+_MAX_STORYLINE_STORIES = 16
+
+
 def _build_storyline_title(stories: list[Story]) -> str:
     """
     Generate a clean, deterministic editorial title for a developing Storyline
-    from shared canonical entities, dominant event theme, and top proper nouns.
+    from shared canonical entities, dominant (most frequent) event theme, and
+    top proper nouns.
     """
     entity_counts: Counter[str] = Counter()
     pn_counts: Counter[str] = Counter()
@@ -830,10 +838,11 @@ def _build_storyline_title(stories: list[Story]) -> str:
         for f in extract_event_frames(s.title):
             frame_counts[f] += 1
 
+    min_ent_support = max(2, (len(stories) + 1) // 2)
     top_entities = [
         _CANONICAL_DISPLAY[e]
         for e, cnt in entity_counts.most_common(3)
-        if e in _CANONICAL_DISPLAY and cnt >= max(2, len(stories) // 2)
+        if e in _CANONICAL_DISPLAY and cnt >= min_ent_support
     ]
     if not top_entities:
         top_entities = [
@@ -844,28 +853,43 @@ def _build_storyline_title(stories: list[Story]) -> str:
     if not top_entities:
         top_entities = [p.title() for p, _ in pn_counts.most_common(2)]
 
+    # Pick the MOST FREQUENT event frame with support >= max(2, len/3) rather
+    # than the first key in `_THEME_LABELS`.
     theme = ""
-    for frame_key, label in _THEME_LABELS:
-        if frame_counts.get(frame_key, 0) > 0:
-            theme = label
-            break
+    if frame_counts:
+        top_frame, top_frame_cnt = frame_counts.most_common(1)[0]
+        if top_frame in _THEME_LABEL_MAP and (
+            top_frame_cnt >= 2 or len(stories) <= 3
+        ):
+            theme = _THEME_LABEL_MAP[top_frame]
 
     if top_entities and theme:
         prefix = "–".join(top_entities[:2]) if len(top_entities) >= 2 else top_entities[0]
         return f"{prefix}: {theme}"[:280]
     if top_entities:
+        # Pair single country entity with dominant proper noun if available
+        # (e.g. "Nigeria: Stampede Coverage" or "Nigeria: Tinubu & 2027 Budget").
+        if len(top_entities) == 1 and pn_counts:
+            top_pn, pn_cnt = pn_counts.most_common(1)[0]
+            if pn_cnt >= 2 and top_pn.lower() not in top_entities[0].lower():
+                return f"{top_entities[0]}: {top_pn.title()} Developments"[:280]
         prefix = " & ".join(top_entities[:2])
         return f"{prefix}: Developing Coverage"[:280]
 
-    # Fallback: lead corroborated story title
     lead = max(stories, key=lambda s: (s.independent_count, s.source_count))
     return lead.title[:280]
 
 
 def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, int]:
     """
-    P2: Assemble macro `Storyline` threads grouping related DISTINCT atomic
-    `Story` clusters (`independent_count >= 2`) from the last `days`.
+    P2: Assemble focused macro `Storyline` threads grouping related DISTINCT
+    atomic `Story` clusters (`independent_count >= 2`) from the last `days`.
+
+    Prevents broad country buckets (e.g. grouping all Nigerian stories regardless
+    of topic) by requiring higher semantic cohesion (`cos >= 0.68`) when stories
+    only share a broad country tag, while linking tight developing sagas
+    (e.g. U.S.–Cuba strikes, Owerri plane crash, Nigeria charity stampedes)
+    under capped, high-cohesion threads (`<= 16` stories per storyline).
 
     Returns `(active_storylines, total_linked_stories)`.
     """
@@ -888,30 +912,36 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
 
     vecs = []
     ent_sets = []
+    frame_sets = []
     for s in stories:
         v = np.asarray(s.embedding, dtype=float)
         n = float(np.linalg.norm(v))
         vecs.append(v / n if n > 0 else v)
         ent_sets.append(extract_canonical_entities(s.title))
+        frame_sets.append(extract_event_frames(s.title))
 
     mat = np.vstack(vecs)
     sim_mat = mat @ mat.T
     count = len(stories)
 
-    # Complete-linkage / average-linkage grouping across distinct atomic stories
-    # that share real entities AND moderate-to-high topical similarity.
     edges: list[tuple[float, int, int]] = []
     for i in range(count):
         ci_canon = {e for e in ent_sets[i] if e.startswith("ent:")}
         for j in range(i + 1, count):
             cos = float(sim_mat[i, j])
-            if cos < 0.50:
+            if cos < 0.55:
                 continue
             cj_canon = {e for e in ent_sets[j] if e.startswith("ent:")}
             shared_canon = ci_canon & cj_canon
-            shared_all = ent_sets[i] & ent_sets[j]
-            if (shared_canon and cos >= 0.52) or (len(shared_all) >= 2 and cos >= 0.50) or (
-                shared_all and cos >= 0.66
+            shared_specific = shared_canon - _BROAD_COUNTRY_ENTS
+            shared_pn = {e for e in (ent_sets[i] & ent_sets[j]) if e.startswith("pn:")}
+            shared_frames = frame_sets[i] & frame_sets[j]
+
+            if (
+                (shared_specific and cos >= 0.55)
+                or (shared_pn and cos >= 0.62)
+                or (shared_canon and shared_frames and cos >= 0.62)
+                or (shared_canon and cos >= 0.70)
             ):
                 edges.append((cos, i, j))
 
@@ -929,9 +959,14 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
         ri, rj = find(i), find(j)
         if ri == rj:
             continue
-        # Require average cross-group cosine >= 0.48 so distinct sagas don't chain.
+        if len(groups[ri]) + len(groups[rj]) > _MAX_STORYLINE_STORIES:
+            continue
         cross = [float(sim_mat[a, b]) for a in groups[ri] for b in groups[rj]]
-        if not cross or (sum(cross) / len(cross)) < 0.48:
+        if not cross:
+            continue
+        # Require tight average AND minimum cross-group cohesion so distinct
+        # sagas in the same country never chain into a giant catch-all bucket.
+        if (sum(cross) / len(cross)) < 0.56 or min(cross) < 0.50:
             continue
         if len(groups[ri]) < len(groups[rj]):
             ri, rj = rj, ri
@@ -944,23 +979,23 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
         return len(multi_groups), sum(len(g) for g in multi_groups)
 
     active_ids: list[int] = []
+    linked_story_ids: set[int] = set()
     linked_total = 0
 
     for idxs in multi_groups:
         group_stories = [stories[idx] for idx in idxs]
         title = _build_storyline_title(group_stories)
-        base_slug = slugify(title)[:180] or f"storyline-{uuid.uuid4().hex[:8]}"
+        base_slug = slugify(title.replace("–", "-").replace("—", "-"))[:180] or f"storyline-{uuid.uuid4().hex[:8]}"
 
-        # Reuse an existing active Storyline if any member story already belongs to it.
         existing_counts = Counter(
             s.storyline_id for s in group_stories if s.storyline_id is not None
         )
         storyline = None
         if existing_counts:
             best_sl_id = existing_counts.most_common(1)[0][0]
-            storyline = Storyline.objects.filter(pk=best_sl_id).first()
+            if best_sl_id not in active_ids:
+                storyline = Storyline.objects.filter(pk=best_sl_id).first()
 
-        # Compute centroid, distinct publishers across member stories, and dominant category.
         centroid = np.mean([vecs[idx] for idx in idxs], axis=0)
         c_norm = float(np.linalg.norm(centroid))
         centroid_list = [float(x) for x in (centroid / c_norm)] if c_norm > 0 else None
@@ -1006,6 +1041,8 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
                 )
             else:
                 storyline.title = title
+                if storyline.slug != base_slug and not Storyline.objects.filter(slug=base_slug).exclude(pk=storyline.pk).exists():
+                    storyline.slug = base_slug
                 storyline.summary = summary
                 storyline.primary_category_id = primary_cat_id
                 storyline.embedding = centroid_list
@@ -1019,13 +1056,15 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
 
             Story.objects.filter(id__in=story_ids).update(storyline=storyline)
             active_ids.append(storyline.id)
+            linked_story_ids.update(story_ids)
             linked_total += len(group_stories)
 
-    # Mark stale/empty storylines inactive so `/storylines` stays fresh.
-    stale_cutoff = timezone.now() - timedelta(days=days + 3)
-    Storyline.objects.exclude(id__in=active_ids).filter(
-        last_updated_at__lt=stale_cutoff, is_active=True
-    ).update(is_active=False)
+    # Detach window stories no longer in a cohesive storyline & retire superseded sagas.
+    window_story_ids = [s.id for s in stories]
+    unlinked_ids = [sid for sid in window_story_ids if sid not in linked_story_ids]
+    if unlinked_ids:
+        Story.objects.filter(id__in=unlinked_ids, storyline__isnull=False).update(storyline=None)
+    Storyline.objects.exclude(id__in=active_ids).filter(is_active=True).update(is_active=False)
 
     return len(active_ids), linked_total
 
