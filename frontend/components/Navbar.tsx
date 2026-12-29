@@ -120,8 +120,9 @@ export default function Navbar() {
     const bar = barRef.current;
     const active = bar?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!bar || !active) return;
+    const item = active.closest<HTMLElement>('li') ?? active;
     bar.scrollTo({
-      left: active.offsetLeft - bar.clientWidth / 2 + active.clientWidth / 2,
+      left: Math.max(0, item.offsetLeft - bar.clientWidth / 2 + item.clientWidth / 2),
       behavior: 'smooth',
     });
   }, [pathname]);

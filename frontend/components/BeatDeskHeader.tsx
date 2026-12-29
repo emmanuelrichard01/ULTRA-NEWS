@@ -79,7 +79,7 @@ export default function BeatDeskHeader({
       style={{ '--beat': hue } as CSSProperties}
     >
       {/* -------------------------------------- Top 9-Beat Live Switcher Strip */}
-      <nav aria-label="Switch beat desk" className="mb-4 w-full min-w-0 max-w-full overflow-hidden">
+      <nav aria-label="Switch beat desk" className="relative mb-4 w-full min-w-0 max-w-full overflow-hidden">
         <div className="pb-scrollbar flex w-full max-w-full items-center gap-1.5 overflow-x-auto py-1">
           {BEAT_ORDER.map((slug) => {
             const beatInfo = CATEGORY_MAP[slug];
@@ -106,7 +106,7 @@ export default function BeatDeskHeader({
                       }`
                     : beatInfo.displayName
                 }
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] border px-2.5 py-1.5 text-[12px] transition-colors ${
+                className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] border px-2.5 py-1.5 text-[12px] transition-colors ${
                   isActive
                     ? 'border-[var(--foreground)] bg-[var(--inverse)] font-medium text-[var(--inverse-foreground)]'
                     : 'border-[var(--border)] bg-[var(--glass-control-bg)] text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
