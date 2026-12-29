@@ -133,6 +133,48 @@ def delete_uncorroborated_stories(dry_run: bool = False) -> int:
     return count
 
 
+def purge_clustering_decision_logs(dry_run: bool = False) -> int:
+    """
+    Prune old automated borderline clustering logs while preserving human
+    editorial override rows (`editorial_split`, `editorial_merge`) for
+    benchmark calibration.
+    """
+    from core.models import ClusteringDecisionLog
+
+    days = _days("RETENTION_CLUSTERING_LOG_DAYS", 14)
+    if days <= 0:
+        return 0
+    cutoff = timezone.now() - timedelta(days=days)
+    qs = ClusteringDecisionLog.objects.filter(
+        created_at__lt=cutoff,
+        source__in=[
+            ClusteringDecisionLog.DecisionSource.AUTO_BORDERLINE,
+            ClusteringDecisionLog.DecisionSource.RECONCILER_MERGE,
+            ClusteringDecisionLog.DecisionSource.RECONCILER_SPLIT,
+        ],
+    )
+    count = qs.count()
+    if count and not dry_run:
+        while True:
+            ids = list(qs.values_list("pk", flat=True)[:2000])
+            if not ids:
+                break
+            ClusteringDecisionLog.objects.filter(pk__in=ids).delete()
+    return count
+
+
+def prune_empty_storylines(dry_run: bool = False) -> int:
+    """Remove inactive storylines that no longer have any attached stories."""
+    from core.models import Storyline
+
+    cutoff = timezone.now() - timedelta(days=14)
+    qs = Storyline.objects.filter(story_count=0, last_updated_at__lt=cutoff)
+    count = qs.count()
+    if count and not dry_run:
+        qs.delete()
+    return count
+
+
 class RetentionIncomplete(Exception):
     """One or more retention steps failed; the others still ran."""
 
@@ -173,6 +215,8 @@ def run_retention(dry_run: bool = False) -> dict:
 
     step("uncorroborated_stories_deleted", delete_uncorroborated_stories)
     step("raw_documents_purged", purge_raw_documents)
+    step("clustering_logs_purged", purge_clustering_decision_logs)
+    step("empty_storylines_pruned", prune_empty_storylines)
     if not dry_run:
         from core.storage import vacuum
 

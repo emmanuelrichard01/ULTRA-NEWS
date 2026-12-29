@@ -115,6 +115,69 @@ def _enrich_cases(raw_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return enriched
 
 
+def _clustering_benchmark_summary() -> dict[str, Any]:
+    """
+    Lightweight, Koyeb-512MB-safe summary of V6 clustering benchmarks &
+    editorial feedback flywheel counts (reads cached JSON metadata + DB counts).
+    """
+    import json
+    from pathlib import Path
+
+    cal_path = Path(__file__).resolve().parents[1] / "evals" / "clustering_calibrator.json"
+    pairs_path = Path(__file__).resolve().parents[1] / "evals" / "clustering_pairs.json"
+    waves_path = Path(__file__).resolve().parents[1] / "evals" / "clustering_clusters.json"
+
+    pair_count = 0
+    wave_count = 0
+    wave_articles = 0
+    cal_data: dict[str, Any] = {}
+
+    with contextlib.suppress(Exception):
+        if pairs_path.exists():
+            pair_count = len(json.loads(pairs_path.read_text(encoding="utf-8")))
+    with contextlib.suppress(Exception):
+        if waves_path.exists():
+            w = json.loads(waves_path.read_text(encoding="utf-8"))
+            wave_count = len(w.get("waves") or [])
+            wave_articles = sum(len(x.get("articles") or []) for x in (w.get("waves") or []))
+    with contextlib.suppress(Exception):
+        if cal_path.exists():
+            cal_data = json.loads(cal_path.read_text(encoding="utf-8"))
+
+    editorial_gold_count = 0
+    reconciler_actions = 0
+    active_storylines = 0
+    with contextlib.suppress(Exception):
+        from core.models import ClusteringDecisionLog, Storyline
+
+        editorial_gold_count = ClusteringDecisionLog.objects.filter(
+            source__in=[
+                ClusteringDecisionLog.DecisionSource.EDITORIAL_MERGE,
+                ClusteringDecisionLog.DecisionSource.EDITORIAL_SPLIT,
+            ]
+        ).count()
+        reconciler_actions = ClusteringDecisionLog.objects.filter(
+            source__in=[
+                ClusteringDecisionLog.DecisionSource.RECONCILER_MERGE,
+                ClusteringDecisionLog.DecisionSource.RECONCILER_SPLIT,
+            ]
+        ).count()
+        active_storylines = Storyline.objects.filter(is_active=True).count()
+
+    return {
+        "architecture": "v6-hybrid-event-resolution",
+        "pair_benchmark_size": pair_count,
+        "cluster_wave_count": wave_count,
+        "cluster_wave_articles": wave_articles,
+        "calibrator_version": cal_data.get("version"),
+        "calibrator_trained_at": cal_data.get("trained_at"),
+        "calibrator_cv_metrics": cal_data.get("cv_metrics") or {},
+        "editorial_gold_labels": editorial_gold_count,
+        "reconciler_actions_logged": reconciler_actions,
+        "active_storylines": active_storylines,
+    }
+
+
 def get_eval_scorecard(force_refresh: bool = False) -> dict[str, Any]:
     """
     Return the enriched editorial & security evaluation scorecard.
@@ -141,6 +204,7 @@ def get_eval_scorecard(force_refresh: bool = False) -> dict[str, Any]:
         "failed_cases": int(report.get("failed_cases", 0)),
         "all_gates_passed": bool(report.get("all_gates_passed", False)),
         "metrics": dict(report.get("metrics") or {}),
+        "clustering_benchmark": _clustering_benchmark_summary(),
         "cases": _enrich_cases(list(report.get("cases") or [])),
     }
 

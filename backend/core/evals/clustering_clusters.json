@@ -1,0 +1,159 @@
+{
+  "dataset_version": "2026-12-29.v1",
+  "description": "Multi-event cluster-level gold benchmark for B-Cubed Precision/Recall/F1, Adjusted Rand Index (ARI), and Cluster Purity.",
+  "waves": [
+    {
+      "id": "dec_2026_nigeria_and_aviation_wave",
+      "description": "Tests separation of concurrent Nigerian disasters (Owerri XEJet plane crash vs Niger State truck crash vs Abuja cholera vs morning recap digest) while merging cross-angle reports on the Owerri crash.",
+      "articles": [
+        {
+          "id": "ng1",
+          "gold_cluster": "owerri_plane_crash",
+          "title": "Owerri Plane Crash: Ukrainian pilot, three female crew members killed – Keyamo"
+        },
+        {
+          "id": "ng2",
+          "gold_cluster": "owerri_plane_crash",
+          "title": "Ukrainian pilot among four killed in plane crash near Nigerian airport"
+        },
+        {
+          "id": "ng3",
+          "gold_cluster": "owerri_plane_crash",
+          "title": "Owerri Plane Crash: Keyamo releases names of four victims, identifies sole survivor"
+        },
+        {
+          "id": "ng4",
+          "gold_cluster": "owerri_plane_crash",
+          "title": "FG releases names of four XEJet crash victims, survivor"
+        },
+        {
+          "id": "ng5",
+          "gold_cluster": "niger_truck_crash",
+          "title": "Truck crash kills at least 41 in Nigeria"
+        },
+        {
+          "id": "ng6",
+          "gold_cluster": "niger_truck_crash",
+          "title": "At least 41 dead after fuel truck crash in north-central Nigeria, FRSC says"
+        },
+        {
+          "id": "ng7",
+          "gold_cluster": "punch_morning_recap_digest",
+          "title": "Morning recap: Owerri plane crash kills four, Tinubu to present N68tn budget, other top stories"
+        },
+        {
+          "id": "ng8",
+          "gold_cluster": "abuja_cholera",
+          "title": "FCTA on alert as 3 die, 21 suspected cholera cases recorded in Abuja"
+        },
+        {
+          "id": "ng9",
+          "gold_cluster": "abuja_cholera",
+          "title": "Abuja authorities issue cholera alert after 3 deaths and 21 suspected cases"
+        }
+      ]
+    },
+    {
+      "id": "dec_2026_cuba_crisis_wave",
+      "description": "Tests separating atomic sub-events & commentary inside ONE macro geopolitical crisis (strikes defiance vs UNSC meeting vs Cuban drone technical assessment vs celebrity insult vs social-media roundup vs Tuesday briefing).",
+      "articles": [
+        {
+          "id": "cu1",
+          "gold_cluster": "cuba_defiance",
+          "title": "Cuba vows defiance after U.S. military strikes"
+        },
+        {
+          "id": "cu2",
+          "gold_cluster": "cuba_defiance",
+          "title": "Cuba's leader says country will not surrender after U.S. military strikes"
+        },
+        {
+          "id": "cu3",
+          "gold_cluster": "cuban_drones_assessment",
+          "title": "Experts call Cuban drones targeted by US 'small' and 'unsophisticated'"
+        },
+        {
+          "id": "cu4",
+          "gold_cluster": "cuban_drones_assessment",
+          "title": "A military menace or a 'garage experiment'? Experts question US claims about Cuban drones"
+        },
+        {
+          "id": "cu5",
+          "gold_cluster": "unsc_cuba_meeting",
+          "title": "UN Security Council to hold emergency meeting on Cuba on Dec 29"
+        },
+        {
+          "id": "cu6",
+          "gold_cluster": "unsc_cuba_meeting",
+          "title": "UN Security Council schedules emergency session on Cuba after US strikes"
+        },
+        {
+          "id": "cu7",
+          "gold_cluster": "cuba_celebrity_reaction",
+          "title": "Javed Akhtar calls Donald Trump cheap street bully over US strikes on Cuba"
+        },
+        {
+          "id": "cu8",
+          "gold_cluster": "cuba_social_media",
+          "title": "How did Chinese social media users respond to the US air strike on Cuba?"
+        },
+        {
+          "id": "cu9",
+          "gold_cluster": "cuba_tuesday_briefing",
+          "title": "Tuesday briefing: What happened in Cuba, and what comes next?"
+        },
+        {
+          "id": "cu10",
+          "gold_cluster": "cuba_protest_photos",
+          "title": "Photos: Protests erupt worldwide in solidarity with Cuba against US strikes"
+        }
+      ]
+    },
+    {
+      "id": "macro_and_tech_wave",
+      "description": "Tests entity alias resolution (CBN/Apex Bank, OpenAI/Sam Altman) alongside conflicting actor frames (rate hold vs rate cut, product launch vs copyright lawsuit).",
+      "articles": [
+        {
+          "id": "mt1",
+          "gold_cluster": "cbn_rate_hold",
+          "title": "CBN Retains Benchmark Interest Rate at 27.25% Amid Inflation Concerns"
+        },
+        {
+          "id": "mt2",
+          "gold_cluster": "cbn_rate_hold",
+          "title": "Apex Bank Keeps Monetary Policy Rate Unchanged at 27.25 Percent"
+        },
+        {
+          "id": "mt3",
+          "gold_cluster": "cbn_rate_cut_distinct",
+          "title": "CBN cuts benchmark interest rate to 26.25% in surprise shift"
+        },
+        {
+          "id": "mt4",
+          "gold_cluster": "finland_missile",
+          "title": "Putin blames 'technical malfunction' for missile entering Finland: Stubb"
+        },
+        {
+          "id": "mt5",
+          "gold_cluster": "finland_missile",
+          "title": "Russia's Putin admits Finland missile incursion, blames technical fault"
+        },
+        {
+          "id": "mt6",
+          "gold_cluster": "finland_missile",
+          "title": "Putin takes responsibility for Russian missile entering Finland, blames 'technical malfunction'"
+        },
+        {
+          "id": "mt7",
+          "gold_cluster": "openai_lawsuit",
+          "title": "OpenAI Faces Copyright Lawsuit from Publishing Consortium"
+        },
+        {
+          "id": "mt8",
+          "gold_cluster": "openai_launch",
+          "title": "OpenAI Unveils New Flagship AI System Globally"
+        }
+      ]
+    }
+  ]
+}

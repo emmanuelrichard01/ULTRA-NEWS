@@ -108,8 +108,8 @@ jobs:
       - name: Check for model changes with no migration
         run: python manage.py makemigrations --check --dry-run
       - run: python -m pytest -q --create-db
-      - name: Evaluate two-stage clustering benchmark (62 pairs)
-        run: python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.85
+      - name: Evaluate V6 clustering benchmark (pairwise + B-Cubed cluster waves)
+        run: python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.88 --fail-under-bcubed-f1 0.90
       - name: Evaluate v5 editorial evidence & epistemic launch gates
         run: python manage.py run_evals --strict
 

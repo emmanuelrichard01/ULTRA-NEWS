@@ -867,7 +867,12 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
     _reject_unknown_keys(args, {"slug"})
     slug = _validated_slug(args, "slug", required=True)
 
-    story = Story.objects.prefetch_related("categories").filter(slug=slug).first()
+    story = (
+        Story.objects.select_related("storyline")
+        .prefetch_related("categories")
+        .filter(slug=slug)
+        .first()
+    )
     if not story:
         return {"error": f"Story '{slug}' not found"}
 
@@ -891,6 +896,31 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
     )
     dossier["coverage_health"] = health
     dossier["sources_incomplete"] = health["sources_incomplete"]
+    if story.storyline_id and story.storyline is not None:
+        sl = story.storyline
+        siblings = list(
+            Story.objects.filter(storyline_id=sl.id)
+            .exclude(pk=story.pk)
+            .order_by("-independent_count", "-first_seen_at")[:6]
+        )
+        dossier["storyline"] = {
+            "slug": sl.slug,
+            "title": sl.title,
+            "story_count": sl.story_count,
+            "independent_outlet_count": sl.independent_outlet_count,
+            "sibling_stories": [
+                {
+                    "slug": sib.slug,
+                    "title": sib.title,
+                    "status": sib.status,
+                    "independent_count": sib.independent_count,
+                    "first_seen_at": sib.first_seen_at.isoformat(),
+                }
+                for sib in siblings
+            ],
+        }
+    else:
+        dossier["storyline"] = None
     dossier["claims"] = claims
     dossier["newsroom_comparison"] = comparison
     dossier["dual_timeline"] = dual_timeline

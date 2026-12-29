@@ -29,18 +29,13 @@ flowchart TD
         FEEDS --> SSRF --> FETCH --> GUARD --> VER
     end
 
-    subgraph CLU["2. Two-Stage Event Verification (pgvector + Stage-2)"]
-        EMB["fastembed BAAI/bge-small-en-v1.5 (384d CPU)"]
-        HNSW["pgvector HNSW ANN Shortlist (7-day window, top-25)"]
-        GATE{"Cosine Band?"}
-        V2["Stage-2 Verifier: Aliases, Quantities, Event Frames, Opinion Guard"]
-        CLUSTER["Join Story Cluster or Open New Story"]
-        EMB --> HNSW --> GATE
-        GATE -->|"cos >= 0.85"| CLUSTER
-        GATE -->|"0.71 <= cos < 0.85"| V2
-        V2 -->|"verified >= 0.80"| CLUSTER
-        V2 -->|"conflict / below floor"| NEW["New Singleton Story"]
-        GATE -->|"cos < 0.71"| NEW
+    subgraph CLU["2. V6 Hybrid Event-Resolution & Graph Reconciliation"]
+        EMB["fastembed BAAI/bge-small-en-v1.5 (384d CPU, Title-Weighted Hygiene)"]
+        HNSW["Stage-1 Hybrid Recall: Story HNSW + Article Max-Sim HNSW + GIN FTS"]
+        V2["Stage-2 Verifier: Digest/Modality Guards, Written Numbers, ONNX Cross-Encoder"]
+        V3["Stage-3 Narrow-Band Batched LLM Judge (Gemini 3.5 Flash-Lite, ~3-5% pairs)"]
+        V4["Stage-4 Post-Hoc Graph Reconciler: Splits, Complete-Linkage Merges, Storylines"]
+        EMB --> HNSW --> V2 --> V3 --> V4
     end
 
     subgraph EVID["3. Lineage, Atomic Claims & Synthesis"]
@@ -69,8 +64,7 @@ flowchart TD
     end
 
     VER --> EMB
-    CLUSTER --> SYN
-    NEW --> SYN
+    V4 --> SYN
     BRIEF --> SCRIPT
     BRIEF --> PG
     R2 --> PG
@@ -214,25 +208,30 @@ erDiagram
 
 ---
 
-## 4. Two-Stage Clustering, Syndication Collapse & Topic Consensus
+## 4. V6 Hybrid Event-Resolution Clustering, Syndication Collapse & Topic Consensus
 
-### 4.1 Why Two-Stage Event Verification Exists
+### 4.1 Four-Stage Hybrid Event Resolution & Storyline Ontology
 
-Single-stage `BAAI/bge-small-en-v1.5` cosine similarity at `0.80` leaves an overlap band (`[0.71, 0.85)`) where vocabulary-divergent paraphrases miss (`"CBN"` vs `"Apex Bank"`) while distinct same-topic events falsely merge (`"holds rate"` vs `"cuts rate"`).
+Single-stage `BAAI/bge-small-en-v1.5` cosine similarity leaves a hard overlap band (`[0.62, 0.88)`) where vocabulary-divergent paraphrases miss (`"CBN"` vs `"Apex Bank"`) while distinct same-country incidents falsely merge (`"Truck crash kills 41 in Nigeria"` vs `"Plane crash kills four near Nigerian airport"`), and greedy arrival-order assignment creates order-dependent splits.
 
-`core/event_verifier.py` intercepts candidates strictly inside `[GRAY_ZONE_FLOOR = 0.71, AUTO_MERGE_THRESHOLD = 0.85)` using deterministic, zero-API-cost checks:
-1. **Canonical entity alias resolution** (35 curated institutional/geopolitical alias groups: `CBN ↔ Apex Bank ↔ Cardoso`, `Fed ↔ FOMC ↔ Powell`, `OpenAI ↔ Sam Altman ↔ ChatGPT`, etc.).
-2. **Normalized quantity alignment** (percentages, currencies, and magnitudes — eliminating decimal-fraction regex leakage such as `.25` in `27.25%` vs `26.25%`).
-3. **Conflicting event-frame guards** (`rate_hold` vs `rate_cut` / `rate_hike`, distinct geographic strikes, etc.).
-4. **Opinion/commentary lead guards** (preventing `"Why ..."` / `"Analysis:"` essays from merging into hard breaking news).
-5. **Non-Latin script `[UNK]` collapse guard** (`core/services/scraper.py:is_non_latin_script`): blocks non-Latin scripts from collapsing into identical WordPiece `[UNK]` vectors while preserving accented Latin European and African journalism.
+ULTRA-NEWS V6 (`core/event_verifier.py`, `core/clustering.py`, `core/services/event_judge.py`, `core/reconciliation.py`) resolves events through a 4-stage precision-first cascade plus two-level ontology (`Story` vs `Storyline`):
 
-Measured on the 62-pair CI benchmark (`backend/core/evals/clustering_pairs.json`, `make eval`):
+1. **Pre-Cluster Content Hygiene & Title-Weighted Embeddings**: Classifies every article (`report | digest | live_blog | gallery | commentary`) so multi-topic digests (`Morning recap:`, `Tuesday briefing:`) never poison single-event clusters, strips RSS boilerplate (`VIDEO:`, `BREAKING:`) prior to batch embedding, and weights centroids by **independent publisher group** (preventing a 5-article local flood from drowning global wires).
+2. **Stage-1 Hybrid Candidate Recall**: Combines pgvector HNSW Story centroid search (`ef_search=100`, `hnsw.iterative_scan=strict_order`), Article Max-Sim HNSW search (preventing centroid dilution), and Postgres GIN lexical recall (`Article.search_vector`).
+3. **Stage-2 Deterministic Guards + Calibrated ONNX Cross-Encoder**: Enforces non-Latin `[UNK]` guards, digest isolation, written-number normalization (`four` → `num:4`, `forty-one` → `num:41`), exclusive physical & editorial event frames (`aviation_crash` vs `road_crash` vs `maritime_accident` vs `natural_disaster`, `rate_hold` vs `rate_hike` vs `rate_cut`, `protest_march` vs `kinetic_attack`) EVEN above the `0.85` auto-merge ceiling, continuous temporal decay, and batched CPU ONNX Cross-Encoder reranking (`Xenova/ms-marco-MiniLM-L-12-v2`, enabled on 7 GB CI runners, OFF on the 512 MB Koyeb API host).
+4. **Stage-3 Narrow-Band Batched LLM Event Judge (`core/services/event_judge.py`)**: Consulted ONLY on the narrow uncertain band, packing up to 16 pairs per JSON prompt on `gemini-3.5-flash-lite` (with symmetric caching, per-run budget cap, and keyless graceful degradation), returning `same_event | same_storyline | unrelated`.
+5. **Stage-4 Post-Hoc Graph Reconciliation & Two-Level `Storyline` Assembly (`core/reconciliation.py`)**: Runs `manage.py reconcile_clusters` after each pipeline batch:
+   - **Pass 1 (Cohesion Splits):** Ejects digests, modality conflicts, and LLM-confirmed outliers against the cluster's hard-news medoid.
+   - **Pass 2 (Complete-Linkage Graph Merge):** Heals order-dependent splits using medoid embeddings, a `0.78` complete-linkage cohesion floor, and Gemini Flash-Lite verification below `0.94` cosine.
+   - **Pass 3 (Two-Level `Storyline` Threads):** Links distinct corroborated atomic `Story` clusters into macro developing sagas (`/storyline/[slug]`, `GET /api/v1/storylines`, additive MCP `get_story_dossier.storyline`) without polluting atomic claim ledgers.
+   - **Editorial Feedback Flywheel (`ClusteringDecisionLog`):** Every admin split/merge on `/admin/editorial` persists permanent gold-labeled training pairs powering `manage.py calibrate_clustering_model`.
 
-| Pipeline | Precision | Recall | F1 | False Merge Rate (FMR) |
-| :--- | :---: | :---: | :---: | :---: |
-| Stage-1 cosine only (`>= 0.80`) | `0.875` | `0.467` | `0.609` | `6.2%` (2 FP) |
-| **Two-Stage Verified (`[0.71, 0.85)`)** | **`1.000`** | **`0.833`** | **`0.909`** | **`0.0%` (0 FP)** |
+Measured on the 72-pair + 3-wave B-Cubed/ARI CI benchmark (`backend/core/evals/clustering_pairs.json`, `clustering_clusters.json`, `manage.py eval_clustering`):
+
+| Pipeline | Pair Precision | Pair Recall | Pair F1 | False Merge Rate | Wave B-Cubed F1 | Wave Purity |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Stage-1 cosine only (`>= 0.80`) | `0.882` | `0.455` | `0.600` | `5.1%` | `0.914` | `0.963` |
+| **V6 Hybrid Verified** | **`1.000`** | **`0.849`** | **`0.918`** | **`0.0%`** | **`0.952`** | **`1.000`** |
 
 ### 4.2 Syndication & Ownership Lineage (`core/syndication.py`)
 
@@ -394,8 +393,8 @@ flowchart LR
     PR --> FE["frontend-build: Node 20"]
 
     TEST --> MIG["makemigrations --check --dry-run"]
-    MIG --> PYTEST["pytest -q --create-db (314+ tests, zero-network guard)"]
-    PYTEST --> CLU_EVAL["eval_clustering: 62 pairs (Precision >= 0.95, F1 >= 0.85)"]
+    MIG --> PYTEST["pytest -q --create-db (458+ tests, zero-network guard)"]
+    PYTEST --> CLU_EVAL["eval_clustering: 72 pairs (P >= 0.95, F1 >= 0.88) + Waves (B-Cubed F1 >= 0.90)"]
     CLU_EVAL --> ED_EVAL["run_evals --strict: 13/13 editorial & security gates"]
 
     FE --> TSC["npx tsc --noEmit"]

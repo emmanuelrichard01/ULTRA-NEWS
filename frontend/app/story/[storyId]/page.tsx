@@ -17,6 +17,7 @@ import IntelligenceBrief from '@/components/IntelligenceBrief';
 import StickyStoryNav from '@/components/StickyStoryNav';
 import StoryRail, { type RailSection } from '@/components/story/StoryRail';
 import StoryGlanceMobile from '@/components/story/StoryGlanceMobile';
+import { StorylineBanner } from '@/components/story/StorylineBanner';
 import { KeyFacts, StoryUnfolding } from '@/components/story/BriefSections';
 import { groupByOutlet } from '@/lib/outlets';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
@@ -309,6 +310,12 @@ export default async function StoryPage({ params }: StoryPageProps) {
               lastUpdatedAt={story.last_updated_at}
               brokenBy={brokenBy?.name}
             />
+            {story.storyline && (
+              <StorylineBanner
+                storyline={story.storyline}
+                siblings={story.storyline_stories ?? []}
+              />
+            )}
 
             {/* 5 Distinct, Calm, Scannable Dossier Chapters */}
             <div className="mt-10 space-y-12 sm:mt-12 sm:space-y-16">

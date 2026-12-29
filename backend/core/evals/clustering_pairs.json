@@ -432,5 +432,76 @@
     "same_event": false,
     "a": "CBN holds benchmark interest rate steady at 27.25%",
     "b": "CBN cuts benchmark interest rate to 26.25%"
+  },
+  {
+    "id": "neg_dec29_nigeria_truck_vs_plane_crash",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Truck crash kills at least 41 in Nigeria",
+    "b": "Ukrainian pilot among four killed in plane crash near Nigerian airport"
+  },
+  {
+    "id": "neg_dec29_morning_recap_digest_vs_owerri_crash",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "Morning recap: Owerri plane crash kills four, Tinubu to present N68tn budget, other top stories",
+    "b": "Owerri Plane Crash: Ukrainian pilot, three female crew members killed – Keyamo"
+  },
+  {
+    "id": "neg_dec29_tuesday_briefing_vs_cuba_strikes",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "Tuesday briefing: What happened in Cuba, and what comes next?",
+    "b": "Cuba vows defiance after U.S. military strikes"
+  },
+  {
+    "id": "neg_dec29_celebrity_bully_vs_cuba_strikes",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "Javed Akhtar calls Donald Trump cheap street bully over US strikes on Cuba",
+    "b": "Cuba vows defiance after U.S. military strikes"
+  },
+  {
+    "id": "neg_dec29_social_media_vs_cuba_strikes",
+    "category": "opinion_commentary_trap",
+    "same_event": false,
+    "a": "How did Chinese social media users respond to the US air strike on Cuba?",
+    "b": "Cuba vows defiance after U.S. military strikes"
+  },
+  {
+    "id": "neg_dec29_protest_photos_vs_cuba_strikes",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "Photos: Protests erupt worldwide in solidarity with Cuba against US strikes",
+    "b": "Cuba vows defiance after U.S. military strikes"
+  },
+  {
+    "id": "neg_dec29_unsc_meeting_vs_cuba_strikes",
+    "category": "same_topic_different_event",
+    "same_event": false,
+    "a": "UN Security Council to hold emergency meeting on Cuba on Dec 29",
+    "b": "Cuba vows defiance after U.S. military strikes"
+  },
+  {
+    "id": "pos_dec29_owerri_crash_victims_corroboration",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Owerri Plane Crash: Keyamo releases names of four victims, identifies sole survivor",
+    "b": "FG releases names of four XEJet crash victims, survivor"
+  },
+  {
+    "id": "pos_dec29_owerri_crash_okocha_and_four_die",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Jay-Jay Okocha, Soneye escape tragedy as plane crashes in Imo; four die",
+    "b": "Ukrainian pilot among four killed in plane crash near Nigerian airport"
+  },
+  {
+    "id": "pos_dec29_cuban_drones_assessment_paraphrase",
+    "category": "heavy_paraphrase",
+    "same_event": true,
+    "a": "Experts call Cuban drones targeted by US 'small' and 'unsophisticated'",
+    "b": "A military menace or a 'garage experiment'? Experts question US claims about Cuban drones"
   }
 ]
+

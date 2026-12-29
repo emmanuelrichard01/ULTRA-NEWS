@@ -66,6 +66,15 @@ jobs:
       # pipeline still succeeds.
       LLM_PROVIDER: ${{ secrets.LLM_API_KEY && 'groq' || 'none' }}
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      # V6 Hybrid Event-Resolution Clustering: this runner has 7 GB RAM and 4
+      # vCPUs for $0 (unlike Koyeb's 512 MB API host), so run the ONNX
+      # cross-encoder and narrow-band batched LLM event judge here during batch
+      # ingestion & post-hoc reconciliation.
+      CLUSTERING_CROSS_ENCODER_ENABLED: '1'
+      CLUSTERING_CROSS_ENCODER_MODEL: 'Xenova/ms-marco-MiniLM-L-12-v2'
+      CLUSTERING_LLM_JUDGE_ENABLED: ${{ secrets.GEMINI_API_KEY && '1' || '0' }}
+      CLUSTERING_LLM_JUDGE_MODEL: 'gemini-3.5-flash-lite'
+      CLUSTERING_LLM_JUDGE_MAX_CALLS: '12'
       # Neural broadcast audio briefing: `auto` uses Gemini 3.8 Flash TTS when
       # GEMINI_API_KEY is configured and fails over automatically at the whole-
       # briefing level to $0 Apache-2.0 Kokoro-82M ONNX if Gemini hits free-tier
@@ -84,17 +93,15 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
-      # Without this every run re-downloads the embedding model. Both paths:
-      # huggingface_hub owns the download, fastembed keeps its own copy, and
-      # which one is consulted has moved between versions.
-      - name: Cache embedding and neural TTS models
+      # Without this every run re-downloads the embedding & cross-encoder models.
+      - name: Cache embedding, cross-encoder, and neural TTS models
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/huggingface
             ~/.cache/fastembed
             ~/.cache/kokoro
-          key: fastembed-bge-small-en-v1.5-kokoro-v1
+          key: fastembed-bge-small-minilm-l12-kokoro-v2
 
       - run: pip install -r requirements.txt
 

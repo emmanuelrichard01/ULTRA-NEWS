@@ -419,3 +419,34 @@ export async function fetchMethodology(): Promise<import('./types').MethodologyR
     return null;
   }
 }
+
+export async function fetchStorylines(
+  limit = 12
+): Promise<import('./types').StorylinesResponse | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/storylines?limit=${limit}`, {
+      headers: serverHeaders(),
+      next: { revalidate: 180 },
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export const fetchStoryline = cache(async function fetchStoryline(
+  slug: string
+): Promise<import('./types').StorylineDetail | null> {
+  try {
+    const res = await fetch(
+      `${API_URL}/api/v1/storylines/${encodeURIComponent(slug)}`,
+      { headers: serverHeaders(), next: { revalidate: 180 } }
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+});
+

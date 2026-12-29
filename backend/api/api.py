@@ -17,7 +17,7 @@ from ninja import NinjaAPI, Schema
 from ninja.security import APIKeyHeader, HttpBearer
 from pydantic import Field
 
-from core.models import Article, Source, Story
+from core.models import Article, ClusteringDecisionLog, Source, Story, Storyline
 from core.topics import topic_slugs
 
 # Must match the text search configuration used by the search_vector trigger in
@@ -610,7 +610,7 @@ def list_stories(
     #
     # The few article fields the card needs are fetched afterwards in one
     # values() query over just the stories on this page. See _card_articles().
-    qs = Story.objects.prefetch_related('categories')
+    qs = Story.objects.select_related('storyline').prefetch_related('categories')
 
     # Build filtered queryset (before cursor application)
     if category:
@@ -764,6 +764,8 @@ def list_stories(
             # story up inside the window. Lets the UI say "4 new outlets in the
             # last 12 hours" rather than showing an abstract score.
             "recent_outlets": story.momentum_outlets if sort == "momentum" else None,
+            "storyline_slug": story.storyline.slug if story.storyline_id and story.storyline else None,
+            "storyline_title": story.storyline.title if story.storyline_id and story.storyline else None,
         })
 
     next_cursor = None
@@ -801,7 +803,10 @@ def get_story(request, story_slug: str):
     if cached:
         return cached
 
-    story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
+    story = get_object_or_404(
+        Story.objects.select_related('storyline').prefetch_related('categories'),
+        slug=story_slug,
+    )
 
     filtered_articles = list(
         story.articles.filter(
@@ -828,6 +833,7 @@ def get_story(request, story_slug: str):
             "wire_credit": article.wire_credit or None,
             "independence_group_id": article.independence_group_id or None,
             "version_count": int(getattr(article, "version_count", 1) or 1),
+            "content_kind": getattr(article, "content_kind", "report") or "report",
             # `publisher` is the identity corroboration is actually counted in.
             "source": {
                 "name": article.source.name,
@@ -886,6 +892,46 @@ def get_story(request, story_slug: str):
     except Exception:  # noqa: BLE001
         pass
 
+    storyline_payload = None
+    storyline_stories = []
+    if story.storyline_id and story.storyline is not None:
+        sl = story.storyline
+        siblings = list(
+            Story.objects.filter(storyline_id=sl.id)
+            .exclude(pk=story.pk)
+            .prefetch_related("categories")
+            .order_by("-independent_count", "-first_seen_at")[:8]
+        )
+        sib_cards = _card_articles([s.pk for s in siblings])
+        storyline_payload = {
+            "id": sl.id,
+            "slug": sl.slug,
+            "title": sl.title,
+            "summary": sl.summary,
+            "story_count": sl.story_count,
+            "independent_outlet_count": sl.independent_outlet_count,
+            "first_seen_at": sl.first_seen_at.isoformat(),
+            "last_updated_at": sl.last_updated_at.isoformat(),
+        }
+        for sib in siblings:
+            sc = sib_cards.get(sib.pk, {})
+            storyline_stories.append({
+                "id": sib.id,
+                "slug": sib.slug,
+                "title": sib.title,
+                "status": sib.status,
+                "independent_count": sib.independent_count,
+                "original_reporting_count": min(
+                    getattr(sib, "original_reporting_count", sib.independent_count),
+                    sib.independent_count,
+                ),
+                "source_count": sib.source_count,
+                "first_seen_at": sib.first_seen_at.isoformat(),
+                "last_updated_at": sib.last_updated_at.isoformat(),
+                "sources": sc.get("sources", []),
+                "categories": topic_slugs(sib),
+            })
+
     result = {
         "id": story.id,
         "title": story.title,
@@ -912,6 +958,8 @@ def get_story(request, story_slug: str):
         "coverage_health": coverage_health,
         "sources_incomplete": bool(coverage_health.get("sources_incomplete", False)),
         "categories": topic_slugs(story),
+        "storyline": storyline_payload,
+        "storyline_stories": storyline_stories,
         "articles": articles,
         "claims": claims,
         "newsroom_comparison": newsroom_comparison,
@@ -923,6 +971,111 @@ def get_story(request, story_slug: str):
 
     cache.set(cache_key, result, timeout=300)
     return result
+
+
+# ==========================================================================
+# Public API — Developing Storylines (V6 Two-Level Macro Threads)
+# ==========================================================================
+
+@api.get("/storylines", response=dict)
+@rate_limit(60, 60)
+def list_storylines(request, limit: int = 12):
+    """
+    List active developing Storylines grouping distinct corroborated atomic
+    stories into multi-event sagas without merging their claim ledgers.
+    """
+    limit = min(max(limit, 1), 30)
+    storylines = list(
+        Storyline.objects.filter(is_active=True, story_count__gte=2)
+        .select_related("primary_category")
+        .order_by("-independent_outlet_count", "-story_count", "-last_updated_at")[:limit]
+    )
+    items = []
+    for sl in storylines:
+        member_stories = list(
+            sl.stories.prefetch_related("categories")
+            .order_by("-independent_count", "-first_seen_at")[:4]
+        )
+        cards = _card_articles([s.pk for s in member_stories])
+        items.append({
+            "id": sl.id,
+            "slug": sl.slug,
+            "title": sl.title,
+            "summary": sl.summary,
+            "primary_category": sl.primary_category.slug if sl.primary_category_id else None,
+            "story_count": sl.story_count,
+            "independent_outlet_count": sl.independent_outlet_count,
+            "first_seen_at": sl.first_seen_at.isoformat(),
+            "last_updated_at": sl.last_updated_at.isoformat(),
+            "top_stories": [
+                {
+                    "id": s.id,
+                    "slug": s.slug,
+                    "title": s.title,
+                    "status": s.status,
+                    "independent_count": s.independent_count,
+                    "source_count": s.source_count,
+                    "first_seen_at": s.first_seen_at.isoformat(),
+                    "image_url": cards.get(s.pk, {}).get("image_url"),
+                    "sources": cards.get(s.pk, {}).get("sources", []),
+                }
+                for s in member_stories
+            ],
+        })
+    return {"count": len(items), "items": items}
+
+
+@api.get("/storylines/{storyline_slug}", response=dict)
+@rate_limit(60, 60)
+def get_storyline(request, storyline_slug: str):
+    """
+    Full developing Storyline dossier listing every distinct atomic Story
+    linked under this macro thread, with publisher coverage & chronology.
+    """
+    sl = get_object_or_404(
+        Storyline.objects.select_related("primary_category"),
+        slug=storyline_slug,
+    )
+    member_stories = list(
+        sl.stories.prefetch_related("categories")
+        .order_by("-independent_count", "-first_seen_at")[:40]
+    )
+    cards = _card_articles([s.pk for s in member_stories])
+    stories_payload = []
+    for s in member_stories:
+        c = cards.get(s.pk, {})
+        stories_payload.append({
+            "id": s.id,
+            "slug": s.slug,
+            "title": s.title,
+            "summary": s.summary,
+            "status": s.status,
+            "independent_count": s.independent_count,
+            "original_reporting_count": min(
+                getattr(s, "original_reporting_count", s.independent_count),
+                s.independent_count,
+            ),
+            "source_count": s.source_count,
+            "first_seen_at": s.first_seen_at.isoformat(),
+            "last_updated_at": s.last_updated_at.isoformat(),
+            "image_url": c.get("image_url"),
+            "image_credit": c.get("image_credit"),
+            "sources": c.get("sources", []),
+            "framing_preview": c.get("framing_preview", []),
+            "categories": topic_slugs(s),
+        })
+    return {
+        "id": sl.id,
+        "slug": sl.slug,
+        "title": sl.title,
+        "summary": sl.summary,
+        "primary_category": sl.primary_category.slug if sl.primary_category_id else None,
+        "story_count": len(stories_payload),
+        "independent_outlet_count": sl.independent_outlet_count,
+        "first_seen_at": sl.first_seen_at.isoformat(),
+        "last_updated_at": sl.last_updated_at.isoformat(),
+        "stories": stories_payload,
+    }
 
 
 # ==========================================================================
@@ -1953,6 +2106,32 @@ def admin_split_story(request, story_slug: str, payload: SplitStoryRequest):
 
     invalidate_story(story.slug)
     invalidate_story(new_story.slug)
+    # V6 Feedback Flywheel: persist gold negative pair(s) so `calibrate_clustering_model`
+    # learns automatically from editorial split overrides.
+    try:
+        from core.clustering import _cosine_lists, _log_clustering_decision
+
+        remaining_lead = story.articles.order_by("published_date", "id").first()
+        if remaining_lead is not None:
+            for moved_art in to_move[:4]:
+                _log_clustering_decision(
+                    source=ClusteringDecisionLog.DecisionSource.EDITORIAL_SPLIT,
+                    title_a=remaining_lead.title,
+                    title_b=moved_art.title,
+                    excerpt_a=remaining_lead.excerpt or "",
+                    excerpt_b=moved_art.excerpt or "",
+                    raw_cosine=_cosine_lists(remaining_lead.embedding, moved_art.embedding),
+                    cross_encoder_score=None,
+                    llm_verdict=False,
+                    final_matched=False,
+                    final_score=0.0,
+                    stage="editorial_override_split",
+                    reasons=[payload.reason or "editorial_split"],
+                    story_slug_a=story.slug,
+                    story_slug_b=new_story.slug,
+                )
+    except Exception:
+        logger.debug("Editorial split feedback log skipped", exc_info=True)
     _record_editorial_audit(
         action="split",
         summary=f"Split {len(to_move)} article(s) from '{story.slug}' into '{new_story.slug}'",
@@ -1985,6 +2164,12 @@ def admin_merge_stories(request, payload: MergeStoriesRequest):
 
     source_story = get_object_or_404(Story, slug=payload.source_slug)
     target_story = get_object_or_404(Story, slug=payload.target_slug)
+    src_title = source_story.title
+    src_summary = source_story.summary or ""
+    src_emb = source_story.embedding
+    tgt_title = target_story.title
+    tgt_summary = target_story.summary or ""
+    tgt_emb = target_story.embedding
 
     with transaction.atomic():
         moved = source_story.articles.update(story=target_story)
@@ -1993,6 +2178,28 @@ def admin_merge_stories(request, payload: MergeStoriesRequest):
 
     invalidate_story(payload.source_slug)
     invalidate_story(target_story.slug)
+    # V6 Feedback Flywheel: persist gold positive pair for calibrator & evals.
+    try:
+        from core.clustering import _cosine_lists, _log_clustering_decision
+
+        _log_clustering_decision(
+            source=ClusteringDecisionLog.DecisionSource.EDITORIAL_MERGE,
+            title_a=tgt_title,
+            title_b=src_title,
+            excerpt_a=tgt_summary,
+            excerpt_b=src_summary,
+            raw_cosine=_cosine_lists(tgt_emb, src_emb),
+            cross_encoder_score=None,
+            llm_verdict=True,
+            final_matched=True,
+            final_score=1.0,
+            stage="editorial_override_merge",
+            reasons=[payload.reason or "editorial_merge"],
+            story_slug_a=target_story.slug,
+            story_slug_b=payload.source_slug,
+        )
+    except Exception:
+        logger.debug("Editorial merge feedback log skipped", exc_info=True)
     _record_editorial_audit(
         action="merge",
         summary=f"Merged '{payload.source_slug}' ({moved} article(s)) into '{target_story.slug}'",
@@ -2011,6 +2218,41 @@ def admin_merge_stories(request, payload: MergeStoriesRequest):
         "moved_articles": moved,
         "target_independent_count": target_story.independent_count,
         "reason": payload.reason,
+    }
+
+
+@api.get("/admin/clustering/decisions", auth=AdminApiKey(), response=dict)
+def admin_clustering_decisions(request, source: Optional[str] = None, limit: int = 50):
+    """
+    Admin audit view of V6 borderline clustering decisions, reconciler splits/merges,
+    and persisted gold editorial override pairs feeding the calibrator flywheel.
+    """
+    limit = min(max(limit, 1), 200)
+    qs = ClusteringDecisionLog.objects.all()
+    if source:
+        qs = qs.filter(source=source)
+    rows = list(qs.order_by("-created_at")[:limit])
+    return {
+        "count": len(rows),
+        "entries": [
+            {
+                "id": r.id,
+                "source": r.source,
+                "title_a": r.title_a,
+                "title_b": r.title_b,
+                "raw_cosine": r.raw_cosine,
+                "cross_encoder_score": r.cross_encoder_score,
+                "llm_verdict": r.llm_verdict,
+                "final_matched": r.final_matched,
+                "final_score": r.final_score,
+                "stage": r.stage,
+                "reasons": r.reasons,
+                "story_slug_a": r.story_slug_a,
+                "story_slug_b": r.story_slug_b,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ],
     }
 
 

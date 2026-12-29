@@ -13,6 +13,26 @@ export interface EvalCaseResult {
   failures: string[];
 }
 
+export interface ClusteringBenchmarkSummary {
+  architecture: string;
+  pair_benchmark_size: number;
+  cluster_wave_count: number;
+  cluster_wave_articles: number;
+  calibrator_version?: string | null;
+  calibrator_trained_at?: string | null;
+  calibrator_cv_metrics?: {
+    precision?: number;
+    recall?: number;
+    f1?: number;
+    tp?: number;
+    fp?: number;
+    fn?: number;
+  };
+  editorial_gold_labels: number;
+  reconciler_actions_logged: number;
+  active_storylines: number;
+}
+
 export interface EvalScorecardResponse {
   generated_at?: string;
   cached?: boolean;
@@ -30,6 +50,7 @@ export interface EvalScorecardResponse {
     contradiction_detection_rate: number;
     security_and_contract_rate: number;
   };
+  clustering_benchmark?: ClusteringBenchmarkSummary;
   cases: EvalCaseResult[];
 }
 

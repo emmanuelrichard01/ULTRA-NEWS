@@ -401,6 +401,41 @@ RETENTION_ARTICLE_PAYLOAD_DAYS = int(os.environ.get('RETENTION_ARTICLE_PAYLOAD_D
 RETENTION_UNCORROBORATED_STORY_DAYS = int(
     os.environ.get('RETENTION_UNCORROBORATED_STORY_DAYS', '90')
 )
+# Borderline clustering telemetry rows (auto_borderline); editorial gold labels
+# are retained for calibration & regression benchmarks.
+RETENTION_CLUSTERING_LOG_DAYS = int(
+    os.environ.get('RETENTION_CLUSTERING_LOG_DAYS', '14')
+)
+
+# ==========================================================================
+# V6: Hybrid Event-Resolution Clustering & Storylines
+# ==========================================================================
+# Cross-encoder & LLM event judge default OFF so the 512 MB read-mostly API
+# host never loads reranker weights or spends LLM quota on hot paths. Batch
+# ingestion (GitHub Actions: 7 GB RAM, 4 cores) opts in via environment vars.
+CLUSTERING_CROSS_ENCODER_ENABLED = (
+    os.environ.get('CLUSTERING_CROSS_ENCODER_ENABLED', '0') == '1'
+)
+CLUSTERING_CROSS_ENCODER_MODEL = os.environ.get(
+    'CLUSTERING_CROSS_ENCODER_MODEL',
+    'Xenova/ms-marco-MiniLM-L-12-v2',
+)
+CLUSTERING_LLM_JUDGE_ENABLED = (
+    os.environ.get('CLUSTERING_LLM_JUDGE_ENABLED', '0') == '1'
+)
+CLUSTERING_LLM_JUDGE_MODEL = os.environ.get(
+    'CLUSTERING_LLM_JUDGE_MODEL',
+    'gemini-3.5-flash-lite',
+)
+CLUSTERING_LLM_JUDGE_MAX_CALLS = int(
+    os.environ.get('CLUSTERING_LLM_JUDGE_MAX_CALLS', '12')
+)
+CLUSTERING_HYBRID_RECALL_ENABLED = (
+    os.environ.get('CLUSTERING_HYBRID_RECALL_ENABLED', '1') == '1'
+)
+CLUSTERING_DECISION_LOG_ENABLED = (
+    os.environ.get('CLUSTERING_DECISION_LOG_ENABLED', '1') == '1'
+)
 
 # ==========================================================================
 # Observability

@@ -408,11 +408,16 @@ def cluster_pending_articles(fetch_results=None, deadline_seconds=None):
     try:
         # Bounded batch: the lock expires after 5 minutes, so a run must finish
         # well inside that. Leftovers are picked up by the next cycle.
-        pending_articles = (
+        pending_articles = list(
             Article.objects.filter(story__isnull=True)
             .select_related('source')
             .order_by('published_date')[:MAX_ARTICLES_PER_CLUSTER_RUN]
         )
+
+        # V6: Batch-embed all unembedded pending articles in one ONNX pass
+        # (~4x faster than calling model.embed([text]) per article).
+        from core.clustering import batch_embed_articles
+        batch_embed_articles(pending_articles)
 
         processed = 0
         stories_touched = set()

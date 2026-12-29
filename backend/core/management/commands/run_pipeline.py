@@ -140,6 +140,24 @@ class Command(BaseCommand):
             if not Article.objects.filter(story__isnull=True).exists():
                 break
 
+        self.stdout.write("Reconciling clusters & assembling storylines…")
+        reconcile_note = ""
+        try:
+            from core.reconciliation import reconcile_active_clusters
+
+            rec = reconcile_active_clusters(hours=72, dry_run=False, build_storylines=True)
+            reconcile_note = (
+                f", reconciled ({len(rec.splits)} split, {len(rec.merges)} merged, "
+                f"{rec.storylines_active} storylines)"
+            )
+            self.stdout.write(
+                f"  inspected {rec.stories_inspected} stories: "
+                f"{len(rec.splits)} splits, {len(rec.merges)} merges, "
+                f"{rec.storylines_active} storylines ({rec.storylines_stories_linked} linked)"
+            )
+        except Exception as e:  # noqa: BLE001 - reconciliation failure must never abort ingest
+            self.stderr.write(f"  reconciliation skipped: {str(e)[:160]}")
+
         self.stdout.write("Refreshing momentum…")
         from core.momentum import refresh_momentum
         momentum = refresh_momentum()
@@ -173,7 +191,7 @@ class Command(BaseCommand):
         elapsed = time.monotonic() - started
         self.stdout.write(self.style.SUCCESS(
             f"Pipeline complete in {elapsed:.1f}s — "
-            f"ingested {ingested} articles, {clustered.lower()}, "
+            f"ingested {ingested} articles, {clustered.lower()}{reconcile_note}, "
             f"momentum updated on {momentum['updated']} stories "
             f"({momentum['zeroed']} decayed to zero), "
             f"{synthesized} briefs written{audio_note}"

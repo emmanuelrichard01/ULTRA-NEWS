@@ -38,6 +38,48 @@ export interface StoryDetail {
    * Counted like corroboration: two feeds from one newsroom count once.
    */
   video_outlets?: number;
+  /** Optional parent developing Storyline slug (V6 two-level ontology). */
+  storyline_slug?: string | null;
+  storyline_title?: string | null;
+}
+
+export interface StorylineSummary {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  primary_category?: string | null;
+  story_count: number;
+  independent_outlet_count: number;
+  first_seen_at: string;
+  last_updated_at: string;
+}
+
+export interface StorylineSiblingStory {
+  id: number;
+  slug: string;
+  title: string;
+  summary?: string;
+  status: 'wire' | 'developing' | 'corroborated' | string;
+  independent_count: number;
+  original_reporting_count?: number;
+  source_count: number;
+  first_seen_at: string;
+  last_updated_at?: string;
+  image_url?: string | null;
+  image_credit?: string | null;
+  sources: string[];
+  framing_preview?: { source: string; title: string; url: string }[];
+  categories?: string[];
+}
+
+export interface StorylineDetail extends StorylineSummary {
+  stories: StorylineSiblingStory[];
+}
+
+export interface StorylinesResponse {
+  count: number;
+  items: (StorylineSummary & { top_stories: StorylineSiblingStory[] })[];
 }
 
 export interface StoryArticle {
@@ -59,6 +101,7 @@ export interface StoryArticle {
   wire_credit?: string | null;
   independence_group_id?: string | null;
   version_count?: number;
+  content_kind?: 'report' | 'digest' | 'live_blog' | 'commentary' | 'gallery' | string;
   source: {
     name: string;
     publisher?: string;
@@ -281,6 +324,8 @@ export interface StoryDetailFull extends Omit<StoryDetail, 'sources' | 'image_ur
   corrections?: ArticleCorrection[];
   audio?: BriefingAudio | null;
   spoken_segments?: SpokenSegment[];
+  storyline?: StorylineSummary | null;
+  storyline_stories?: StorylineSiblingStory[];
 }
 
 // ==========================================================================

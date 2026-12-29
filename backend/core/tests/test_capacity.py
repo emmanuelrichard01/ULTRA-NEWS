@@ -71,11 +71,15 @@ def test_retention_deletes_before_it_updates():
     calls = []
     with patch.object(retention, "delete_uncorroborated_stories", lambda d: calls.append("delete_stories") or 0), \
          patch.object(retention, "purge_raw_documents", lambda d: calls.append("purge_raw") or 0), \
+         patch.object(retention, "purge_clustering_decision_logs", lambda d: calls.append("purge_logs") or 0), \
+         patch.object(retention, "prune_empty_storylines", lambda d: calls.append("prune_storylines") or 0), \
          patch.object(retention, "clear_stale_article_payloads", lambda d: calls.append("update_payloads") or 0), \
          patch("core.storage.vacuum", lambda tables: calls.append("vacuum") or []):
         retention.run_retention(dry_run=False)
 
-    assert calls == ["delete_stories", "purge_raw", "vacuum", "update_payloads"]
+    assert calls == [
+        "delete_stories", "purge_raw", "purge_logs", "prune_storylines", "vacuum", "update_payloads"
+    ]
 
 
 def test_one_failing_step_does_not_skip_the_others():
@@ -90,6 +94,8 @@ def test_one_failing_step_does_not_skip_the_others():
 
     with patch.object(retention, "delete_uncorroborated_stories", lambda d: ran.append("delete") or 7), \
          patch.object(retention, "purge_raw_documents", lambda d: ran.append("purge") or 3), \
+         patch.object(retention, "purge_clustering_decision_logs", lambda d: 0), \
+         patch.object(retention, "prune_empty_storylines", lambda d: 0), \
          patch.object(retention, "clear_stale_article_payloads", failing_update), \
          patch("core.storage.vacuum", lambda tables: []), \
          pytest.raises(retention.RetentionIncomplete) as exc:

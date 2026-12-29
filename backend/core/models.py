@@ -216,6 +216,38 @@ class Category(models.Model):
         return self.name
 
 
+class Storyline(models.Model):
+    """
+    V6: Macro developing saga / ongoing thread linking multiple distinct atomic
+    `Story` clusters (e.g. "2026 U.S.–Cuba Military Crisis" grouping "UN Security
+    Council emergency meeting", "Experts question Cuban drone claims", and
+    "Cuba vows defiance") WITHOUT fusing their claim ledgers or corrupting
+    event-level corroboration counts.
+    """
+    title = models.CharField(max_length=300)
+    slug = models.SlugField(max_length=300, unique=True)
+    summary = models.TextField(blank=True, default='')
+    primary_category = models.ForeignKey(
+        Category, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='storylines',
+    )
+    embedding = VectorField(dimensions=384, null=True, blank=True)
+    story_count = models.PositiveIntegerField(default=0)
+    independent_outlet_count = models.PositiveIntegerField(default=0)
+    first_seen_at = models.DateTimeField()
+    last_updated_at = models.DateTimeField(auto_now=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ['-last_updated_at', '-story_count']
+        indexes = [
+            models.Index(fields=['is_active', '-last_updated_at'], name='storyline_active_updated_idx'),
+        ]
+
+    def __str__(self):
+        return self.title
+
+
 class Story(models.Model):
     """
     V3: Represents a real-world event/story cluster.
@@ -307,6 +339,11 @@ class Story(models.Model):
         help_text="The story's main topic by publisher consensus (core.topics.story_topics). "
                   "Listed first wherever topics are shown.",
     )
+    storyline = models.ForeignKey(
+        Storyline, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='stories',
+        help_text="Optional macro developing saga linking distinct atomic stories without fusing their claim ledgers.",
+    )
     embedding = VectorField(dimensions=384, null=True, blank=True)
     # V3 Phase 3: centroid_embedding = VectorField(dimensions=768) — deferred
 
@@ -365,6 +402,13 @@ class Story(models.Model):
 
 
 class Article(models.Model):
+    class ContentKind(models.TextChoices):
+        REPORT = 'report', 'News Report'
+        DIGEST = 'digest', 'Digest / Roundup'
+        LIVE_BLOG = 'live_blog', 'Live Blog'
+        COMMENTARY = 'commentary', 'Opinion / Analysis'
+        GALLERY = 'gallery', 'Photo / Video Gallery'
+
     title = models.CharField(max_length=500)
     slug = models.SlugField(max_length=500, unique=True, blank=True)
     source = models.ForeignKey(Source, on_delete=models.CASCADE, related_name='articles')
@@ -437,6 +481,13 @@ class Article(models.Model):
     version_count = models.PositiveSmallIntegerField(
         default=1,
         help_text="Number of captured revisions for this article (1 = initial capture; >1 = updated/corrected).",
+    )
+    content_kind = models.CharField(
+        max_length=24,
+        choices=ContentKind.choices,
+        default=ContentKind.REPORT,
+        db_index=True,
+        help_text="Editorial format classification isolating multi-topic digests, live blogs, galleries, and opinion pieces from single-event centroids.",
     )
     # V3: Full-text search with stored vector + GIN index
     search_vector = SearchVectorField(null=True)
@@ -775,5 +826,52 @@ class ClaimEvidence(models.Model):
 
     def __str__(self):
         return f"ClaimEvidence(claim={self.claim_id}, art={self.article_id}, {self.stance})"
+
+
+class ClusteringDecisionLog(models.Model):
+    """
+    V6: Compact audit ledger of borderline clustering decisions, post-hoc
+    reconciliation merges/splits, and human editorial overrides (`/admin/stories/*`).
+
+    Editorial split/merge rows act as permanent gold feedback labels exported
+    into the regression suite & pairwise logistic calibrator; automated
+    borderline telemetry is retention-pruned after `RETENTION_CLUSTERING_LOG_DAYS`.
+    """
+    class DecisionSource(models.TextChoices):
+        AUTO_BORDERLINE = 'auto_borderline', 'Automated Borderline'
+        RECONCILER_MERGE = 'reconciler_merge', 'Reconciler Merge'
+        RECONCILER_SPLIT = 'reconciler_split', 'Reconciler Split'
+        EDITORIAL_MERGE = 'editorial_merge', 'Editorial Merge (Gold +)'
+        EDITORIAL_SPLIT = 'editorial_split', 'Editorial Split (Gold -)'
+
+    source = models.CharField(
+        max_length=24,
+        choices=DecisionSource.choices,
+        default=DecisionSource.AUTO_BORDERLINE,
+        db_index=True,
+    )
+    title_a = models.CharField(max_length=500)
+    title_b = models.CharField(max_length=500)
+    excerpt_a = models.CharField(max_length=260, blank=True, default='')
+    excerpt_b = models.CharField(max_length=260, blank=True, default='')
+    raw_cosine = models.FloatField(default=0.0)
+    cross_encoder_score = models.FloatField(null=True, blank=True)
+    llm_verdict = models.BooleanField(null=True, blank=True)
+    final_matched = models.BooleanField(default=False)
+    final_score = models.FloatField(default=0.0)
+    stage = models.CharField(max_length=48, blank=True, default='')
+    reasons = models.JSONField(default=list, blank=True)
+    story_slug_a = models.CharField(max_length=200, blank=True, default='')
+    story_slug_b = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['source', '-created_at'], name='clusterlog_source_created_idx'),
+        ]
+
+    def __str__(self):
+        return f"ClusteringDecisionLog({self.source}, matched={self.final_matched}, cos={self.raw_cosine:.3f})"
 
 

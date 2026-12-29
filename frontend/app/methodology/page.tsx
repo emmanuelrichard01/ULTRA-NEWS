@@ -291,6 +291,81 @@ export default async function MethodologyPage() {
       {/* 3. Live Continuous Evaluation Scorecard */}
       <EvalScorecard scorecard={scorecard} apiBase={apiBase} />
 
+      {scorecard?.clustering_benchmark && (
+        <section
+          id="clustering-v6"
+          aria-labelledby="clustering-v6-heading"
+          className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
+        >
+          <p className="eyebrow">V6 Hybrid Event Resolution</p>
+          <h2
+            id="clustering-v6-heading"
+            className="text-display-lg font-display mt-1 text-[var(--foreground)]"
+          >
+            Event clustering &amp; two-level storyline separation
+          </h2>
+          <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
+            Articles pass through content-class hygiene (isolating daily recaps and commentary),
+            dual-channel hybrid recall (pgvector HNSW with Article Max-Sim + Postgres GIN FTS),
+            batched ONNX cross-encoder reranking, narrow-band LLM adjudication, and complete-linkage
+            graph reconciliation—keeping atomic claim ledgers pure while linking broader developing
+            sagas as Storylines.
+          </p>
+
+          <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <EditorialCard tone="elevated" surfaceClassName="p-4">
+              <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                Labeled Pairs
+              </dt>
+              <dd className="font-display mt-1 text-[28px] leading-none tabular-nums text-[var(--foreground)]">
+                {scorecard.clustering_benchmark.pair_benchmark_size}
+              </dd>
+              <dd className="font-data mt-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
+                pairwise regression suite
+              </dd>
+            </EditorialCard>
+
+            <EditorialCard tone="elevated" surfaceClassName="p-4">
+              <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                Cluster Waves
+              </dt>
+              <dd className="font-display mt-1 text-[28px] leading-none tabular-nums text-[var(--verified-teal)]">
+                {scorecard.clustering_benchmark.cluster_wave_count}
+              </dd>
+              <dd className="font-data mt-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
+                B-Cubed F1 &amp; ARI gated
+              </dd>
+            </EditorialCard>
+
+            <EditorialCard tone="elevated" surfaceClassName="p-4">
+              <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                Calibrator CV
+              </dt>
+              <dd className="font-display mt-1 text-[28px] leading-none tabular-nums text-[var(--foreground)]">
+                {scorecard.clustering_benchmark.calibrator_cv_metrics?.precision != null
+                  ? `${Math.round(scorecard.clustering_benchmark.calibrator_cv_metrics.precision * 100)}%`
+                  : '—'}
+              </dd>
+              <dd className="font-data mt-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
+                5-fold precision
+              </dd>
+            </EditorialCard>
+
+            <EditorialCard tone="elevated" surfaceClassName="p-4">
+              <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                Active Storylines
+              </dt>
+              <dd className="font-display mt-1 text-[28px] leading-none tabular-nums text-[var(--accent)]">
+                {scorecard.clustering_benchmark.active_storylines}
+              </dd>
+              <dd className="font-data mt-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
+                {scorecard.clustering_benchmark.editorial_gold_labels} gold override labels
+              </dd>
+            </EditorialCard>
+          </dl>
+        </section>
+      )}
+
       {/* 4. Wire Syndication Collapse & Sensitive Claims */}
       {method && (
         <section

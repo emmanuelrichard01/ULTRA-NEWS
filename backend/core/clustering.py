@@ -1,11 +1,12 @@
 import logging
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -20,39 +21,14 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-# How many nearest stories pgvector returns for exact re-scoring. The ANN index
-# gives us an ordered shortlist; we still verify each one against the threshold
-# and the time window, so this only needs to be wide enough that the true match
-# can't fall outside it.
+# How many nearest stories pgvector returns for exact re-scoring.
 ANN_CANDIDATE_LIMIT = 25
+ARTICLE_MAXSIM_LIMIT = 20
+LEXICAL_CANDIDATE_LIMIT = 15
 
-# Cosine similarity above which two headlines are treated as the same event.
-#
-# Calibrated against a live 500-article corpus (see `manage.py
-# calibrate_threshold`), not against hand-picked pairs alone. Measured on
-# BAAI/bge-small-en-v1.5:
-#
-#   same event, wire syndication    0.806, 0.931, 0.960   <- the common case
-#   same event, heavy paraphrase    0.727, 0.766          <- rare
-#   different event, same topic     0.465, 0.578, 0.656, 0.730
-#
-# These classes OVERLAP. Two unrelated AI opinion pieces score 0.730, above the
-# 0.727 scored by a genuine paraphrase pair. No threshold separates them, so the
-# choice is which error to make — and for a product whose entire claim is
-# verification, a false merge is far more damaging than a missed one. A missed
-# merge shows up as two single-source Wire entries; a false merge fabricates a
-# "corroborated" story out of unrelated events.
-#
-# 0.80 clears every observed different-event pair and sits at the floor of the
-# wire-syndication band. Sweeping the real corpus, it is the lowest value whose
-# largest cluster is still a single genuine event (6 articles); at 0.78 a
-# separate Russian drone incident is absorbed, and at 0.68 the largest cluster
-# reaches 112 articles of unrelated geopolitics.
-#
-# Known limitation: vocabulary-divergent paraphrases ("CBN" vs "Apex Bank") fall
-# below this and stay unclustered. That is a recall ceiling of the embedding
-# model on short headlines, not a tuning mistake — see
-# core/tests/test_embedding_scorer.py.
+# Cosine similarity above which two headlines are treated as the same event in
+# the single-stage baseline. Two-stage & V6 hybrid verification uses
+# `core.event_verifier`.
 EMBEDDING_MATCH_THRESHOLD = 0.80
 
 # Jaccard over-penalises the length asymmetry that is normal between headlines,
@@ -60,10 +36,11 @@ EMBEDDING_MATCH_THRESHOLD = 0.80
 # TokenOverlapScorer for the rationale.
 TOKEN_MATCH_THRESHOLD = 0.50
 
-# Clustering only ever compares against stories this recent.
+# Clustering only ever compares against stories active inside this window.
 CANDIDATE_WINDOW = timedelta(days=7)
 
 _embedding_model = None
+
 
 def get_embedding_model():
     global _embedding_model
@@ -84,6 +61,46 @@ def embed_text(text: str) -> list[float] | None:
     return [float(x) for x in embeddings[0]]
 
 
+def batch_embed_articles(articles: list[Article], batch_size: int = 64) -> int:
+    """
+    Batch-embed pending articles and populate `content_kind` in one ONNX pass.
+
+    Replaces serial per-article `model.embed([text])` calls inside the
+    clustering loop (~4x faster on CPU runners) and strips noisy wrapper tags
+    ("VIDEO:", "FULL LIST:", newsletter boilerplate) before embedding.
+    """
+    from core.event_verifier import classify_content_kind, clean_headline_for_embedding
+
+    if not articles:
+        return 0
+
+    for art in articles:
+        art.content_kind = classify_content_kind(art.title, art.excerpt or "", art.url or "")
+
+    model = get_embedding_model()
+    if not model:
+        return 0
+
+    to_embed: list[Article] = []
+    texts: list[str] = []
+    for art in articles:
+        if art.embedding is None:
+            txt = clean_headline_for_embedding(art.title, art.excerpt or "")
+            if txt:
+                to_embed.append(art)
+                texts.append(txt)
+
+    if not to_embed:
+        return 0
+
+    vectors = list(model.embed(texts, batch_size=batch_size))
+    count = 0
+    for art, vec in zip(to_embed, vectors, strict=False):
+        art.embedding = [float(x) for x in vec]
+        count += 1
+    return count
+
+
 def compute_velocity(independent_count: int, first_seen_at) -> float:
     """
     Independent publishers per hour since the story broke.
@@ -97,6 +114,7 @@ def compute_velocity(independent_count: int, first_seen_at) -> float:
         return float(independent_count)
     return independent_count / hours_alive
 
+
 STOPWORDS = {
     'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves', 'you', 'your', 'yours',
     'yourself', 'yourselves', 'he', 'him', 'his', 'himself', 'she', 'her', 'hers',
@@ -109,12 +127,15 @@ STOPWORDS = {
     'in', 'out', 'on', 'off', 'over', 'under', 'again', 'further', 'then', 'once', 'here',
     'there', 'when', 'where', 'why', 'how', 'all', 'any', 'both', 'each', 'few', 'more',
     'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so',
-    'than', 'too', 'very', 's', 't', 'can', 'will', 'just', 'don', 'should', 'now'
+    'than', 'too', 'very', 's', 't', 'can', 'will', 'just', 'don', 'should', 'now',
+    'says', 'said', 'say', 'amid', 'new', 'report', 'reports', 'live', 'video', 'watch',
 }
+
 
 class ClusterScorer(Protocol):
     """Returns 0.0-1.0: how likely `candidate` belongs to the same real-world event as `existing`."""
     def similarity(self, candidate: Article, existing: Story) -> float: ...
+
 
 # A shorter headline must still share this many content words to count as a match,
 # which stops two-word titles scoring 1.0 off a single incidental token.
@@ -127,30 +148,20 @@ class TokenOverlapScorer:
     dependency, no API cost. Compares stemmed titles within a 72-hour window.
 
     Scored with the overlap coefficient — |A n B| / min(|A|, |B|) — rather than
-    Jaccard. Headlines covering one event routinely differ a lot in length
-    ("Central Bank Keeps Rates Unchanged" vs "Central Bank Holds Rates Steady
-    Amid Inflation Concerns"), and Jaccard divides by the union, so those extra
-    words in the longer headline actively push a true match *down*. That pair
-    scores 0.30 under Jaccard — below the 0.35 threshold the code used, so the
-    lexical path could not cluster real headlines at all. Overlap coefficient
-    scores it 0.60, and different-event pairs sharing an entity stay well under
-    the threshold because they share only that entity.
+    Jaccard.
     """
 
     def _token_set(self, text: str) -> set:
-        # Lowercase, strip punctuation
         words = re.findall(r'\b\w+\b', text.lower())
         tokens = set()
         for w in words:
             if w not in STOPWORDS:
-                # Basic stemming (remove trailing 's')
                 if w.endswith('s') and len(w) > 3:
                     w = w[:-1]
                 tokens.add(w)
         return tokens
 
     def similarity(self, candidate: Article, existing: Story) -> float:
-        # Time window check (72 hours)
         window = timedelta(hours=72)
         if abs(candidate.published_date - existing.first_seen_at) > window:
             return 0.0
@@ -167,26 +178,26 @@ class TokenOverlapScorer:
 
         return shared / min(len(a), len(b))
 
+
 class EmbeddingScorer:
-    """Phase 3: Semantic embedding clustering via fastembed."""
+    """Phase 3+: Semantic embedding clustering via fastembed."""
     def similarity(self, candidate: Article, existing: Story) -> float:
-        # Time window check (72 hours)
         window = timedelta(hours=72)
         if abs(candidate.published_date - existing.first_seen_at) > window:
             return 0.0
-            
-        if not candidate.embedding or not existing.embedding:
+
+        if candidate.embedding is None or existing.embedding is None:
             return 0.0
-            
-        a = np.array(candidate.embedding)
-        b = np.array(existing.embedding)
+
+        a = np.asarray(candidate.embedding, dtype=float)
+        b = np.asarray(existing.embedding, dtype=float)
         norm_a = np.linalg.norm(a)
         norm_b = np.linalg.norm(b)
         if norm_a == 0 or norm_b == 0:
             return 0.0
-            
-        # Cosine similarity
+
         return float(np.dot(a, b) / (norm_a * norm_b))
+
 
 def compute_tier(independent_count: int, velocity: float, has_primary_source: bool) -> str:
     """
@@ -196,13 +207,6 @@ def compute_tier(independent_count: int, velocity: float, has_primary_source: bo
       - 3+ independent domains → CORROBORATED (Reporting feed)
       - 2 independent domains  → DEVELOPING (Developing feed)
       - 1 source               → WIRE (The Wire feed)
-
-    Velocity is a *ranking* signal WITHIN a tier, never a tier-promotion
-    signal. A single-source story with high velocity is still Wire —
-    it's just a highly-active Wire story that ranks higher in the feed.
-
-    This prevents the inflation bug where every new story (1 source,
-    velocity=0.0) was incorrectly promoted to Developing.
     """
     if independent_count >= 3:
         return Story.Status.CORROBORATED
@@ -210,43 +214,237 @@ def compute_tier(independent_count: int, velocity: float, has_primary_source: bo
     if independent_count >= 2:
         return Story.Status.DEVELOPING
 
-    # Single source — always Wire, regardless of velocity
     return Story.Status.WIRE
+
+
+def _cosine_lists(a, b) -> float:
+    if np is None or a is None or b is None:
+        return 0.0
+    va = np.asarray(a, dtype=float)
+    vb = np.asarray(b, dtype=float)
+    if va.shape != vb.shape:
+        return 0.0
+    denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
+    return float(np.dot(va, vb) / denom) if denom > 0 else 0.0
+
+
+def _set_hnsw_search_params() -> None:
+    """
+    Prevent pgvector HNSW post-filtering recall drop.
+
+    By default pgvector visits only `hnsw.ef_search = 40` global neighbors
+    BEFORE applying `WHERE last_updated_at >= recent_window`. On a multi-week
+    archive, historical stories can consume all 40 slots and silently drop
+    recent matches. Raising `ef_search` and enabling `hnsw.iterative_scan`
+    (pgvector 0.8+) fixes this at negligible query cost.
+    """
+    if connection.vendor != "postgresql":
+        return
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("SET LOCAL hnsw.ef_search = 100")
+    except Exception:
+        pass
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+    except Exception:
+        # pgvector < 0.8 does not expose hnsw.iterative_scan; ef_search=100 still applies.
+        pass
+
+
+def _build_lexical_query_string(title: str) -> str:
+    """
+    Build a high-signal OR websearch query from a headline's distinctive tokens
+    for Stage-1 sparse GIN lexical recall (`article_search_gin_idx`).
+    """
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'-]{2,}", title or "")
+    scored: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for w in words:
+        low = w.lower().strip("'-")
+        if len(low) < 3 or low in STOPWORDS or low in seen:
+            continue
+        seen.add(low)
+        # Prioritize numbers, acronyms, and capitalized proper nouns.
+        weight = 3 if (any(c.isdigit() for c in w) or w.isupper()) else (2 if w[0].isupper() else 1)
+        scored.append((weight, low))
+    scored.sort(key=lambda item: (-item[0], -len(item[1])))
+    top_terms = [tok for _, tok in scored[:6]]
+    if len(top_terms) < 2:
+        return ""
+    return " OR ".join(top_terms)
+
+
+@dataclass
+class _HybridCandidate:
+    story: Story
+    raw_cosine: float
+    lexical_hit: bool = False
+    best_member_title: str = ""
+    best_member_excerpt: str = ""
+
+
+_STORY_ONLY_FIELDS = (
+    'id', 'title', 'slug', 'summary', 'first_seen_at', 'last_updated_at',
+    'source_count', 'independent_count', 'original_reporting_count',
+    'synthesis_status', 'synthesis_source_count', 'synthesis_independent_count',
+    'synthesized_at', 'status', 'embedding',
+)
+
 
 def _candidate_stories(article: Article, use_ann: bool):
     """
-    Shortlist the stories worth scoring against this article.
-
-    With embeddings we let pgvector narrow the field and annotate each candidate
-    with the cosine distance it already computed while ordering. Cosine similarity
-    is then just `1 - distance`, so no vector maths happens in Python at all.
-
-    Two things this replaces:
-      - Loading every story from the last 7 days *with*
-        `prefetch_related('articles__source')` and running a Python cosine loop
-        over all of them — O(articles x stories) per cycle, hydrating whole
-        clusters that were about to be discarded.
-      - Recomputing, per candidate, the exact distance the database had just
-        calculated: two 384-float lists converted to numpy arrays 25 times per
-        article. That conversion dominated the clustering loop.
+    Shortlist the stories worth scoring against this article (legacy single-channel
+    helper retained for callers/tests inspecting ANN candidates directly).
     """
     recent_window = article.published_date - CANDIDATE_WINDOW
     qs = Story.objects.filter(first_seen_at__gte=recent_window)
 
     if use_ann and article.embedding is not None:
         from pgvector.django import CosineDistance
+
+        _set_hnsw_search_params()
         return (
             qs.filter(embedding__isnull=False)
             .annotate(_distance=CosineDistance('embedding', article.embedding))
-            .only('id', 'title', 'slug', 'summary', 'first_seen_at', 'source_count',
-                  'independent_count', 'original_reporting_count', 'synthesis_status',
-                  'synthesis_source_count', 'synthesis_independent_count', 'synthesized_at',
-                  'status', 'embedding')
+            .only(*_STORY_ONLY_FIELDS)
             .order_by('_distance')[:ANN_CANDIDATE_LIMIT]
         )
 
-    # Lexical fallback: scoring only reads title and first_seen_at.
-    return qs.only('id', 'title', 'first_seen_at', 'embedding')
+    return qs.only('id', 'title', 'first_seen_at', 'last_updated_at', 'embedding')
+
+
+def _candidate_stories_hybrid(article: Article) -> list[_HybridCandidate]:
+    """
+    Stage-1 Multi-Channel Hybrid Candidate Generation (V6):
+
+      Channel A1: Story centroid HNSW (top-25 active stories, `ef_search=100`
+                  + `iterative_scan=strict_order`).
+      Channel A2: Recent clustered Article Max-Sim HNSW (top-20 member articles
+                  within ±5 days) → catches multi-angle / drifted stories where
+                  an incoming report closely matches a specific member article
+                  even if the cluster mean shifted.
+      Channel B:  Sparse lexical GIN FTS over `Article.search_vector` (already
+                  indexed by `article_search_gin_idx`) → surfaces vocabulary-
+                  divergent or rare-entity pairs that score 0.58–0.70 dense
+                  cosine so Stage-2/3 can inspect them.
+    """
+    from pgvector.django import CosineDistance
+
+    _set_hnsw_search_params()
+    recent_window = article.published_date - CANDIDATE_WINDOW
+    article_lo = article.published_date - timedelta(hours=120)
+    article_hi = article.published_date + timedelta(hours=120)
+
+    by_story_id: dict[int, _HybridCandidate] = {}
+
+    # Channel A1: Story centroid HNSW
+    centroid_qs = (
+        Story.objects.filter(first_seen_at__gte=recent_window, embedding__isnull=False)
+        .annotate(_distance=CosineDistance('embedding', article.embedding))
+        .only(*_STORY_ONLY_FIELDS)
+        .order_by('_distance')[:ANN_CANDIDATE_LIMIT]
+    )
+    for story in centroid_qs:
+        cos = max(0.0, 1.0 - float(story._distance))
+        by_story_id[story.id] = _HybridCandidate(
+            story=story,
+            raw_cosine=cos,
+            lexical_hit=False,
+        )
+
+    if not getattr(settings, "CLUSTERING_HYBRID_RECALL_ENABLED", True):
+        return sorted(by_story_id.values(), key=lambda c: c.raw_cosine, reverse=True)
+
+    # Channel A2: Recent clustered Article Max-Sim HNSW
+    extra_story_ids: dict[int, tuple[float, bool, str, str]] = {}
+    try:
+        member_rows = (
+            Article.objects.filter(
+                story__isnull=False,
+                embedding__isnull=False,
+                published_date__gte=article_lo,
+                published_date__lte=article_hi,
+            )
+            .exclude(content_kind=Article.ContentKind.DIGEST)
+            .annotate(_distance=CosineDistance('embedding', article.embedding))
+            .values_list('story_id', '_distance', 'title', 'excerpt')
+            .order_by('_distance')[:ARTICLE_MAXSIM_LIMIT]
+        )
+        for sid, dist, m_title, m_excerpt in member_rows:
+            if sid is None:
+                continue
+            cos = max(0.0, 1.0 - float(dist))
+            if sid in by_story_id:
+                cand = by_story_id[sid]
+                if cos > cand.raw_cosine:
+                    cand.raw_cosine = cos
+                    cand.best_member_title = m_title or ""
+                    cand.best_member_excerpt = m_excerpt or ""
+            else:
+                prev = extra_story_ids.get(sid)
+                if prev is None or cos > prev[0]:
+                    extra_story_ids[sid] = (cos, False, m_title or "", m_excerpt or "")
+    except Exception as e:
+        logger.debug("Channel A2 (Article Max-Sim HNSW) skipped: %s", e)
+
+    # Channel B: Sparse lexical GIN FTS via Article.search_vector
+    if connection.vendor == "postgresql":
+        lex_q = _build_lexical_query_string(article.title)
+        if lex_q:
+            try:
+                from django.contrib.postgres.search import SearchQuery, SearchRank
+                from django.db.models import F
+
+                sq = SearchQuery(lex_q, config='english', search_type='websearch')
+                lex_rows = (
+                    Article.objects.filter(
+                        story__isnull=False,
+                        published_date__gte=article_lo,
+                        published_date__lte=article_hi,
+                        search_vector=sq,
+                    )
+                    .exclude(content_kind=Article.ContentKind.DIGEST)
+                    .annotate(_rank=SearchRank(F('search_vector'), sq))
+                    .values_list('story_id', 'title', 'excerpt', 'embedding')
+                    .order_by('-_rank')[:LEXICAL_CANDIDATE_LIMIT]
+                )
+                for sid, m_title, m_excerpt, m_emb in lex_rows:
+                    if sid is None:
+                        continue
+                    cos = _cosine_lists(article.embedding, m_emb)
+                    if sid in by_story_id:
+                        cand = by_story_id[sid]
+                        cand.lexical_hit = True
+                        if cos > cand.raw_cosine:
+                            cand.raw_cosine = cos
+                            cand.best_member_title = m_title or ""
+                            cand.best_member_excerpt = m_excerpt or ""
+                    else:
+                        prev = extra_story_ids.get(sid)
+                        if prev is None or cos > prev[0]:
+                            extra_story_ids[sid] = (cos, True, m_title or "", m_excerpt or "")
+                        else:
+                            extra_story_ids[sid] = (prev[0], True, prev[2], prev[3])
+            except Exception as e:
+                logger.debug("Channel B (Lexical GIN FTS) skipped: %s", e)
+
+    if extra_story_ids:
+        fetched = Story.objects.filter(id__in=extra_story_ids.keys()).only(*_STORY_ONLY_FIELDS)
+        for story in fetched:
+            cos, is_lex, m_title, m_excerpt = extra_story_ids[story.id]
+            centroid_cos = _cosine_lists(article.embedding, story.embedding)
+            best_cos = max(cos, centroid_cos)
+            by_story_id[story.id] = _HybridCandidate(
+                story=story,
+                raw_cosine=best_cos,
+                lexical_hit=is_lex,
+                best_member_title=m_title if cos >= centroid_cos else "",
+                best_member_excerpt=m_excerpt if cos >= centroid_cos else "",
+            )
+
+    return sorted(by_story_id.values(), key=lambda c: c.raw_cosine, reverse=True)
 
 
 def _recount_cluster(story: Story) -> tuple[int, int, bool]:
@@ -254,8 +452,7 @@ def _recount_cluster(story: Story) -> tuple[int, int, bool]:
     Recompute (source_count, independent_count, has_primary_source) from the DB.
 
     independent_count is the number of distinct *publishers*, not distinct feed
-    URLs. Counting feeds meant two BBC feeds read as two independent
-    corroborations and falsely promoted the story to Developing.
+    URLs.
     """
     rows = story.articles.values_list(
         'source__publisher_domain', 'source__url', 'source__source_type'
@@ -271,13 +468,61 @@ def _recount_cluster(story: Story) -> tuple[int, int, bool]:
     return total, len(publishers), has_primary
 
 
+def recompute_weighted_centroid(story: Story) -> list[float] | None:
+    """
+    Recompute a Story's L2-normalized centroid giving **equal weight (1.0) per
+    unique independence group / publisher**, excluding multi-topic digests and
+    photo galleries so a single prolific outlet or wire syndicate cannot pull
+    the cluster vector away from original international reporting.
+    """
+    if np is None:
+        return story.embedding
+
+    rows = list(
+        story.articles.filter(embedding__isnull=False).values_list(
+            'embedding',
+            'independence_group_id',
+            'source__publisher_domain',
+            'source__url',
+            'content_kind',
+        )
+    )
+    if not rows:
+        return story.embedding
+
+    # Prefer hard-news reports over commentary/galleries when computing centroid.
+    report_rows = [r for r in rows if (r[4] or 'report') == Article.ContentKind.REPORT]
+    selected = report_rows if report_rows else [
+        r for r in rows if (r[4] or 'report') != Article.ContentKind.DIGEST
+    ] or rows
+
+    by_group: dict[str, list] = {}
+    for emb, indep_id, pub_domain, src_url, _kind in selected:
+        key = indep_id or pub_domain or src_url or "unknown"
+        by_group.setdefault(key, []).append(np.asarray(emb, dtype=float))
+
+    group_means = []
+    for vecs in by_group.values():
+        mean_v = np.mean(vecs, axis=0)
+        norm = float(np.linalg.norm(mean_v))
+        if norm > 0:
+            group_means.append(mean_v / norm)
+
+    if not group_means:
+        return story.embedding
+
+    merged = np.mean(group_means, axis=0)
+    norm = float(np.linalg.norm(merged))
+    if norm > 0:
+        merged = merged / norm
+    story.embedding = [float(x) for x in merged]
+    return story.embedding
+
+
 def _update_centroid(story: Story, article: Article) -> None:
     """
-    Fold the new article into the story's centroid as a running mean.
-
-    The centroid used to be frozen at whatever the first article's embedding was,
-    so as a cluster grew its stored vector drifted away from what the cluster
-    actually covered — degrading both future matching and /related.
+    Update the story's centroid using independence-group weighting so wire
+    syndicates and single-outlet follow-up bursts cannot dominate the centroid.
     """
     if np is None or article.embedding is None:
         return
@@ -285,30 +530,12 @@ def _update_centroid(story: Story, article: Article) -> None:
         story.embedding = article.embedding
         return
 
-    n = max(story.source_count, 1)
-    centroid = np.asarray(story.embedding, dtype=float)
-    incoming = np.asarray(article.embedding, dtype=float)
-    if centroid.shape != incoming.shape:
-        return
-
-    merged = (centroid * n + incoming) / (n + 1)
-    norm = np.linalg.norm(merged)
-    if norm > 0:
-        merged = merged / norm
-    story.embedding = [float(x) for x in merged]
+    recompute_weighted_centroid(story)
 
 
 def _assign_topics(article: Article) -> None:
     """
     Classify the article and attach the matching Category rows.
-
-    Two signals (core.topics): where the publisher filed it — URL section, RSS
-    categories, feed section, the outlet's beat — and what the text is about.
-    The evidence is kept on the article, because the story's topics are a
-    vote across its publishers (refresh_story_topics), not a union of tags.
-
-    Failures are swallowed deliberately: a classification problem must not stop
-    an article being clustered and published.
     """
     try:
         from core.models import Category
@@ -323,8 +550,6 @@ def _assign_topics(article: Article) -> None:
         )
         from core.services.scraper import is_commerce
 
-        # Coupon pages that predate the ingest filter get no topic, so they
-        # drop off every topic page.
         evidence = (
             {}
             if is_commerce(article.url, article.title)
@@ -342,11 +567,6 @@ def _assign_topics(article: Article) -> None:
 def refresh_story_topics(story: Story) -> None:
     """
     Re-decide a story's topics from every article in it, one vote per publisher.
-
-    Called whenever an article joins, so the topics can move as coverage does —
-    and can also shrink: an early off-angle report no longer tags the story
-    for good. The strongest topic becomes primary_category, listed first
-    wherever topics are shown.
     """
     try:
         from core.models import Category
@@ -368,36 +588,20 @@ def refresh_story_topics(story: Story) -> None:
         logger.warning("Story topic refresh failed for story %s: %s", story.pk, e)
 
 
-# A brief is only worth regenerating once this many NEW independent publishers
-# have joined. Another article from an outlet already in the cluster changes the
-# multi-source picture very little, and each regeneration is a full-price call.
 NEW_OUTLETS_BEFORE_RESYNTHESIS = 2
-
-# Floor on how often one story can be re-synthesised, whatever else happens. A
-# fast-moving story can gain outlets every few minutes; without this it would
-# regenerate its entire brief each time.
 RESYNTHESIS_COOLDOWN = timedelta(minutes=20)
 
 
 def _should_resynthesize(story: Story) -> bool:
     """
     Decide whether a story's intelligence brief is worth regenerating.
-
-    Previously keyed on article count — two more articles triggered a full
-    regeneration even when both came from outlets already represented, which is
-    paying full price to change a sentence. Gating on *new independent
-    publishers* means the brief is rebuilt when the corroboration picture
-    actually changed.
     """
     if story.status not in (Story.Status.DEVELOPING, Story.Status.CORROBORATED):
         return False
 
-    # Never synthesised: do it once, as soon as it clears Wire.
     if story.synthesis_status == Story.SynthesisStatus.IDLE:
         return True
 
-    # Don't pile onto a run already in flight, or retry a failure here — the
-    # task has its own retry policy.
     if story.synthesis_status == Story.SynthesisStatus.PENDING:
         return False
 
@@ -409,15 +613,9 @@ def _should_resynthesize(story: Story) -> bool:
 
 
 def _dispatch_synthesis(story_id: int) -> None:
-    """
-    Queue AI synthesis once the surrounding transaction commits.
-
-    Dispatching inline let a worker pick the task up before the cluster update was
-    visible, so synthesis could read stale counts — or miss the story entirely.
-    """
+    """Queue AI synthesis once the surrounding transaction commits."""
     from core.dispatch import dispatch, dispatch_enabled
 
-    # Cheap check before registering an on_commit callback that would do nothing.
     if not dispatch_enabled():
         return
 
@@ -431,85 +629,216 @@ def _dispatch_synthesis(story_id: int) -> None:
     transaction.on_commit(_send)
 
 
+def _log_clustering_decision(
+    *,
+    source: str,
+    title_a: str,
+    title_b: str,
+    excerpt_a: str,
+    excerpt_b: str,
+    raw_cosine: float,
+    cross_encoder_score: float | None,
+    llm_verdict: bool | None,
+    final_matched: bool,
+    final_score: float,
+    stage: str,
+    reasons: tuple[str, ...] | list[str],
+    story_slug_a: str = "",
+    story_slug_b: str = "",
+) -> None:
+    """Persist a compact borderline/override decision row without ever breaking clustering."""
+    if not getattr(settings, "CLUSTERING_DECISION_LOG_ENABLED", True):
+        return
+    try:
+        from core.models import ClusteringDecisionLog
+
+        ClusteringDecisionLog.objects.create(
+            source=source,
+            title_a=(title_a or "")[:500],
+            title_b=(title_b or "")[:500],
+            excerpt_a=(excerpt_a or "")[:260],
+            excerpt_b=(excerpt_b or "")[:260],
+            raw_cosine=round(float(raw_cosine), 4),
+            cross_encoder_score=cross_encoder_score,
+            llm_verdict=llm_verdict,
+            final_matched=bool(final_matched),
+            final_score=round(float(final_score), 4),
+            stage=(stage or "")[:48],
+            reasons=list(reasons or []),
+            story_slug_a=(story_slug_a or "")[:200],
+            story_slug_b=(story_slug_b or "")[:200],
+        )
+    except Exception:
+        pass
+
+
 def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
     """
-    Assign an Article to an existing Story cluster or create a new one.
+    Assign an Article to an existing Story cluster or create a new one (V6).
     """
+    from core.event_verifier import (
+        HYBRID_LEXICAL_FLOOR,
+        VERIFIED_SCORE_THRESHOLD,
+        classify_content_kind,
+        clean_headline_for_embedding,
+        score_pairs_batch_cross_encoder,
+        verify_event_match,
+    )
+
     model = get_embedding_model()
 
-    # Generate embedding for candidate article if not present
+    # Classify content kind & compute clean title-weighted embedding if missing.
+    article.content_kind = classify_content_kind(
+        article.title, article.excerpt or "", article.url or ""
+    )
     if model and article.embedding is None:
-        article.embedding = embed_text(f"{article.title} {article.excerpt}")
+        embed_input = clean_headline_for_embedding(article.title, article.excerpt or "")
+        article.embedding = embed_text(embed_input)
 
-    # Topics are assigned here rather than at ingest time because classification
-    # is semantic and needs the embedding. Keyword matching used to run during
-    # scraping over the full article body, which is why a single passing mention
-    # of a company could file a politics story under Technology.
     _assign_topics(article)
 
     if scorer is None:
         scorer = EmbeddingScorer() if model else TokenOverlapScorer()
 
-    with transaction.atomic():
-        use_ann = isinstance(scorer, EmbeddingScorer)
-        candidate_stories = _candidate_stories(article, use_ann)
+    is_digest = article.content_kind == Article.ContentKind.DIGEST
 
+    with transaction.atomic():
+        use_ann = isinstance(scorer, EmbeddingScorer) and article.embedding is not None
         best_match = None
         best_score = 0.0
-        window = timedelta(hours=72)
+        borderline_to_log: list[dict] = []
 
-        if use_ann:
-            from core.event_verifier import (
-                GRAY_ZONE_FLOOR,
-                VERIFIED_SCORE_THRESHOLD,
-                verify_event_match,
-            )
-
-        for story in candidate_stories:
+        if not is_digest:
             if use_ann:
-                # pgvector ordered by this distance; reuse it rather than
-                # recomputing the same number in Python.
-                if abs(article.published_date - story.first_seen_at) > window:
-                    continue
-                raw_cosine = 1.0 - float(story._distance)
-                if raw_cosine < GRAY_ZONE_FLOOR:
-                    # Candidates arrive nearest-first, so cosine decreases
-                    # monotonically — nothing after this can enter the gray zone.
-                    break
-                verdict = verify_event_match(
-                    article.title,
-                    story.title,
-                    raw_cosine,
-                    excerpt_a=article.excerpt or "",
-                    excerpt_b=getattr(story, "summary", "") or "",
-                )
-                if not verdict.matched:
-                    continue
-                score = verdict.adjusted_score
-                threshold = VERIFIED_SCORE_THRESHOLD
-            else:
-                score = scorer.similarity(article, story)
-                threshold = TOKEN_MATCH_THRESHOLD
+                hybrid_candidates = _candidate_stories_hybrid(article)
 
-            if score > best_score and score >= threshold:
-                best_score = score
-                best_match = story
+                # Pre-filter to candidates inside the temporal ceiling and above
+                # the hybrid floor before running batched ONNX cross-encoder.
+                # Anchored on `first_seen_at` (never `auto_now` `last_updated_at`)
+                # so metadata refreshes never resurrect stale archived stories.
+                eligible: list[tuple[_HybridCandidate, float, str, str]] = []
+                for cand in hybrid_candidates:
+                    story = cand.story
+                    delta_hours = abs((article.published_date - story.first_seen_at).total_seconds()) / 3600.0
+                    max_hours = 120.0 if story.independent_count >= 2 else 72.0
+                    if delta_hours > max_hours:
+                        continue
+                    if cand.raw_cosine < HYBRID_LEXICAL_FLOOR:
+                        continue
+                    cmp_title = cand.best_member_title or story.title
+                    cmp_excerpt = cand.best_member_excerpt or getattr(story, "summary", "") or ""
+                    eligible.append((cand, delta_hours, cmp_title, cmp_excerpt))
+
+                # Single batched ONNX cross-encoder pass across eligible candidates.
+                ce_pairs = [
+                    (
+                        f"{article.title}. {(article.excerpt or '')[:160]}".strip(" ."),
+                        f"{cmp_title}. {cmp_excerpt[:160]}".strip(" ."),
+                    )
+                    for _, _, cmp_title, cmp_excerpt in eligible
+                ]
+                ce_logits = score_pairs_batch_cross_encoder(ce_pairs)
+
+                evaluated: list[tuple[_HybridCandidate, object, str, str]] = []
+                llm_queue: list[tuple[int, _HybridCandidate, object, str, str]] = []
+
+                for idx, ((cand, delta_hours, cmp_title, cmp_excerpt), ce_logit) in enumerate(
+                    zip(eligible, ce_logits, strict=False)
+                ):
+                    verdict = verify_event_match(
+                        article.title,
+                        cmp_title,
+                        cand.raw_cosine,
+                        excerpt_a=article.excerpt or "",
+                        excerpt_b=cmp_excerpt,
+                        url_a=article.url or "",
+                        delta_hours=delta_hours,
+                        lexical_hit=cand.lexical_hit,
+                        cross_encoder_logit=ce_logit,
+                    )
+                    evaluated.append((cand, verdict, cmp_title, cmp_excerpt))
+                    if verdict.needs_llm_judge and len(llm_queue) < 4:
+                        llm_queue.append((idx, cand, verdict, cmp_title, cmp_excerpt))
+
+                # Stage-3 batched LLM Event Judge ONLY on top uncertain candidates.
+                llm_verdicts = {}
+                if llm_queue:
+                    from core.services.event_judge import EventJudgePair, judge_event_pairs
+
+                    judge_pairs = [
+                        EventJudgePair(
+                            pair_id=str(idx),
+                            title_a=article.title,
+                            title_b=cmp_title,
+                            excerpt_a=article.excerpt or "",
+                            excerpt_b=cmp_excerpt,
+                        )
+                        for idx, _, _, cmp_title, cmp_excerpt in llm_queue
+                    ]
+                    llm_verdicts = judge_event_pairs(judge_pairs)
+
+                for idx, (cand, verdict, cmp_title, cmp_excerpt) in enumerate(evaluated):
+                    matched = verdict.matched
+                    score = verdict.adjusted_score
+                    reasons = list(verdict.reasons)
+                    llm_bool: bool | None = None
+                    stage = verdict.stage
+
+                    if str(idx) in llm_verdicts:
+                        jv = llm_verdicts[str(idx)]
+                        llm_bool = jv.same_event
+                        if jv.same_event and jv.confidence >= 0.65:
+                            matched = True
+                            score = max(score, 0.84)
+                            stage = "llm_judge_verified"
+                            reasons.append(f"llm_judge_same_event:{jv.confidence:.2f}")
+                        elif not jv.same_event and jv.confidence >= 0.65:
+                            matched = False
+                            score = min(score, 0.72)
+                            stage = f"llm_judge_{jv.relation}"
+                            reasons.append(f"llm_judge_{jv.relation}:{jv.confidence:.2f}")
+
+                    # Log genuinely informative borderline decisions for offline evals.
+                    if (
+                        0.66 <= cand.raw_cosine <= 0.87
+                        or llm_bool is not None
+                        or stage in ("modality_conflict_guard", "digest_isolation_guard")
+                    ) and len(borderline_to_log) < 2:
+                        borderline_to_log.append({
+                            "title_a": article.title,
+                            "title_b": cmp_title,
+                            "excerpt_a": article.excerpt or "",
+                            "excerpt_b": cmp_excerpt,
+                            "raw_cosine": cand.raw_cosine,
+                            "cross_encoder_score": verdict.cross_encoder_prob,
+                            "llm_verdict": llm_bool,
+                            "final_matched": matched,
+                            "final_score": score,
+                            "stage": stage,
+                            "reasons": reasons,
+                            "story_slug_b": cand.story.slug,
+                        })
+
+                    if matched and score > best_score and score >= VERIFIED_SCORE_THRESHOLD:
+                        best_score = score
+                        best_match = cand.story
+            else:
+                candidate_stories = _candidate_stories(article, use_ann=False)
+                for story in candidate_stories:
+                    score = scorer.similarity(article, story)
+                    if score > best_score and score >= TOKEN_MATCH_THRESHOLD:
+                        best_score = score
+                        best_match = story
 
         if best_match:
             logger.info(
                 "Cluster match: article='%.60s' → story='%.60s' (score=%.3f, scorer=%s)",
                 article.title, best_match.title, best_score, type(scorer).__name__,
             )
-            # Add to existing cluster
             if not best_match.articles.filter(id=article.id).exists():
                 article.story = best_match
-                # `embedding` MUST be in update_fields. It was computed above but
-                # only 'story' was persisted, so every Article.embedding stayed
-                # NULL — which silently broke the /ask vector search entirely.
-                article.save(update_fields=['story', 'embedding'])
+                article.save(update_fields=['story', 'embedding', 'content_kind'])
 
-                # Captured before recount so a promotion out of Wire can be
-                # detected and announced to the ticker.
                 previous_status = best_match.status
 
                 source_count, independent_count, primary_found = _recount_cluster(best_match)
@@ -522,7 +851,6 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 best_match.velocity_score = compute_velocity(
                     independent_count, best_match.first_seen_at
                 )
-                # Compute Tier (independent_count is the ONLY promotion signal)
                 best_match.status = compute_tier(
                     independent_count, best_match.velocity_score, primary_found
                 )
@@ -542,30 +870,17 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                     best_match.summary = article.excerpt
                     update_fields.append('summary')
 
-                # Narrow write: a bare save() clobbered every column, racing with
-                # the synthesis task's concurrent update of ai_summary/status.
                 best_match.save(update_fields=update_fields)
                 best_match.update_primary_source()
                 refresh_story_topics(best_match)
 
-                # Materialised momentum for the Developing edition. Refreshed
-                # here so a story that just gained an outlet ranks immediately,
-                # rather than waiting for the periodic decay pass.
-                #
-                # Skipped in a batch run that ends with a full refresh — there it
-                # costs ~1.3s per matched story to compute a number that gets
-                # recomputed minutes later.
                 if getattr(settings, "MOMENTUM_REFRESH_ON_CLUSTER", True):
                     from core.momentum import refresh_momentum
                     refresh_momentum([best_match.pk])
 
-                # The story page is cached; purge it now that the cluster has
-                # actually changed.
                 from core.invalidation import invalidate_story, publish_promotion
                 invalidate_story(best_match.slug)
 
-                # Announce a promotion to the ticker at the moment it happens,
-                # rather than having every connected reader poll for it.
                 if (
                     previous_status == Story.Status.WIRE
                     and best_match.status != Story.Status.WIRE
@@ -575,9 +890,14 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 if _should_resynthesize(best_match):
                     _dispatch_synthesis(best_match.id)
 
+            for entry in borderline_to_log:
+                _log_clustering_decision(
+                    source="auto_borderline",
+                    story_slug_a=best_match.slug,
+                    **entry,
+                )
             return best_match
         else:
-            # Create new Story
             slug = slugify(article.title)[:200] or f"story-{uuid.uuid4().hex[:8]}"
             base_slug = slug
             counter = 1
@@ -586,7 +906,6 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 counter += 1
 
             has_primary = getattr(article.source, 'source_type', 'news') == 'primary'
-            # New story: 1 source, no velocity yet → always starts as WIRE
             status = compute_tier(1, 0.0, has_primary)
 
             story = Story.objects.create(
@@ -604,14 +923,21 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
             from core.syndication import detect_wire_credit
 
             article.story = story
-            article.is_primary_source = True  # Sole article in a new cluster.
+            article.is_primary_source = True
             article.wire_credit = detect_wire_credit(
                 article.title, article.excerpt, article.content,
             )
             article.is_syndicated = False
             article.save(update_fields=[
-                'story', 'embedding', 'is_primary_source', 'wire_credit', 'is_syndicated',
+                'story', 'embedding', 'content_kind',
+                'is_primary_source', 'wire_credit', 'is_syndicated',
             ])
             refresh_story_topics(story)
 
+            for entry in borderline_to_log:
+                _log_clustering_decision(
+                    source="auto_borderline",
+                    story_slug_a=story.slug,
+                    **entry,
+                )
             return story
