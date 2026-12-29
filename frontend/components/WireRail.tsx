@@ -4,27 +4,38 @@ import Link from 'next/link';
 
 import { AskSparkle } from './AskTrigger';
 import { useAsk } from './AskProvider';
+import { EditorialCard } from './EditorialMotion';
 import type { StoryDetail } from '@/lib/types';
 import { ArrowRight } from '@/components/icons';
 
 /**
- * The rail beside The Wire's chronological feed.
+ * The calm sticky rail beside The Wire's chronological feed.
  *
- * It used to hold Moving Fastest, which now leads the front page beside the
- * hero where a ranking earns its place. What a reader deep in a chronological
- * list needs instead is two things the list itself cannot say:
- *
- *   1. What the number on every card means. The meter was explained only in
- *      the footer and on /about — nowhere a reader passes while reading.
- *   2. A way to ask about what they are reading. The suggestions are built
- *      from the stories currently leading, so they are questions the wire can
- *      actually answer today, not generic prompts that retrieve nothing.
+ * Gives a reader deep in the feed three quiet utilities:
+ *   1. One-click jump into Today's Audio Briefing (`data-cursor="listen"`).
+ *   2. Ask the Wire Room with live lead-grounded questions (`data-cursor="ask"`).
+ *   3. A scannable key for reading the corroboration meter.
  */
 
 const LEGEND = [
-  { filled: 1, color: 'var(--foreground-subtle)', label: 'One outlet', meaning: 'Reported once. Early, not doubtful.' },
-  { filled: 2, color: 'var(--signal-amber)', label: 'Two outlets', meaning: 'A second newsroom has confirmed it.' },
-  { filled: 4, color: 'var(--verified-teal)', label: 'Three or more', meaning: 'Independently corroborated.' },
+  {
+    filled: 1,
+    color: 'var(--foreground-subtle)',
+    label: 'One outlet',
+    meaning: 'Reported once. Early, not doubtful.',
+  },
+  {
+    filled: 2,
+    color: 'var(--signal-amber)',
+    label: 'Two outlets',
+    meaning: 'A second newsroom has confirmed it.',
+  },
+  {
+    filled: 4,
+    color: 'var(--verified-teal)',
+    label: 'Three or more',
+    meaning: 'Independently corroborated.',
+  },
 ];
 
 /** A question about a lead story, its headline trimmed to something a person would type. */
@@ -35,8 +46,6 @@ function questionFor(title: string): string {
     .slice(0, 9)
     .join(' ')
     .replace(/[,.;:!?]+$/, '');
-  // Quoted rather than re-cased: headlines lead with proper nouns, and
-  // lowercasing "Ukraine" to fit a sentence would be a small, visible error.
   return `What is confirmed so far on “${short}”?`;
 }
 
@@ -45,35 +54,63 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
   const questions = leads.slice(0, 3).map((s) => questionFor(s.title));
 
   return (
-    <div className="space-y-7">
-      <Link
-        href="/briefing"
-        className="group flex items-center gap-4 border-y border-[var(--border)] py-4 transition-colors hover:border-[var(--border-strong)]"
+    <div className="space-y-5">
+      {/* 1. Briefing Audio Jump Card */}
+      <EditorialCard
+        cursor="listen"
+        tone="glass"
+        className="focus-ring-card rounded-[var(--radius-card)]"
+        surfaceClassName="p-4"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)]">
-          <AskSparkle />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="font-display block text-[22px] leading-tight text-[var(--foreground)]">The Briefing</span>
-          <span className="block text-[12px] text-[var(--foreground-muted)]">Today&rsquo;s confirmed stories, in two minutes</span>
-        </span>
-        <ArrowRight className="nudge-arrow text-[var(--foreground-subtle)]" />
-      </Link>
+        <Link
+          href="/briefing"
+          className="flex items-center gap-3.5 after:absolute after:inset-0 after:content-['']"
+        >
+          <span
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)] text-[#fbfaf7] shadow-[inset_0_1px_0_rgb(255_255_255/0.25)] transition-transform duration-200 ease-[var(--ease-spring)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105"
+            aria-hidden="true"
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="translate-x-[1px]"
+            >
+              <path d="M8 5.14v14l11-7-11-7z" />
+            </svg>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="font-display block text-[21px] leading-tight text-[var(--foreground)]">
+              The Briefing
+            </span>
+            <span className="block text-[12px] text-[var(--foreground-muted)]">
+              Today&rsquo;s confirmed stories, in two minutes
+            </span>
+          </span>
+          <ArrowRight className="nudge-arrow shrink-0 text-[var(--foreground-subtle)]" />
+        </Link>
+      </EditorialCard>
 
+      {/* 2. Ask the Wire Room */}
       <section
         aria-labelledby="rail-ask"
-        className="ai-border overflow-hidden rounded-[var(--radius-card)] bg-[var(--surface-elevated)] p-5"
+        data-cursor="ask"
+        className="ai-border overflow-hidden rounded-[var(--radius-card)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)]"
       >
         <p className="flex items-center gap-2 text-[var(--accent)]">
           <AskSparkle />
           <span className="text-label">Ask the wire room</span>
         </p>
-        <h2 id="rail-ask" className="font-display mt-3 text-[26px] leading-tight text-[var(--foreground)]">
+        <h2
+          id="rail-ask"
+          className="font-display mt-2.5 text-[25px] leading-tight text-[var(--foreground)]"
+        >
           Ask what the coverage actually says.
         </h2>
         <p className="text-body-sm mt-2 text-[var(--foreground-muted)]">
-          Answers are written from stories on the wire, cite them by number, and
-          flag anything resting on a single outlet.
+          Answers cite stories on the wire by number and flag anything resting
+          on a single outlet.
         </p>
 
         {questions.length > 0 && (
@@ -83,27 +120,40 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
                 <button
                   type="button"
                   onClick={() => open({ query: q })}
-                  className="group flex w-full items-start gap-2 py-2.5 text-left text-[13px] leading-snug text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
+                  className="group flex w-full cursor-pointer items-start gap-2 py-2.5 text-left text-[12.5px] leading-snug text-[var(--foreground-muted)] transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--foreground)]"
                 >
                   <span className="min-w-0 flex-1">{q}</span>
-                  <ArrowRight className="nudge-arrow mt-0.5 text-[var(--foreground-subtle)]" />
+                  <ArrowRight
+                    size={13}
+                    className="nudge-arrow mt-0.5 shrink-0 text-[var(--foreground-subtle)] group-hover:text-[var(--foreground)]"
+                  />
                 </button>
               </li>
             ))}
           </ul>
         )}
 
-        <button type="button" onClick={() => open()} className="pill pill-solid mt-4 w-full justify-center">
+        <button
+          type="button"
+          onClick={() => open()}
+          className="pill pill-solid mt-4 w-full cursor-pointer justify-center"
+        >
           Ask your own question
-          <kbd className="font-data rounded-[5px] bg-white/15 px-1.5 py-0.5 text-[10px]">⌘K</kbd>
+          <kbd className="font-data rounded-[5px] bg-white/15 px-1.5 py-0.5 text-[10px]">
+            ⌘K
+          </kbd>
         </button>
       </section>
 
-      <section aria-labelledby="rail-legend" className="border-t border-[var(--border)] pt-5">
+      {/* 3. Calm Corroboration Legend */}
+      <section
+        aria-labelledby="rail-legend"
+        className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]/65 p-5"
+      >
         <h2 id="rail-legend" className="eyebrow">
           Reading the count
         </h2>
-        <ul className="mt-4 space-y-3.5">
+        <ul className="mt-4 space-y-3">
           {LEGEND.map((row) => (
             <li key={row.label} className="flex items-start gap-3">
               <span className="mt-1 flex items-end gap-[2px]" aria-hidden="true">
@@ -113,22 +163,30 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
                     className="w-[3px] rounded-[1px]"
                     style={{
                       height: `${6 + i * 2}px`,
-                      backgroundColor: i < row.filled ? row.color : 'var(--border)',
+                      backgroundColor:
+                        i < row.filled ? row.color : 'var(--border)',
                     }}
                   />
                 ))}
               </span>
               <span className="min-w-0">
-                <span className="block text-[13px] font-medium text-[var(--foreground)]">{row.label}</span>
-                <span className="block text-[12px] leading-snug text-[var(--foreground-muted)]">{row.meaning}</span>
+                <span className="block text-[12.5px] font-medium text-[var(--foreground)]">
+                  {row.label}
+                </span>
+                <span className="block text-[11.5px] leading-snug text-[var(--foreground-muted)]">
+                  {row.meaning}
+                </span>
               </span>
             </li>
           ))}
         </ul>
-        <p className="mt-4 border-t border-[var(--border)] pt-3 text-[12px] leading-snug text-[var(--foreground-subtle)]">
+        <p className="mt-4 border-t border-[var(--border)] pt-3 text-[11.5px] leading-snug text-[var(--foreground-subtle)]">
           Newsrooms, not articles: five updates from one publisher count once. A
           high count measures agreement, not truth.{' '}
-          <Link href="/about" className="text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--foreground)]">
+          <Link
+            href="/about"
+            className="text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"
+          >
             How it works
           </Link>
         </p>

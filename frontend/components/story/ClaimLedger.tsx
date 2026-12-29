@@ -1,11 +1,12 @@
 "use client";
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { GlassSlidingLens } from '@/components/LiquidGlass';
 import type { StoryClaimItem } from '@/lib/types';
 
 /**
- * ClaimLedger — auditable claim-level verification table (Blueprint §10.1).
+ * ClaimLedger — auditable claim-level verification table.
  *
  * Replaces opaque "story is true" labels with atomic claims, explicit
  * reporting-origin counts, qualitative evidence strength, sensitive-claim
@@ -99,6 +100,7 @@ function bucketOf(claim: StoryClaimItem): 'corroborated' | 'developing' | 'dispu
 export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<FilterKey>('all');
+  const filterRef = useRef<HTMLDivElement>(null);
 
   const summary = useMemo(() => {
     const items = claims ?? [];
@@ -184,18 +186,18 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
     <section
       id="claims"
       aria-labelledby="claims-heading"
-      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border)] py-12"
+      className="scroll-mt-[calc(var(--header-h)+4rem)] py-6"
     >
-      <p className="eyebrow mb-3">Evidence · Claim-level ledger</p>
+      <p className="eyebrow mb-2.5">Claim-level ledger</p>
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-3">
         <h2 id="claims-heading" className="text-display-lg font-display text-[var(--foreground)]">
           What each claim rests on
         </h2>
-        <span className="font-data text-[12px] text-[var(--foreground-subtle)]">
+        <span className="font-data text-[12px] tabular-nums text-[var(--foreground-subtle)]">
           {claims.length} atomic {claims.length === 1 ? 'claim' : 'claims'}
         </span>
       </div>
-      <p className="text-body-sm measure mb-5 mt-1.5 text-[var(--foreground-muted)]">
+      <p className="mb-5 mt-1.5 max-w-[65ch] text-[14.5px] leading-[1.6] text-[var(--foreground-muted)]">
         Claims are evaluated per independent reporting origin. Wire reprints share one origin,
         and attributed official assertions are separated from independent verification.
       </p>
@@ -241,9 +243,20 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
       {/* Filter pills + expand/collapse all */}
       {(filterPills.length > 2 || expandableVisible.length > 1) && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter claims by status">
-            {filterPills.length > 2 &&
-              filterPills.map((pill) => {
+          {filterPills.length > 2 && (
+            <div
+              ref={filterRef}
+              role="group"
+              aria-label="Filter claims by status"
+              className="glass-track inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-[var(--radius-pill)] p-0.5"
+            >
+              <GlassSlidingLens
+                containerRef={filterRef}
+                activeKey={filter}
+                selector='[aria-pressed="true"]'
+                variant="pill"
+              />
+              {filterPills.map((pill) => {
                 const active = filter === pill.key;
                 return (
                   <button
@@ -251,10 +264,10 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                     type="button"
                     onClick={() => setFilter(pill.key)}
                     aria-pressed={active}
-                    className={`font-data rounded-[var(--radius-chip)] border px-2.5 py-1 text-[11px] transition-colors ${
+                    className={`font-data relative z-[1] shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1 text-[11px] transition-colors ${
                       active
-                        ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                        ? 'font-medium text-[var(--inverse-foreground)]'
+                        : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
                     }`}
                   >
                     {pill.label}{' '}
@@ -262,10 +275,12 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                   </button>
                 );
               })}
-          </div>
+            </div>
+          )}
           {expandableVisible.length > 1 && (
             <button
               type="button"
+              data-cursor="inspect"
               onClick={toggleAll}
               className="font-data text-[11px] text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"
             >
@@ -290,7 +305,7 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                 <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
                   Evidence: <strong className="font-medium text-[var(--foreground-muted)]">{claim.evidence_strength}</strong>
                 </span>
-                <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+                <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
                   · {claim.independence_group_count}{' '}
                   {claim.independence_group_count === 1 ? 'reporting origin' : 'reporting origins'}
                 </span>
@@ -306,12 +321,12 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                 )}
               </div>
 
-              <p className="text-body-md measure mt-2.5 text-[var(--foreground)]">
+              <p className="mt-2.5 max-w-[65ch] text-[15px] leading-[1.6] text-[var(--foreground)]">
                 {claim.claim_text}
               </p>
 
               {claim.limitations && claim.limitations.length > 0 && (
-                <p className="font-data mt-2 text-[11.5px] leading-snug text-[var(--foreground-subtle)]">
+                <p className="font-data mt-2 max-w-[65ch] text-[11.5px] leading-snug text-[var(--foreground-subtle)]">
                   {claim.limitations[0]}
                 </p>
               )}
@@ -320,6 +335,7 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                 {claim.evidence.length > 0 && (
                   <button
                     type="button"
+                    data-cursor="inspect"
                     onClick={() => toggle(claim.claim_id)}
                     aria-expanded={isExpanded}
                     className="font-data inline-flex items-center gap-1.5 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
@@ -328,11 +344,24 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                       {isExpanded ? 'Hide' : 'Inspect'} {claim.evidence.length}{' '}
                       {claim.evidence.length === 1 ? 'evidence link' : 'evidence links'}
                     </span>
-                    <span aria-hidden="true">{isExpanded ? '▴' : '▾'}</span>
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      className={`transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
                   </button>
                 )}
                 <Link
                   href={`/verify?q=${encodeURIComponent(claim.claim_text)}`}
+                  data-cursor="verify"
                   className="font-data text-[11px] text-[var(--foreground-subtle)] transition-colors hover:text-[var(--verified-teal)]"
                 >
                   Verify in workbench →
@@ -340,7 +369,7 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
               </div>
 
               {isExpanded && claim.evidence.length > 0 && (
-                <ul className="mt-3 space-y-3 border-l-2 border-[var(--border)] pl-4">
+                <ul className="mt-3.5 space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]/70 p-4">
                   {claim.evidence.map((ev, idx) => (
                     <li key={`${claim.claim_id}-${idx}`} className="text-[12.5px]">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -348,6 +377,7 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                           href={ev.url}
                           target="_blank"
                           rel="noopener noreferrer"
+                          data-cursor="external"
                           className="font-data font-semibold text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--accent)]"
                         >
                           {ev.outlet}
@@ -360,7 +390,7 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                             profile
                           </Link>
                         )}
-                        <span className="font-data rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
+                        <span className="font-data rounded-[var(--radius-chip)] bg-[var(--surface)] px-1.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
                           {STANCE_LABELS[ev.stance] ?? ev.stance}
                         </span>
                         <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
@@ -372,12 +402,12 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
                         </span>
                       </div>
                       {ev.span_excerpt && (
-                        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                        <p className="mt-1.5 max-w-[65ch] text-[13px] leading-[1.58] text-[var(--foreground-muted)]">
                           “{ev.span_excerpt}”
                         </p>
                       )}
                       {ev.rationale && (
-                        <p className="font-data mt-0.5 text-[11px] text-[var(--foreground-subtle)]">
+                        <p className="font-data mt-1 text-[11px] text-[var(--foreground-subtle)]">
                           {ev.rationale}
                         </p>
                       )}

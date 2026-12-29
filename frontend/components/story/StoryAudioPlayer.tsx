@@ -560,10 +560,13 @@ export function StoryAudioTrigger({
   return (
     <button
       type="button"
+      data-cursor="listen"
       onClick={() => void ctx.togglePlay()}
       disabled={ctx.isFetchingStudio}
       aria-pressed={ctx.isPlaying}
-      className={`pill pill-outline group relative overflow-hidden !py-2 text-[13px] ${className}`}
+      className={`glass-control pill group relative overflow-hidden !py-2 text-[13px] disabled:opacity-80 ${
+        ctx.isPlaying ? 'border-[var(--accent)]/45 text-[var(--foreground)]' : 'text-[var(--foreground)]'
+      } ${className}`}
     >
       <span className="relative flex items-center gap-2">
         {ctx.isFetchingStudio ? (
@@ -573,20 +576,35 @@ export function StoryAudioTrigger({
           />
         ) : ctx.isPlaying ? (
           <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
-            {[0, 1, 2].map((i) => (
+            {[
+              { h: '10px', dur: '760ms', delay: '0ms' },
+              { h: '12px', dur: '620ms', delay: '140ms' },
+              { h: '9px', dur: '840ms', delay: '260ms' },
+              { h: '11px', dur: '700ms', delay: '90ms' },
+            ].map((bar, i) => (
               <span
                 key={i}
-                className="w-[2px] rounded-full bg-[var(--accent)] animate-pulse"
-                style={{ height: `${8 + ((i * 3) % 6)}px`, animationDelay: `${i * 140}ms` }}
+                className="w-[2px] origin-bottom rounded-full bg-[var(--accent)]"
+                style={{
+                  height: bar.h,
+                  animation: `eq ${bar.dur} ease-in-out ${bar.delay} infinite`,
+                }}
               />
             ))}
           </span>
         ) : (
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+            className="text-[var(--accent)] transition-transform duration-200 [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-110"
+          >
             <path d="M8 5v14l11-7z" />
           </svg>
         )}
-        <span>
+        <span className="font-medium">
           {ctx.isFetchingStudio
             ? 'Preparing audio…'
             : ctx.isPlaying
@@ -598,7 +616,7 @@ export function StoryAudioTrigger({
                   : label}
         </span>
         {badgeDuration && !ctx.isFetchingStudio && (
-          <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+          <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
             {badgeDuration}
           </span>
         )}

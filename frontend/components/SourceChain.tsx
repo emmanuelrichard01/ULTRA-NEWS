@@ -55,9 +55,9 @@ export default function SourceChain({
   if (variant === 'inline') {
     return (
       <p
-        className={`font-data min-w-0 truncate text-[11px] text-[var(--foreground-subtle)] ${className}`}
+        className={`font-data min-w-0 truncate text-[11px] tabular-nums text-[var(--foreground-subtle)] ${className}`}
       >
-        <span className="text-[var(--foreground-muted)]">{first}</span>
+        <span className="font-medium text-[var(--foreground-muted)]">{first}</span>
         {followerCount > 0 ? (
           <>
             {' broke it · '}
@@ -86,7 +86,7 @@ export default function SourceChain({
           <span className="text-label text-[var(--foreground-subtle)]">
             then
           </span>
-          <span className="font-data text-[12px] text-[var(--foreground-muted)]">
+          <span className="font-data text-[12px] tabular-nums text-[var(--foreground-muted)]">
             {followers.join(' · ')}
             {total > sources.length && (
               <span className="text-[var(--foreground-subtle)]">

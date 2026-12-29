@@ -83,12 +83,12 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
     : [];
 
   return (
-    <section aria-labelledby="framing-heading" className="border-t border-[var(--border)] py-12">
-      <p className="eyebrow mb-3">Evidence · word choice</p>
+    <section aria-labelledby="framing-heading" className="border-t border-[var(--border)] pt-9 pb-2">
+      <p className="eyebrow mb-2.5">Word choice &amp; framing</p>
       <h2 id="framing-heading" className="text-display-lg font-display text-[var(--foreground)]">
         How outlets framed it
       </h2>
-      <p className="text-body-sm measure mb-5 mt-1.5 text-[var(--foreground-muted)]">
+      <p className="mb-5 mt-1.5 max-w-[65ch] text-[14.5px] leading-[1.6] text-[var(--foreground-muted)]">
         The same event, as each newsroom chose to headline it. Highlighted words
         appear in only one outlet&rsquo;s framing — select any term to spotlight
         its source.
@@ -106,12 +106,13 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
               <button
                 key={word}
                 type="button"
+                data-cursor="compare"
                 onClick={() => toggleWord(word)}
                 aria-pressed={isSelected}
-                className={`font-data rounded-[var(--radius-chip)] border px-2 py-0.5 text-[11px] transition-colors ${
+                className={`font-data rounded-full border px-2.5 py-0.5 text-[11px] transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97] ${
                   isSelected
                     ? 'border-[var(--signal-amber)] bg-[var(--signal-amber)]/20 font-semibold text-[var(--foreground)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                    : 'border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {word}
@@ -131,14 +132,17 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
       )}
 
       {activeWord && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/8 px-3 py-2 text-[12px]">
-          <p className="text-[var(--foreground-muted)]">
-            <span className="font-data font-semibold text-[var(--foreground)]">“{activeWord}”</span>{' '}
-            appears in {matchedOutlets.length} of {perOutlet.length} headlines
-            {matchedOutlets.length > 0 && (
-              <> ({matchedOutlets.map((m) => m.source).join(', ')})</>
-            )}
-            .
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber)]/[0.07] px-3.5 py-2.5 text-[12.5px]">
+          <p className="flex flex-wrap items-center gap-1.5 text-[var(--foreground-muted)]">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--signal-amber)]" aria-hidden="true" />
+            <span>
+              <span className="font-data font-semibold text-[var(--foreground)]">“{activeWord}”</span>{' '}
+              appears in {matchedOutlets.length} of {perOutlet.length} headlines
+              {matchedOutlets.length > 0 && (
+                <> ({matchedOutlets.map((m) => m.source).join(', ')})</>
+              )}
+              .
+            </span>
           </p>
           <button
             type="button"
@@ -150,7 +154,7 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
         </div>
       )}
 
-      <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+      <ul data-cursor="compare" className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
         {visible.map((entry) => {
           const marks = marksFor(entry.title, distinctive);
           const tokens = tokenize(entry.title);
@@ -163,7 +167,7 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
             <li
               key={entry.source}
               className={`grid gap-1.5 py-4 transition-opacity duration-200 sm:grid-cols-[11.5rem_1fr] sm:items-baseline sm:gap-5 ${
-                matchesActive ? 'opacity-100' : 'opacity-55'
+                matchesActive ? 'opacity-100' : 'opacity-45'
               }`}
             >
               <div className="min-w-0">
@@ -194,8 +198,16 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
                     return (
                       <mark
                         key={i}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => toggleWord(word)}
-                        title="Click to spotlight this framing term"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleWord(word);
+                          }
+                        }}
+                        title="Spotlight this framing term"
                         className={`cursor-pointer rounded-[2px] px-[2px] text-[var(--foreground)] transition-colors ${
                           isSpotlit
                             ? 'bg-[var(--signal-amber)]/35 ring-1 ring-[var(--signal-amber)]'
@@ -216,8 +228,9 @@ export default function FramingMatrix({ articles }: FramingMatrixProps) {
 
       {perOutlet.length > visible.length && (
         <button
+          type="button"
           onClick={() => setShowAll(true)}
-          className="text-label mt-4 rounded-[var(--radius-chip)] border border-[var(--border)] px-3 py-2 text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+          className="text-label mt-4 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2 text-[var(--foreground-muted)] transition-[color,border-color,transform] duration-150 hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.97]"
         >
           Show all {perOutlet.length} framings
         </button>

@@ -103,12 +103,20 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
   return (
     <section
       aria-label="Briefing intelligence summary"
-      className="mt-6 min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--surface)]"
+      className="mt-10 min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/55"
     >
       <div className="prism-hairline" aria-hidden="true" />
 
-      <div className="p-4 sm:p-6">
-        {/* Top analytical row: Originality bar + Diversity breakdown */}
+      <div className="p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <p className="eyebrow">Edition intelligence</p>
+          <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+            {items.length} confirmed {items.length === 1 ? 'dispatch' : 'dispatches'} · {uniqueNewsrooms} unique{' '}
+            {uniqueNewsrooms === 1 ? 'newsroom' : 'newsrooms'}
+          </span>
+        </div>
+
+        {/* Top analytical row: Originality bar + Beat/Regional Diversity */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-8">
           {/* 1. Originality & Corroboration Depth Bar */}
           <div className="min-w-0">
@@ -116,7 +124,7 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
               <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
                 Originality &amp; corroboration depth
               </span>
-              <span className="font-data text-[13px] font-semibold tabular-nums text-[var(--verified-teal)]">
+              <span className="font-data text-[12.5px] font-semibold tabular-nums text-[var(--verified-teal)]">
                 {origPct}% original reporting
               </span>
             </div>
@@ -127,16 +135,16 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
               aria-label={`${origPct}% original reporting: ${totalOriginal} original origins and ${totalReprints} wire reprints across ${totalPublishers} publisher appearances and ${uniqueNewsrooms} unique newsrooms`}
             >
               <svg
-                viewBox="0 0 100 8"
+                viewBox="0 0 100 6"
                 preserveAspectRatio="none"
-                className="block h-2.5 w-full"
+                className="block h-2 w-full"
               >
                 {origPct > 0 && (
                   <rect
                     x={0}
                     y={0}
                     width={reprintPct > 0 ? Math.max(0.5, origPct - 0.5) : 100}
-                    height={8}
+                    height={6}
                     fill="var(--verified-teal)"
                   />
                 )}
@@ -145,7 +153,7 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
                     x={origPct}
                     y={0}
                     width={reprintPct}
-                    height={8}
+                    height={6}
                     fill="var(--signal-amber)"
                   />
                 )}
@@ -176,8 +184,7 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
               </span>
 
               <span className="text-[var(--foreground-subtle)]">
-                · <strong className="font-semibold text-[var(--foreground)]">{uniqueNewsrooms}</strong>{' '}
-                unique {uniqueNewsrooms === 1 ? 'newsroom' : 'newsrooms'} · avg {avgOutlets} outlets/story
+                · avg {avgOutlets} outlets/story
               </span>
             </div>
           </div>
@@ -186,7 +193,7 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
           <div className="min-w-0 border-t border-[var(--border)] pt-5 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-                Editorial diversity
+                Beat &amp; regional mix
               </span>
               <span className="font-data text-[11px] tabular-nums text-[var(--foreground-muted)]">
                 {beats.length} {beats.length === 1 ? 'beat' : 'beats'}
@@ -201,10 +208,10 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
                 {beats.map((beat) => (
                   <li
                     key={beat.slug}
-                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-1 text-[11px] tabular-nums text-[var(--foreground)]"
+                    className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--background)]/75 px-2.5 py-0.5 text-[11px] tabular-nums text-[var(--foreground)]"
                   >
                     <span
-                      className="h-2 w-2 shrink-0 rounded-full"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
                       style={{ backgroundColor: topicHue(beat.slug) }}
                       aria-hidden="true"
                     />
@@ -217,16 +224,16 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
 
             {regions.length > 0 && (
               <ul
-                className="mt-2 flex flex-wrap gap-1.5"
+                className="mt-2 flex flex-wrap gap-x-3 gap-y-1"
                 aria-label="Regions represented"
               >
                 {regions.map((reg) => (
                   <li
                     key={reg.slug}
-                    className="font-data inline-flex items-center gap-1 rounded-[var(--radius-chip)] border border-[var(--border)] bg-[var(--surface-sunken)]/70 px-2 py-0.5 text-[10.5px] tabular-nums text-[var(--foreground-muted)]"
+                    className="font-data inline-flex items-center gap-1 text-[10.5px] tabular-nums text-[var(--foreground-subtle)]"
                   >
-                    <span>{reg.label}</span>
-                    <span className="text-[var(--foreground-subtle)]">· {reg.count}</span>
+                    <span className="text-[var(--foreground-muted)]">{reg.label}</span>
+                    <span>· {reg.count}</span>
                   </li>
                 ))}
               </ul>
@@ -234,21 +241,21 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
           </div>
         </div>
 
-        {/* 3. Interactive 1–N Chapter Jump Index */}
+        {/* 3. Hairline 1–N Chapter Jump Index (flat, zero nested card frames) */}
         <nav
           aria-label="Briefing chapter jump index"
-          className="mt-5 border-t border-[var(--border)] pt-4"
+          className="mt-6 border-t border-[var(--border)] pt-4"
         >
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
               Chapter index · 01–{String(items.length).padStart(2, '0')}
             </span>
             <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
-              Jump directly to any confirmed story
+              Jump to any dispatch
             </span>
           </div>
 
-          <ol className={`grid grid-cols-1 gap-2 ${indexCols}`}>
+          <ol className={`grid grid-cols-1 gap-x-5 gap-y-0.5 ${indexCols}`}>
             {items.map((item) => {
               const descriptor = describeCorroboration(item.independent_count);
               const primaryBeat = (item.categories ?? []).find((c) => Boolean(CATEGORY_MAP[c]));
@@ -259,10 +266,12 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
               const origSharePct = Math.round((orig / ind) * 100);
 
               return (
-                <li key={item.slug} className="min-w-0">
+                <li key={item.slug} className="min-w-0 border-t border-[var(--border)]/70">
                   <a
                     href={`#b-${item.n}`}
-                    className="group card-lift flex h-full min-w-0 flex-col justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2.5 transition-colors hover:border-[var(--border-hover)]"
+                    data-cursor="read"
+                    data-cursor-label={`Jump #${String(item.n).padStart(2, '0')}`}
+                    className="group flex min-w-0 flex-col gap-1.5 py-2.5 transition-colors duration-[160ms] ease-[var(--ease-out)]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -270,7 +279,7 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
                           {String(item.n).padStart(2, '0')}
                         </span>
                         <span
-                          className="h-2 w-2 shrink-0 rounded-full"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
                           style={{ backgroundColor: beatColor }}
                           aria-hidden="true"
                         />
@@ -288,13 +297,12 @@ export default function BriefingVisualSummary({ briefing }: BriefingVisualSummar
                       </span>
                     </div>
 
-                    <span className="block truncate text-[12.5px] font-medium leading-snug text-[var(--foreground)] transition-colors group-hover:text-[var(--verified-teal)]">
+                    <span className="headline-link block truncate text-[12.5px] font-medium leading-snug text-[var(--foreground)]">
                       {item.title}
                     </span>
 
-                    {/* Corroboration depth mini-bar (log-scaled width, original vs reprint tint) */}
                     <div
-                      className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+                      className="h-[3px] w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
                       aria-hidden="true"
                     >
                       <div

@@ -134,7 +134,7 @@ export default function ShareMenu({
           id={menuId}
           role="menu"
           aria-label="Share"
-          className={`glass-surface animate-fade-in-up absolute top-full z-50 mt-2 w-[19rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[20px] ${
+          className={`glass-surface animate-popover-in absolute top-full z-50 mt-2 w-[19rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[20px] ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
@@ -148,8 +148,9 @@ export default function ShareMenu({
             <button
               type="button"
               role="menuitem"
+              data-cursor="copy"
               onClick={copy}
-              className="flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-3 py-2.5 text-left text-[14px] text-[var(--foreground)] transition-colors hover:bg-[var(--surface)] focus:bg-[var(--surface)] focus:outline-none"
+              className="flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-3 py-2.5 text-left text-[14px] text-[var(--foreground)] transition-colors hover:bg-[var(--surface)] focus:bg-[var(--surface)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               {copied ? <CheckIcon size={15} className="text-[var(--verified-teal)]" /> : <LinkIcon size={15} />}
               {copied ? 'Link copied' : 'Copy link'}
@@ -160,7 +161,7 @@ export default function ShareMenu({
                 href={cardPath}
                 download={`ultra-news-${path.split('/').filter(Boolean).pop() || 'card'}.png`}
                 onClick={() => setOpen(false)}
-                className="flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-3 py-2.5 text-[14px] text-[var(--foreground)] transition-colors hover:bg-[var(--surface)] focus:bg-[var(--surface)] focus:outline-none"
+                className="flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-3 py-2.5 text-[14px] text-[var(--foreground)] transition-colors hover:bg-[var(--surface)] focus:bg-[var(--surface)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
                 <DownloadIcon size={15} />
                 Download card
@@ -177,8 +178,9 @@ export default function ShareMenu({
                 href={shareHref(t.network, payload())}
                 target={t.network === 'email' ? undefined : '_blank'}
                 rel="noopener noreferrer"
+                data-cursor={t.network === 'email' ? undefined : 'external'}
                 onClick={() => setOpen(false)}
-                className="rounded-[var(--radius-chip)] px-3 py-2 text-[13px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] focus:bg-[var(--surface)] focus:text-[var(--foreground)] focus:outline-none"
+                className="rounded-[var(--radius-chip)] px-3 py-2 text-[13px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] focus:bg-[var(--surface)] focus:text-[var(--foreground)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
                 {t.label}
               </a>

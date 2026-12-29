@@ -177,13 +177,13 @@ export default function Navbar() {
             href="/"
             translate="no"
             aria-label="Ultra News — home"
-            className="inline-flex items-center rounded-lg py-1 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+            className="group inline-flex items-center rounded-lg py-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
           >
             <span className="hidden sm:block">
-              <BrandMark size={20} />
+              <BrandMark size={20} variant="interactive" />
             </span>
             <span className="sm:hidden">
-              <BrandMark size={18} />
+              <BrandMark size={18} variant="interactive" />
             </span>
           </Link>
         </div>

@@ -1,42 +1,46 @@
+import { BrandGlyph } from '@/components/BrandMark';
 import StoryCardSkeleton from '@/components/StoryCardSkeleton';
 
 /**
  * Route-level loading state.
  *
- * Shaped like the feed it replaces so the page doesn't reflow when content
- * arrives, and marked aria-busy so assistive tech announces the wait rather
- * than reading out placeholder geometry.
- *
- * The container width and the header block above the cards both mirror
- * FeedPage/EditionBar. When they drifted — this still stood in a max-w-6xl
- * wrapper with a 48px display heading and a 2px rule under it — the skeleton
- * was a picture of the previous design, and the page visibly jumped sideways
- * and upward at the moment the real feed replaced it.
+ * Pairs a calm, centered editorial calibration header (animated BrandGlyph +
+ * subtle hairline sweep) with geometry that mirrors the front page so content
+ * settles in place without a jarring horizontal or vertical jump.
  */
 export default function Loading() {
   return (
-    <div className="mx-auto max-w-5xl" aria-busy="true" aria-live="polite">
+    <div
+      className="mx-auto w-full max-w-[var(--page-max)] min-w-0"
+      aria-busy="true"
+      aria-live="polite"
+    >
       <span className="sr-only">Loading stories…</span>
 
-      {/* Edition bar: tabs rule, then the orientation line. */}
-      <div className="mb-6">
-        <div className="flex items-end justify-between gap-4 border-b border-[var(--border)] pb-3">
-          <div className="skeleton h-6 w-64 rounded" />
-          <div className="skeleton h-9 w-44 rounded-[var(--radius-pill)]" />
+      {/* Calm editorial calibration indicator */}
+      <div className="mb-6 flex flex-col items-center justify-center gap-3 border-b border-[var(--border)] pb-5 pt-1 text-center">
+        <BrandGlyph size={36} variant="animated" />
+        <div className="w-40 max-w-full">
+          <div className="progress-hairline" aria-hidden="true" />
         </div>
-        <div className="skeleton mt-3 h-4 w-full max-w-lg rounded" />
+        <p className="font-data text-[11px] uppercase tracking-[0.12em] text-[var(--foreground-subtle)]">
+          Loading the wire
+        </p>
       </div>
 
-      {/* Controls: corroboration segment, then topics. */}
-      <div className="mb-6 space-y-3">
-        <div className="skeleton h-9 w-72 rounded-[var(--radius-pill)]" />
-        <div className="skeleton h-7 w-full max-w-2xl rounded" />
-      </div>
-
+      {/* Lead hero + ranked rail skeleton matching FrontPage proportions */}
       <StoryCardSkeleton variant="lead" />
-      {Array.from({ length: 5 }).map((_, i) => (
-        <StoryCardSkeleton key={i} variant="standard" />
-      ))}
+
+      {/* Feed list skeleton */}
+      <div className="mx-auto mt-10 max-w-5xl">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <div className="skeleton h-6 w-48 rounded" />
+          <div className="skeleton h-8 w-56 rounded-[var(--radius-pill)]" />
+        </div>
+        {Array.from({ length: 4 }).map((_, i) => (
+          <StoryCardSkeleton key={i} variant="standard" />
+        ))}
+      </div>
     </div>
   );
 }

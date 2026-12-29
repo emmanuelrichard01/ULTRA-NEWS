@@ -3,27 +3,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { useGlassPointer } from './LiquidGlass';
-import { CATEGORY_MAP } from '@/lib/types';
+import { CATEGORY_MAP, topicHue } from '@/lib/types';
 
 /**
- * TopicFilter — nine topics behind one control.
+ * TopicFilter — nine topics behind one Liquid Glass control.
  *
- * These were nine chips plus an "All topics" chip, laid out in a scrolling row
- * directly under a three-way corroboration segment. Counting the edition tabs
- * and the Ask button, a first-time visitor met seventeen controls before one
- * headline, in four stacked bands, with no indication of which mattered — and
- * every one of them was a bordered box competing for the same attention.
- *
- * Filtering by topic is worth keeping and is not worth that. It is a
- * refinement: something a reader reaches for after deciding they want less than
- * everything, which is by definition not their first move. So it collapses to a
- * single control that names the current state ("Topics: All"), and opens to the
- * full list on demand — one item in the header instead of ten.
- *
- * Built as a real menu rather than the `<details>` disclosure used elsewhere:
- * a details element stays open when the reader clicks away or presses Escape,
- * which on a filter that changes the page underneath it leaves a panel covering
- * the result of the action just taken.
+ * Collapses nine beat filters into a single pill that names its current value
+ * ("Topic: All topics") and opens a refractive popover menu on demand.
  */
 
 const TOPICS = Object.entries(CATEGORY_MAP).map(([slug, info]) => ({
@@ -34,9 +20,15 @@ const TOPICS = Object.entries(CATEGORY_MAP).map(([slug, info]) => ({
 interface TopicFilterProps {
   active?: string;
   onChange: (slug: string | undefined) => void;
+  /** Controls menu horizontal anchor on wider viewports; mobile always anchors left to avoid clipping. */
+  align?: 'left' | 'right';
 }
 
-export default function TopicFilter({ active, onChange }: TopicFilterProps) {
+export default function TopicFilter({
+  active,
+  onChange,
+  align = 'right',
+}: TopicFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -78,14 +70,23 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
         aria-expanded={isOpen}
         aria-controls={menuId}
         aria-haspopup="menu"
-        className={`glass-control text-body-sm flex items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 ${
+        className={`glass-control text-body-sm flex cursor-pointer items-center gap-2 rounded-[var(--radius-pill)] px-3.5 py-2 ${
           active
             ? 'text-[var(--foreground)]'
             : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
         }`}
       >
         <span className="text-[var(--foreground-subtle)]">Topic</span>
-        <span className="font-medium">{activeName}</span>
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          {active && (
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: topicHue(active) }}
+            />
+          )}
+          {activeName}
+        </span>
         <svg
           width="12"
           height="12"
@@ -95,7 +96,9 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
           strokeWidth="2"
           strokeLinecap="round"
           aria-hidden="true"
-          className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          className={`transition-transform duration-200 ease-[var(--ease-out)] ${
+            isOpen ? 'rotate-180' : ''
+          }`}
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -105,7 +108,11 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
         <div
           id={menuId}
           role="menu"
-          className="glass-surface animate-fade-in-up absolute right-0 z-30 mt-2 w-56 rounded-[20px] p-1.5"
+          className={`glass-dialog animate-popover-in absolute left-0 z-30 mt-2 w-56 origin-top-left rounded-[18px] border border-[var(--glass-border-strong)] p-1.5 ${
+            align === 'right'
+              ? 'lg:left-auto lg:right-0 lg:origin-top-right'
+              : ''
+          }`}
         >
           <MenuItem
             label="All topics"
@@ -117,6 +124,7 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
             <MenuItem
               key={topic.slug}
               label={topic.displayName}
+              dotColor={topicHue(topic.slug)}
               isActive={active === topic.slug}
               onSelect={() => select(topic.slug)}
             />
@@ -129,10 +137,12 @@ export default function TopicFilter({ active, onChange }: TopicFilterProps) {
 
 function MenuItem({
   label,
+  dotColor,
   isActive,
   onSelect,
 }: {
   label: string;
+  dotColor?: string;
   isActive: boolean;
   onSelect: () => void;
 }) {
@@ -142,13 +152,22 @@ function MenuItem({
       role="menuitemradio"
       aria-checked={isActive}
       onClick={onSelect}
-      className={`text-body-sm flex w-full items-center justify-between rounded-[var(--radius-chip)] px-3 py-2 text-left transition-colors ${
+      className={`text-body-sm flex w-full cursor-pointer items-center justify-between rounded-[10px] px-3 py-2 text-left transition-colors duration-150 ease-[var(--ease-out)] ${
         isActive
-          ? 'bg-[var(--surface)] text-[var(--foreground)]'
-          : 'text-[var(--foreground-muted)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]'
+          ? 'bg-[var(--surface)] font-medium text-[var(--foreground)]'
+          : 'text-[var(--foreground-muted)] hover:bg-[var(--surface)]/80 hover:text-[var(--foreground)]'
       }`}
     >
-      {label}
+      <span className="inline-flex items-center gap-2">
+        {dotColor && (
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ backgroundColor: dotColor }}
+          />
+        )}
+        {label}
+      </span>
       {isActive && (
         <svg
           width="14"

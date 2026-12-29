@@ -87,7 +87,7 @@ export default function FramingCompare({
 
   return (
     // z-10 lifts this above the card's stretched link so it stays clickable.
-    <div className="relative z-10 mt-3">
+    <div data-cursor="compare" className="relative z-10 mt-3">
       <div className="border-l border-[var(--border-strong)] pl-3.5">
         <p className="text-label mb-1 text-[var(--foreground-subtle)]">
           As {current.source} headlined it
@@ -144,7 +144,7 @@ export default function FramingCompare({
                 onClick={() => setActive(idx)}
                 onMouseEnter={() => setActive(idx)}
                 onFocus={() => setActive(idx)}
-                className={`font-data rounded-[var(--radius-chip)] border px-2 py-[3px] text-[11px] transition-colors ${
+                className={`font-data rounded-[var(--radius-chip)] border px-2 py-[3px] text-[11px] transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97] ${
                   isActive
                     ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
                     : 'border-[var(--border)] bg-transparent text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'

@@ -1,11 +1,13 @@
 "use client";
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
+import { EditorialCard, Reveal } from '@/components/EditorialMotion';
+import { ArrowRight, CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import { useGlassPointer } from '@/components/LiquidGlass';
 import ListenButton from '@/components/story/ListenButton';
+import VoiceInput from '@/components/VoiceInput';
 import { verifyClaim } from '@/lib/api';
 import { relativeTime } from '@/lib/time';
 import type {
@@ -378,6 +380,61 @@ function buildVerdictNarration(res: ClaimVerificationResult): string {
   return parts.join(' ');
 }
 
+function buildProofCardText(res: ClaimVerificationResult, shareUrl: string): string {
+  const overallLabel = (
+    STATUS_STYLE[res.expanded_status] ??
+    STATUS_STYLE[res.verdict] ??
+    STATUS_STYLE.not_seen_on_wire
+  ).label;
+  const primaryMatch = res.lead_match ?? res.related_matches[0] ?? null;
+  const maxSubOrigins = res.sub_claims.reduce(
+    (max, sc) => Math.max(max, sc.independence_group_count || 0),
+    0
+  );
+  const originCount =
+    primaryMatch?.original_reporting_count ??
+    primaryMatch?.independent_count ??
+    maxSubOrigins;
+  const reprints = primaryMatch?.wire_reprints ?? 0;
+  const outlets = primaryMatch?.outlets?.slice(0, 5) ?? [];
+
+  const lines = [
+    `ULTRA NEWS · FORENSIC PROOF CARD`,
+    `Verdict: ${overallLabel.toUpperCase()}`,
+    `Dimensions: Strength ${res.evidence_strength} · Freshness ${res.freshness} · Coverage ${res.coverage_completeness}`,
+    `Claim: “${res.claim}”`,
+  ];
+
+  if (originCount > 0) {
+    lines.push(
+      `Reporting origins: ${originCount} independent${reprints > 0 ? ` (${reprints} wire reprint${reprints === 1 ? '' : 's'} collapsed)` : ''}`
+    );
+  }
+  if (outlets.length > 0) {
+    lines.push(`Cited outlets: ${outlets.join(', ')}`);
+  }
+  if (res.note?.trim()) {
+    lines.push(`Assessment: ${res.note.trim()}`);
+  }
+  if (res.sub_claims.length > 1) {
+    lines.push(
+      `Atomic split (${res.sub_claims.length}): ` +
+        res.sub_claims
+          .map((sc, i) => {
+            const label = (
+              STATUS_STYLE[sc.expanded_status] ??
+              STATUS_STYLE[sc.status] ??
+              STATUS_STYLE.not_seen_on_wire
+            ).label;
+            return `#${i + 1} ${label} (${sc.independence_group_count} orig)`;
+          })
+          .join(' · ')
+    );
+  }
+  lines.push(`Audit link: ${shareUrl}`);
+  return lines.join('\n');
+}
+
 function downloadText(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -389,6 +446,13 @@ function downloadText(filename: string, content: string, mime: string) {
 }
 
 function DimensionCards({ result }: { result: ClaimVerificationResult }) {
+  const [armed, setArmed] = useState(false);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setArmed(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   const cards = [
     getStrengthSpec(result.evidence_strength, result.expanded_status),
     getFreshnessSpec(result.freshness),
@@ -397,13 +461,13 @@ function DimensionCards({ result }: { result: ClaimVerificationResult }) {
 
   return (
     <div
-      className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3"
+      className="mt-5 grid grid-cols-1 divide-y divide-[var(--border)] border-y border-[var(--border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
       aria-label="Verification dimensions"
     >
-      {cards.map((card) => (
+      {cards.map((card, cardIdx) => (
         <div
           key={card.id}
-          className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-3"
+          className="min-w-0 py-3.5 sm:px-4 sm:py-4 first:pt-3.5 sm:first:pl-0 last:pb-3.5 sm:last:pr-0"
         >
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
@@ -428,14 +492,24 @@ function DimensionCards({ result }: { result: ClaimVerificationResult }) {
           >
             {[0, 1, 2].map((stepIdx) => {
               const active = stepIdx < card.steps;
+              const delayMs = cardIdx * 65 + stepIdx * 55;
               return (
                 <span
                   key={stepIdx}
-                  className="h-1.5 flex-1 rounded-[2px] transition-colors duration-200"
-                  style={{
-                    backgroundColor: active ? `var(${card.colorVar})` : 'var(--border)',
-                  }}
-                />
+                  className="relative h-1.5 flex-1 overflow-hidden rounded-[2px] bg-[var(--border)]"
+                >
+                  {active && (
+                    <span
+                      className="block h-full rounded-[2px] transition-[width,opacity] duration-[420ms] ease-[var(--ease-out)]"
+                      style={{
+                        width: armed ? '100%' : '12%',
+                        opacity: armed ? 1 : 0.35,
+                        transitionDelay: `${delayMs}ms`,
+                        backgroundColor: `var(${card.colorVar})`,
+                      }}
+                    />
+                  )}
+                </span>
               );
             })}
           </div>
@@ -486,22 +560,22 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
   }[] = [
     {
       key: 'supports',
-      label: 'Supporting',
-      shortLabel: 'Supporting',
+      label: 'Supports',
+      shortLabel: 'Supports',
       count: balance.groups.supports.length,
       colorVar: '--verified-teal',
     },
     {
       key: 'attributes',
-      label: 'Attributed / Official-only',
-      shortLabel: 'Attributed / Official',
+      label: 'Attributes / Official-only',
+      shortLabel: 'Attributes',
       count: balance.groups.attributes.length,
       colorVar: '--signal-amber',
     },
     {
       key: 'contradicts',
-      label: 'Contradicting',
-      shortLabel: 'Contradicting',
+      label: 'Contradicts',
+      shortLabel: 'Contradicts',
       count: balance.groups.contradicts.length,
       colorVar: '--wire-red',
     },
@@ -512,7 +586,6 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
     ? segments.find((seg) => seg.key === selectedBucket) ?? null
     : null;
 
-  // Compute proportional SVG bar geometry (viewBox width 100)
   let cursor = 0;
   const svgBars =
     balance.total > 0
@@ -527,10 +600,10 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
       : [];
 
   return (
-    <div className="mt-5 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-3.5 sm:p-4">
+    <div className="pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-          Evidence balance gauge
+          Evidence stance balance
         </span>
         <span className="font-data text-[11px] tabular-nums text-[var(--foreground-muted)]">
           {balance.total > 0
@@ -580,7 +653,7 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
               preserveAspectRatio="none"
               className="block h-2.5 w-full"
               role="img"
-              aria-label={`Evidence balance: ${balance.groups.supports.length} supporting, ${balance.groups.attributes.length} attributed or official-only, ${balance.groups.contradicts.length} contradicting`}
+              aria-label={`Evidence stance balance: ${balance.groups.supports.length} supports, ${balance.groups.attributes.length} attributes, ${balance.groups.contradicts.length} contradicts`}
             >
               {svgBars.map((bar, idx) => {
                 const dimmed = selectedBucket !== null && selectedBucket !== bar.key;
@@ -594,7 +667,7 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
                     height={8}
                     fill={`var(${bar.colorVar})`}
                     opacity={dimmed ? 0.28 : 1}
-                    className="cursor-pointer transition-opacity duration-200"
+                    className="cursor-pointer transition-opacity duration-200 ease-[var(--ease-out)]"
                     onClick={() =>
                       setSelectedBucket((prev) => (prev === bar.key ? null : bar.key))
                     }
@@ -621,10 +694,10 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
                   onClick={() =>
                     setSelectedBucket((prev) => (prev === seg.key ? null : seg.key))
                   }
-                  className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] tabular-nums transition-colors disabled:cursor-default disabled:opacity-45 ${
+                  className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] tabular-nums transition-[border-color,background-color,color] duration-[160ms] ease-[var(--ease-out)] disabled:cursor-default disabled:opacity-40 ${
                     isSelected
-                      ? 'border-[var(--foreground)] bg-[var(--surface)] text-[var(--foreground)]'
-                      : 'border-[var(--border)] bg-[var(--surface)]/50 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                      ? 'border-[var(--foreground)] bg-[var(--surface-elevated)] text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-[var(--background)]/55 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   <span
@@ -642,17 +715,17 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
               <button
                 type="button"
                 onClick={() => setSelectedBucket(null)}
-                className="font-data ml-auto text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 hover:text-[var(--foreground)]"
+                className="font-data ml-auto text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 transition-colors hover:text-[var(--foreground)]"
               >
-                Clear
+                Clear filter
               </button>
             )}
           </div>
 
           {activeSegment && activeItems.length > 0 && (
             <div
-              className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
-              style={{ borderLeftWidth: '2px', borderLeftColor: `var(${activeSegment.colorVar})` }}
+              className="mt-3 border-l-2 bg-[var(--background)]/65 py-2.5 pl-3.5 pr-3"
+              style={{ borderLeftColor: `var(${activeSegment.colorVar})` }}
             >
               <p
                 className="font-data text-[10.5px] font-semibold uppercase tracking-[0.06em]"
@@ -660,7 +733,7 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
               >
                 {activeSegment.label} ({activeItems.length})
               </p>
-              <ul className="mt-1.5 space-y-1.5">
+              <ul className="mt-1.5 space-y-2">
                 {activeItems.slice(0, 4).map((ev, i) => (
                   <li key={`${ev.url}-${i}`} className="min-w-0 text-[12px]">
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -668,6 +741,7 @@ function EvidenceBalanceGauge({ result }: { result: ClaimVerificationResult }) {
                         href={ev.url}
                         target="_blank"
                         rel="noopener noreferrer"
+                        data-cursor="external"
                         className="font-medium text-[var(--foreground)] hover:underline"
                       >
                         {ev.outlet} ↗
@@ -726,7 +800,7 @@ function CompoundClaimStrip({
 
   return (
     <div
-      className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3 sm:px-4"
+      className="mt-4 border-y border-[var(--border)] py-3.5"
       aria-label="Compound claim proposition summary"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -737,7 +811,7 @@ function CompoundClaimStrip({
           <button
             type="button"
             onClick={() => onSelectFilter(null)}
-            className="font-data text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 hover:text-[var(--foreground)]"
+            className="font-data text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 transition-colors hover:text-[var(--foreground)]"
           >
             Show all ({total})
           </button>
@@ -745,7 +819,7 @@ function CompoundClaimStrip({
       </div>
 
       <div
-        className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+        className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
         role="img"
         aria-label={`${counts.corroborated} corroborated, ${counts.developing} developing, ${counts.disputed} disputed, ${counts.unseen} unseen propositions`}
       >
@@ -759,12 +833,12 @@ function CompoundClaimStrip({
                 backgroundColor: `var(${b.colorVar})`,
                 opacity: activeFilter && activeFilter !== b.key ? 0.3 : 1,
               }}
-              className="h-full border-r border-[var(--surface)] transition-opacity duration-200 last:border-r-0"
+              className="h-full border-r border-[var(--background)] transition-opacity duration-200 ease-[var(--ease-out)] last:border-r-0"
             />
           ))}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         {buckets.map((b) => {
           const selected = activeFilter === b.key;
           return (
@@ -774,10 +848,10 @@ function CompoundClaimStrip({
               disabled={b.count === 0}
               aria-pressed={selected}
               onClick={() => onSelectFilter(selected ? null : b.key)}
-              className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] tabular-nums transition-colors disabled:cursor-default disabled:opacity-45 ${
+              className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] tabular-nums transition-[border-color,background-color,color] duration-[160ms] ease-[var(--ease-out)] disabled:cursor-default disabled:opacity-40 ${
                 selected
                   ? 'border-[var(--foreground)] bg-[var(--surface-elevated)] text-[var(--foreground)]'
-                  : 'border-[var(--border)] bg-[var(--surface-elevated)]/60 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                  : 'border-[var(--border)] bg-transparent text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
               }`}
             >
               <span
@@ -797,88 +871,131 @@ function CompoundClaimStrip({
 
 function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number }) {
   const [open, setOpen] = useState(index === 0);
-  const style = STATUS_STYLE[sub.expanded_status] ?? STATUS_STYLE[sub.status] ?? STATUS_STYLE.not_seen_on_wire;
+  const style =
+    STATUS_STYLE[sub.expanded_status] ?? STATUS_STYLE[sub.status] ?? STATUS_STYLE.not_seen_on_wire;
   const evidence = sub.evidence_sample ?? [];
 
   return (
-    <li className="border-b border-[var(--border)] py-5 last:border-b-0">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-          #{index + 1}
-        </span>
-        <span className={`font-data rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${style.badge}`}>
-          {style.label}
-        </span>
-        <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-          Strength: <strong className="text-[var(--foreground)]">{sub.evidence_strength}</strong>
-        </span>
-        <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-          · {sub.independence_group_count} independent {sub.independence_group_count === 1 ? 'origin' : 'origins'}
-        </span>
-        {sub.primary_source_only && (
-          <span className="font-data rounded bg-[var(--signal-amber)]/12 px-1.5 py-0.5 text-[10.5px] text-[var(--signal-amber)]">
-            Official / attributed only
-          </span>
-        )}
-      </div>
+    <li>
+      <EditorialCard
+        tone="elevated"
+        cursor="inspect"
+        cursorLabel={evidence.length > 0 ? (open ? 'Collapse' : 'Inspect') : 'Proposition'}
+        className="[&:active>.editorial-card-surface]:!transform-none"
+        surfaceClassName="p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rank-numeral !text-[1.25rem]" aria-hidden="true">
+              {String(index + 1).padStart(2, '0')}
+            </span>
+            <span
+              className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${style.badge}`}
+            >
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: style.dot }}
+                aria-hidden="true"
+              />
+              {style.label}
+            </span>
+            <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+              {sub.independence_group_count} independent{' '}
+              {sub.independence_group_count === 1 ? 'origin' : 'origins'}
+            </span>
+            <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+              · <strong className="text-[var(--foreground)]">{sub.evidence_strength}</strong>
+            </span>
+            {sub.primary_source_only && (
+              <span className="font-data rounded bg-[var(--signal-amber)]/12 px-1.5 py-0.5 text-[10.5px] text-[var(--signal-amber)]">
+                Official / attributed only
+              </span>
+            )}
+          </div>
 
-      <p className="mt-2.5 break-words text-[15px] leading-relaxed text-[var(--foreground)]">{sub.text}</p>
-
-      {evidence.length > 0 && (
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className="font-data text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
-          >
-            {open ? `Hide ${evidence.length} evidence link${evidence.length === 1 ? '' : 's'} ▴` : `Inspect ${evidence.length} evidence link${evidence.length === 1 ? '' : 's'} ▾`}
-          </button>
-
-          {open && (
-            <ul className="mt-3 space-y-2.5 border-l border-[var(--border)] pl-4">
-              {evidence.map((ev, i) => (
-                <li key={`${ev.url}-${i}`} className="min-w-0 text-[13px]">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className={`font-data text-[11px] font-semibold uppercase ${STANCE_COLOR[ev.stance] ?? 'text-[var(--foreground-muted)]'}`}>
-                      {ev.stance}
-                    </span>
-                    <Link
-                      href={`/sources/${encodeURIComponent(ev.publisher_domain)}`}
-                      className="font-medium text-[var(--foreground)] hover:underline"
-                    >
-                      {ev.outlet}
-                    </Link>
-                    <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
-                      {ev.is_syndicated
-                        ? `wire reprint${ev.wire_credit ? ` (${ev.wire_credit})` : ''}`
-                        : ev.origin === 'primary_source'
-                          ? 'primary source'
-                          : 'original reporting'}
-                    </span>
-                    <span className="font-data break-all text-[10.5px] text-[var(--foreground-subtle)]">
-                      · {ev.independence_group_id}
-                    </span>
-                  </div>
-                  {ev.span_excerpt && (
-                    <p className="mt-1 break-words text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
-                      “{ev.span_excerpt}”
-                    </p>
-                  )}
-                  <a
-                    href={ev.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-data mt-0.5 inline-block text-[11px] text-[var(--accent)] hover:underline"
-                  >
-                    Read source article ↗
-                  </a>
-                </li>
-              ))}
-            </ul>
+          {evidence.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/75 px-2.5 py-1 text-[11px] text-[var(--foreground-muted)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+            >
+              <span>
+                {open
+                  ? `Hide ${evidence.length}`
+                  : `Inspect ${evidence.length} ${evidence.length === 1 ? 'link' : 'links'}`}
+              </span>
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className={`transition-transform duration-200 ease-[var(--ease-out)] ${open ? 'rotate-180' : ''}`}
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
           )}
         </div>
-      )}
+
+        <p className="mt-3 break-words text-[15px] leading-relaxed text-[var(--foreground)]">
+          {sub.text}
+        </p>
+
+        {evidence.length > 0 && open && (
+          <ul className="mt-3.5 space-y-2.5 border-t border-[var(--border)] pt-3.5">
+            {evidence.map((ev, i) => (
+              <li
+                key={`${ev.url}-${i}`}
+                className="min-w-0 border-l-2 border-[var(--border-strong)] pl-3.5 text-[13px]"
+              >
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span
+                    className={`font-data text-[10.5px] font-semibold uppercase tracking-wide ${STANCE_COLOR[ev.stance] ?? 'text-[var(--foreground-muted)]'}`}
+                  >
+                    {ev.stance}
+                  </span>
+                  <Link
+                    href={`/sources/${encodeURIComponent(ev.publisher_domain)}`}
+                    className="font-medium text-[var(--foreground)] hover:underline"
+                  >
+                    {ev.outlet}
+                  </Link>
+                  <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                    {ev.is_syndicated
+                      ? `wire reprint${ev.wire_credit ? ` (${ev.wire_credit})` : ''}`
+                      : ev.origin === 'primary_source'
+                        ? 'primary source'
+                        : 'original reporting'}
+                  </span>
+                  <span className="font-data break-all text-[10.5px] text-[var(--foreground-subtle)]">
+                    · {ev.independence_group_id}
+                  </span>
+                </div>
+                {ev.span_excerpt && (
+                  <p className="mt-1 break-words text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                    “{ev.span_excerpt}”
+                  </p>
+                )}
+                <a
+                  href={ev.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-cursor="external"
+                  className="font-data mt-1 inline-block text-[11px] text-[var(--accent)] hover:underline"
+                >
+                  Read source article ↗
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </EditorialCard>
     </li>
   );
 }
@@ -893,11 +1010,19 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ClaimVerificationResult | null>(null);
+  const [copiedProof, setCopiedProof] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [recentChecks, setRecentChecks] = useState<RecentCheck[]>([]);
   const [compoundFilter, setCompoundFilter] = useState<CompoundBucket | null>(null);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const buttonPointer = useGlassPointer<HTMLButtonElement>();
+  const proofPointer = useGlassPointer<HTMLButtonElement>();
+  const linkPointer = useGlassPointer<HTMLButtonElement>();
+  const mdPointer = useGlassPointer<HTMLButtonElement>();
+  const jsonPointer = useGlassPointer<HTMLButtonElement>();
 
   // Hydrate recent checks strictly after mount to avoid SSR hydration mismatches.
   useEffect(() => {
@@ -914,6 +1039,9 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     setLoading(true);
     setError(null);
     setCompoundFilter(null);
+    setCopiedProof(false);
+    setCopiedMd(false);
+    setCopiedLink(false);
 
     if (typeof window !== 'undefined') {
       try {
@@ -959,14 +1087,77 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     void runCheck(claim);
   };
 
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (!loading) void runCheck(claim);
+    }
+  };
+
+  const handlePaste = async () => {
+    setPasteNotice(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) {
+        setClaim(clip.trim().slice(0, 500));
+        textareaRef.current?.focus();
+      } else {
+        setPasteNotice('Clipboard empty');
+        setTimeout(() => setPasteNotice(null), 1800);
+      }
+    } catch {
+      textareaRef.current?.focus();
+      setPasteNotice('Press ⌘V to paste');
+      setTimeout(() => setPasteNotice(null), 2000);
+    }
+  };
+
+  const handleClearInput = () => {
+    setClaim('');
+    setError(null);
+    textareaRef.current?.focus();
+  };
+
+  const copyTextSafe = async (content: string): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(content);
+      return true;
+    } catch {
+      try {
+        const el = document.createElement('textarea');
+        el.value = content;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+
+  const handleCopyProofCard = async () => {
+    if (!result || typeof window === 'undefined') return;
+    const targetClaim = (result.claim || claim).trim();
+    const shareUrl = `${window.location.origin}/verify?q=${encodeURIComponent(targetClaim)}`;
+    const proof = buildProofCardText(result, shareUrl);
+    if (await copyTextSafe(proof)) {
+      setCopiedProof(true);
+      setTimeout(() => setCopiedProof(false), 1800);
+    }
+  };
+
   const handleCopyMd = async () => {
     if (!result) return;
     const md = verificationToMarkdown(result);
-    try {
-      await navigator.clipboard.writeText(md);
+    if (await copyTextSafe(md)) {
       setCopiedMd(true);
       setTimeout(() => setCopiedMd(false), 1800);
-    } catch {
+    } else {
       downloadText('ultra-news-verification.md', md, 'text/markdown;charset=utf-8');
     }
   };
@@ -975,26 +1166,9 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     if (!result || typeof window === 'undefined') return;
     const targetClaim = (result.claim || claim).trim();
     const shareUrl = `${window.location.origin}/verify?q=${encodeURIComponent(targetClaim)}`;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    if (await copyTextSafe(shareUrl)) {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      try {
-        const el = document.createElement('textarea');
-        el.value = shareUrl;
-        el.setAttribute('readonly', '');
-        el.style.position = 'fixed';
-        el.style.opacity = '0';
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand('copy');
-        document.body.removeChild(el);
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 1800);
-      } catch {
-        // Silently ignore if clipboard is blocked.
-      }
     }
   };
 
@@ -1035,79 +1209,140 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     [indexedSubClaims, compoundFilter]
   );
 
+  const resultKey = result ? `${result.claim}-${result.generated_at}` : 'idle';
+
   return (
-    <div className="mt-8 min-w-0">
-      <form onSubmit={handleSubmit} className="glass-surface rounded-2xl border border-[var(--border-strong)] p-4 sm:p-5">
-        <label htmlFor="claim-input" className="eyebrow mb-2.5 block">
-          Paste a headline, quote, or compound claim
-        </label>
-        <textarea
-          id="claim-input"
-          name="claim"
-          autoComplete="off"
-          rows={3}
-          maxLength={500}
-          value={claim}
-          onChange={(e) => setClaim(e.target.value)}
-          placeholder="e.g. Central bank held benchmark rates steady while inflation slowed for a third consecutive month"
-          className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-[15px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] focus:outline-none focus-visible:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/30"
-        />
+    <div className="mt-6 min-w-0">
+      {/* ========================================= Liquid Glass Spotlight Composer */}
+      <Reveal immediate>
+        <form
+          onSubmit={handleSubmit}
+          className="glass-surface relative overflow-hidden rounded-[20px] border border-[var(--glass-border-strong)]"
+        >
+          <div className="prism-hairline" aria-hidden="true" />
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-            {claim.length}/500 chars · Splits compound claims atomically
-          </span>
-          <button
-            {...buttonPointer}
-            type="submit"
-            disabled={loading}
-            className="pill pill-solid disabled:opacity-60"
-          >
-            {loading ? 'Checking wire evidence…' : 'Verify against wire'}
-          </button>
-        </div>
+          <div className="p-4 sm:p-5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="claim-input" className="eyebrow">
+                Claim or headline to audit
+              </label>
 
-        {/* One-click curated examples */}
-        {examples.length > 0 && (
-          <div className="mt-4 border-t border-[var(--border)] pt-3.5">
-            <p className="font-data mb-2 text-[10.5px] uppercase tracking-wider text-[var(--foreground-subtle)]">
-              Try an example
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {examples.map((ex) => (
+              <div className="flex items-center gap-1.5">
+                {pasteNotice && (
+                  <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                    {pasteNotice}
+                  </span>
+                )}
                 <button
-                  key={ex.label}
                   type="button"
-                  onClick={() => void runCheck(ex.claim)}
-                  className="font-data rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-left text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                  onClick={() => void handlePaste()}
+                  className="font-data rounded-full border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2.5 py-1 text-[10.5px] text-[var(--foreground-muted)] transition-[border-color,color] duration-[150ms] ease-[var(--ease-out)] hover:border-[var(--glass-border-strong)] hover:text-[var(--foreground)]"
                 >
-                  {ex.label}
+                  Paste
                 </button>
-              ))}
+                {claim.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearInput}
+                    aria-label="Clear claim input"
+                    className="font-data rounded-full border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2.5 py-1 text-[10.5px] text-[var(--foreground-muted)] transition-[border-color,color] duration-[150ms] ease-[var(--ease-out)] hover:border-[var(--glass-border-strong)] hover:text-[var(--foreground)]"
+                  >
+                    Clear
+                  </button>
+                )}
+                <VoiceInput
+                  onTranscript={setClaim}
+                  onFinal={(text) => void runCheck(text)}
+                  className="!h-7 !w-7"
+                />
+              </div>
+            </div>
+
+            <textarea
+              ref={textareaRef}
+              id="claim-input"
+              name="claim"
+              autoComplete="off"
+              rows={3}
+              maxLength={500}
+              value={claim}
+              onChange={(e) => setClaim(e.target.value)}
+              onKeyDown={handleTextareaKeyDown}
+              placeholder="Paste a headline, breaking alert, or compound statement — e.g. Central bank held rates steady while inflation fell for a third straight month"
+              className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)]/80 px-3.5 py-3 text-[15.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] transition-[border-color,box-shadow] duration-[160ms] ease-[var(--ease-out)] focus:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/25 sm:text-[16px]"
+            />
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="font-data flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                <span>{claim.length}/500</span>
+                <span className="hidden items-center gap-1 sm:inline-flex">
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--background)]/80 px-1.5 py-0.5 text-[10px]">
+                    ⌘↵
+                  </kbd>
+                  <span>verify</span>
+                </span>
+              </div>
+
+              <button
+                {...buttonPointer}
+                type="submit"
+                disabled={loading}
+                data-cursor="verify"
+                className="pill pill-solid group disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent"
+                    />
+                    <span>Auditing wire…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Verify against wire</span>
+                    <ArrowRight size={13} className="nudge-arrow" />
+                  </>
+                )}
+              </button>
             </div>
           </div>
-        )}
-      </form>
 
-      {/* Session-persisted Recent Checks History */}
-      {recentChecks.length > 0 && (
-        <div
-          aria-label="Recent claim checks"
-          className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 px-3.5 py-3 sm:px-4"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-              Recent checks · this session
+          {loading && <div className="progress-hairline" aria-hidden="true" />}
+        </form>
+      </Reveal>
+
+      {/* Instant live wire examples + session recent checks (flat, zero nested boxes) */}
+      <Reveal immediate delayMs={45} className="mt-4 space-y-3">
+        {examples.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-data mr-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+              Instant checks
             </span>
-            <button
-              type="button"
-              onClick={handleClearRecent}
-              className="font-data text-[10.5px] text-[var(--foreground-subtle)] transition-colors hover:text-[var(--foreground)]"
-            >
-              Clear
-            </button>
+            {examples.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                disabled={loading}
+                onClick={() => void runCheck(ex.claim)}
+                data-cursor="verify"
+                className="glass-control font-data group inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-left text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] disabled:opacity-50"
+              >
+                <span className="truncate">{ex.label}</span>
+                <ArrowRight size={10} className="nudge-arrow shrink-0 text-[var(--foreground-subtle)]" />
+              </button>
+            ))}
           </div>
-          <div className="flex flex-wrap gap-2">
+        )}
+
+        {recentChecks.length > 0 && (
+          <div
+            aria-label="Recent claim checks"
+            className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/70 pt-3"
+          >
+            <span className="font-data mr-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+              Recent
+            </span>
             {recentChecks.map((item) => {
               const style = STATUS_STYLE[item.status] ?? STATUS_STYLE.not_seen_on_wire;
               const isCurrent =
@@ -1121,10 +1356,10 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                   aria-current={isCurrent ? 'true' : undefined}
                   onClick={() => void runCheck(item.claim)}
                   title={`${item.claim} — ${style.label} (${item.strength})`}
-                  className={`font-data inline-flex max-w-full min-w-0 items-center gap-2 rounded-full border px-3 py-1 text-[11.5px] transition-colors disabled:opacity-60 ${
+                  className={`font-data inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-[border-color,background-color,color] duration-[160ms] ease-[var(--ease-out)] disabled:opacity-60 ${
                     isCurrent
                       ? 'border-[var(--foreground)] bg-[var(--surface-elevated)] text-[var(--foreground)]'
-                      : 'border-[var(--border)] bg-[var(--surface-elevated)]/70 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-[var(--surface)]/65 text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   <span
@@ -1132,18 +1367,22 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                     style={{ backgroundColor: style.dot }}
                     aria-hidden="true"
                   />
-                  <span className="min-w-0 max-w-[180px] truncate sm:max-w-[260px]">
+                  <span className="min-w-0 max-w-[170px] truncate sm:max-w-[240px]">
                     {item.claim}
-                  </span>
-                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-[var(--foreground-subtle)]">
-                    {item.strength}
                   </span>
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={handleClearRecent}
+              className="font-data ml-auto text-[10.5px] text-[var(--foreground-subtle)] transition-colors hover:text-[var(--foreground)]"
+            >
+              Clear
+            </button>
           </div>
-        </div>
-      )}
+        )}
+      </Reveal>
 
       {error && (
         <div
@@ -1154,96 +1393,155 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
         </div>
       )}
 
-      {result && overallStyle && (
-        <section aria-label="Verification results" className="mt-8 space-y-8">
-          {/* Overall Assessment Banner */}
-          <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`font-data rounded-full border px-3 py-1 text-[12px] font-semibold ${overallStyle.badge}`}>
-                    {overallStyle.label}
-                  </span>
-                  {result.expanded_status !== result.verdict && (
-                    <span className="font-data rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[11px] text-[var(--foreground-subtle)]">
-                      Legacy tier: {result.verdict}
-                    </span>
-                  )}
-                  {result.sensitive_category && (
-                    <span className="font-data rounded-full border border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/12 px-2.5 py-0.5 text-[11px] text-[var(--signal-amber)]">
-                      Sensitive: {result.sensitive_category.replace(/_/g, ' ')}
-                    </span>
-                  )}
-                  <span className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
-                    {result.methodology_version}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-                {verdictNarration && (
-                  <ListenButton
-                    text={verdictNarration}
-                    context="verify"
-                    title="Claim Verification Verdict"
-                    label="Listen to verdict"
-                    className="max-w-full"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleCopyShareLink()}
-                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-                >
-                  {copiedLink ? <CheckIcon size={12} /> : <LinkIcon size={12} />}
-                  {copiedLink ? 'Copied link' : 'Copy share link'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyMd()}
-                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-                >
-                  {copiedMd && <CheckIcon size={12} />}
-                  {copiedMd ? 'Copied MD' : 'Copy MD'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadText(
-                      'ultra-news-verification.json',
-                      JSON.stringify(result, null, 2),
-                      'application/json;charset=utf-8'
-                    )
-                  }
-                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1 text-[11.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-                >
-                  <DownloadIcon size={12} />
-                  Export JSON
-                </button>
-              </div>
-            </div>
-
-            {/* 3 Broadsheet Dimension Cards (Blueprint §7.1) */}
-            <DimensionCards result={result} />
-
-            {/* Interactive SVG Evidence Balance Gauge */}
-            <EvidenceBalanceGauge
-              key={`${result.claim}-${result.generated_at}`}
-              result={result}
-            />
-
-            <p className="text-body-md mt-4 break-words text-[var(--foreground)]">{result.note}</p>
-
-            {result.syndication_warning && (
-              <p className="mt-3 border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/8 px-3.5 py-2 text-[12.5px] text-[var(--foreground-muted)]">
-                {result.syndication_warning}
-              </p>
-            )}
+      {/* Initial forensic loading skeleton before first verdict lands */}
+      {loading && !result && (
+        <div aria-busy="true" className="mt-7 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/60 p-5 sm:p-6">
+          <p className="font-data text-[11px] uppercase tracking-[0.09em] text-[var(--accent)]">
+            Decomposing atomic propositions &amp; checking wire origins…
+          </p>
+          <div className="mt-4 space-y-2.5">
+            <div className="skeleton h-5 w-4/5 rounded-full" />
+            <div className="skeleton h-4 w-3/5 rounded-full" />
           </div>
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <div className="skeleton h-14 rounded-lg" />
+            <div className="skeleton h-14 rounded-lg" />
+            <div className="skeleton h-14 rounded-lg" />
+          </div>
+        </div>
+      )}
 
-          {/* Atomic Sub-Claims Breakdown */}
+      {/* ========================================= 3-Second Forensic Verdict Stage */}
+      {result && overallStyle && (
+        <section
+          key={resultKey}
+          aria-label="Verification results"
+          className="mt-7 space-y-8"
+        >
+          <Reveal immediate>
+            <EditorialCard
+              tone="glass"
+              className="[&:active>.editorial-card-surface]:!transform-none [&:hover>.editorial-card-surface]:!transform-none"
+              surfaceClassName="overflow-hidden"
+            >
+              <div className="prism-hairline" aria-hidden="true" />
+
+              <div className="p-5 sm:p-7">
+                {/* 1. Unmistakable Status Badge + Methodology + Studio Audio & Proof Card Actions */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`font-data inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-semibold ${overallStyle.badge}`}
+                      >
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: overallStyle.dot }}
+                          aria-hidden="true"
+                        />
+                        {overallStyle.label}
+                      </span>
+                      {result.expanded_status !== result.verdict && (
+                        <span className="font-data rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-subtle)]">
+                          Tier: {result.verdict}
+                        </span>
+                      )}
+                      {result.sensitive_category && (
+                        <span className="font-data rounded-full border border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/12 px-2.5 py-0.5 text-[10.5px] text-[var(--signal-amber)]">
+                          Sensitive: {result.sensitive_category.replace(/_/g, ' ')}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
+                      {result.methodology_version}
+                    </p>
+                  </div>
+
+                  {/* Action Toolbar: Studio Audio + One-Click Proof Card + Exports */}
+                  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                    {verdictNarration && (
+                      <span data-cursor="listen" className="inline-flex max-w-full">
+                        <ListenButton
+                          text={verdictNarration}
+                          context="verify"
+                          title="Claim Verification Verdict"
+                          label="Listen"
+                          className="max-w-full"
+                        />
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyProofCard()}
+                      data-cursor="copy"
+                      data-cursor-label={copiedProof ? 'Copied' : 'Proof Card'}
+                      {...proofPointer}
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[var(--foreground)]"
+                    >
+                      {copiedProof && <CheckIcon size={11} className="text-[var(--verified-teal)]" />}
+                      <span>{copiedProof ? 'Copied proof card' : 'Copy proof card'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareLink()}
+                      data-cursor="copy"
+                      {...linkPointer}
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                    >
+                      {copiedLink ? <CheckIcon size={11} className="text-[var(--verified-teal)]" /> : <LinkIcon size={11} />}
+                      <span>{copiedLink ? 'Copied' : 'Link'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMd()}
+                      data-cursor="copy"
+                      {...mdPointer}
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                    >
+                      {copiedMd && <CheckIcon size={11} className="text-[var(--verified-teal)]" />}
+                      <span>{copiedMd ? 'Copied MD' : 'MD'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadText(
+                          'ultra-news-verification.json',
+                          JSON.stringify(result, null, 2),
+                          'application/json;charset=utf-8'
+                        )
+                      }
+                      {...jsonPointer}
+                      className="glass-control font-data inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                    >
+                      <DownloadIcon size={11} />
+                      <span>JSON</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Plain-English Verdict Lead (immediate 3-second clarity) */}
+                <p className="font-display mt-4 break-words text-[clamp(1.3rem,1.5vw+0.78rem,1.72rem)] leading-[1.26] text-[var(--foreground)]">
+                  {result.note}
+                </p>
+
+                {result.syndication_warning && (
+                  <p className="mt-3.5 border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/8 px-3.5 py-2 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                    {result.syndication_warning}
+                  </p>
+                )}
+
+                {/* 3. Animated 3-Dimension Epistemic Gauges */}
+                <DimensionCards result={result} />
+
+                {/* 4. Proportional Stance Bar (Supports / Attributes / Contradicts) */}
+                <EvidenceBalanceGauge result={result} />
+              </div>
+            </EditorialCard>
+          </Reveal>
+
+          {/* Expandable Atomic Sub-Claim Breakdown Cards */}
           {result.sub_claims.length > 0 && (
-            <div className="border-t border-[var(--border)] pt-6">
+            <div className="border-t border-[var(--border)] pt-7">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <div>
                   <p className="eyebrow">Atomic proposition breakdown</p>
@@ -1251,8 +1549,9 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                     Each claim, evaluated separately
                   </h2>
                 </div>
-                <span className="font-data text-[12px] text-[var(--foreground-subtle)]">
-                  {result.sub_claims.length} {result.sub_claims.length === 1 ? 'proposition' : 'propositions'}
+                <span className="font-data text-[11.5px] tabular-nums text-[var(--foreground-subtle)]">
+                  {result.sub_claims.length}{' '}
+                  {result.sub_claims.length === 1 ? 'proposition' : 'propositions'}
                 </span>
               </div>
 
@@ -1264,7 +1563,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                 />
               )}
 
-              <ol className="mt-4 divide-y divide-[var(--border)]">
+              <ol className="mt-4 space-y-3">
                 {visibleSubClaims.map(({ sc, originalIndex }) => (
                   <SubClaimRow
                     key={`${sc.text}-${originalIndex}`}
@@ -1278,45 +1577,50 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
 
           {/* Matched Wire Room Story Clusters */}
           {result.related_matches.length > 0 && (
-            <div className="border-t border-[var(--border)] pt-6">
+            <div className="border-t border-[var(--border)] pt-7">
               <p className="eyebrow">Matched Wire Room clusters</p>
               <h2 className="text-display-md font-display mt-1 text-[var(--foreground)]">
                 Underlying stories in the archive
               </h2>
-              <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+              <ul className="mt-4 grid gap-3.5 sm:grid-cols-2">
                 {result.related_matches.map((m) => {
                   const orig = m.original_reporting_count ?? m.independent_count;
                   return (
-                    <li
-                      key={m.slug}
-                      className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--border-hover)]"
-                    >
-                      <div className="font-data flex flex-wrap items-center gap-2 text-[11px] text-[var(--foreground-subtle)]">
-                        <span className="uppercase">{m.status}</span>
-                        <span>· {m.independent_count} publishers ({orig} original)</span>
-                        {m.verified_event_match && (
-                          <span className="text-[var(--verified-teal)]">· Event verified</span>
-                        )}
-                      </div>
-                      <Link
-                        href={`/story/${m.slug}`}
-                        className="font-display mt-1.5 block break-words text-[19px] leading-snug text-[var(--foreground)] hover:underline"
+                    <li key={m.slug} className="min-w-0">
+                      <EditorialCard
+                        cursor="read"
+                        tone="elevated"
+                        surfaceClassName="p-4 sm:p-5"
                       >
-                        {m.title}
-                      </Link>
-                      {m.outlets && m.outlets.length > 0 && (
-                        <p className="font-data mt-2 break-words text-[11px] text-[var(--foreground-subtle)]">
-                          {m.outlets.join(' · ')}
-                        </p>
-                      )}
-                      {m.last_updated_at && (
-                        <p
-                          className="font-data mt-1 text-[10.5px] text-[var(--foreground-subtle)]"
-                          suppressHydrationWarning
+                        <div className="font-data flex flex-wrap items-center gap-2 text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+                          <span className="uppercase">{m.status}</span>
+                          <span>
+                            · {m.independent_count} publishers ({orig} original)
+                          </span>
+                          {m.verified_event_match && (
+                            <span className="text-[var(--verified-teal)]">· Event verified</span>
+                          )}
+                        </div>
+                        <Link
+                          href={`/story/${m.slug}`}
+                          className="headline-link font-display mt-1.5 inline break-words text-[20px] leading-snug text-[var(--foreground)] after:absolute after:inset-0 after:content-['']"
                         >
-                          Updated {relativeTime(new Date(m.last_updated_at))}
-                        </p>
-                      )}
+                          {m.title}
+                        </Link>
+                        {m.outlets && m.outlets.length > 0 && (
+                          <p className="font-data mt-2.5 truncate text-[11px] text-[var(--foreground-subtle)]">
+                            {m.outlets.join(' · ')}
+                          </p>
+                        )}
+                        {m.last_updated_at && (
+                          <p
+                            className="font-data mt-1 text-[10.5px] text-[var(--foreground-subtle)]"
+                            suppressHydrationWarning
+                          >
+                            Updated {relativeTime(new Date(m.last_updated_at))}
+                          </p>
+                        )}
+                      </EditorialCard>
                     </li>
                   );
                 })}
@@ -1327,11 +1631,13 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
           {/* Epistemic Limitations & Caveats */}
           {result.limitations.length > 0 && (
             <div className="border-t border-[var(--border)] pt-6">
-              <p className="eyebrow mb-2">Limitations &amp; epistemic boundaries</p>
+              <p className="eyebrow mb-2.5">Limitations &amp; epistemic boundaries</p>
               <ul className="space-y-1.5 text-[13px] text-[var(--foreground-muted)]">
                 {result.limitations.map((lim, i) => (
                   <li key={i} className="flex gap-2">
-                    <span className="text-[var(--foreground-subtle)]" aria-hidden="true">·</span>
+                    <span className="text-[var(--foreground-subtle)]" aria-hidden="true">
+                      ·
+                    </span>
                     <span>{lim}</span>
                   </li>
                 ))}

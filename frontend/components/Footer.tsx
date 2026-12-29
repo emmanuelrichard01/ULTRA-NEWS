@@ -2,7 +2,8 @@ import Link from 'next/link';
 
 import { EDITIONS_BY_SLUG, editionHref } from '@/lib/editions';
 import { CATEGORY_MAP, topicHue } from '@/lib/types';
-import { FooterBackToTop, FooterCommandCard } from './FooterActions';
+import { BrandGlyph } from './BrandMark';
+import { FooterBackToTop, FooterCommandCard, FooterReplayIntro } from './FooterActions';
 
 /**
  * The closing band — 2027 darkroom editorial platform colophon.
@@ -115,7 +116,13 @@ export default function Footer() {
           {/* Band 1 — Architectural Masthead & Command Band */}
           <div className="flex flex-col gap-10 border-b border-white/10 pb-12 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0 flex-1">
-              <Link href="/" aria-label="Ultra News home" translate="no" className="group inline-block">
+              <Link
+                href="/"
+                aria-label="Ultra News home"
+                translate="no"
+                className="group inline-flex items-center gap-4 sm:gap-5"
+              >
+                <BrandGlyph size={48} variant="interactive" className="hidden sm:inline-flex" />
                 <span className="font-display block text-[clamp(3.25rem,9vw,7.5rem)] leading-[0.9] tracking-[-0.03em] text-[#f4f1ec]">
                   Ultra{' '}
                   <span className="italic text-[#f4f1ec]/58 transition-colors duration-300 group-hover:text-[#f4f1ec]/80">
@@ -361,10 +368,11 @@ export default function Footer() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 lg:shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 lg:shrink-0">
               <p className="font-data text-[11px] tracking-[0.02em] text-[#f4f1ec]/60">
                 MIT Licensed · Open Journalism Infrastructure
               </p>
+              <FooterReplayIntro />
               <FooterBackToTop />
             </div>
           </div>

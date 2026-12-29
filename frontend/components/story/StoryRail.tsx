@@ -18,6 +18,7 @@ import type { StoryDetailFull } from '@/lib/types';
 export interface RailSection {
   id: string;
   label: string;
+  chapter?: string;
 }
 
 interface StoryRailProps {
@@ -107,7 +108,7 @@ export default function StoryRail({
         </h2>
         <div className="mt-3 flex items-end gap-3">
           <span
-            className="font-display text-[54px] leading-[0.82] tabular-nums"
+            className="font-display text-[52px] leading-[0.82] tabular-nums"
             style={{ color: `var(${descriptor.colorVar})` }}
           >
             {independentCount}
@@ -128,7 +129,7 @@ export default function StoryRail({
           <div className="mt-3 border-t border-[var(--border)] pt-3">
             <div className="font-data mb-1.5 flex items-center justify-between text-[10.5px] text-[var(--foreground-subtle)]">
               <span>Originality ratio</span>
-              <span className="tabular-nums font-medium text-[var(--foreground-muted)]">
+              <span className="font-medium tabular-nums text-[var(--foreground-muted)]">
                 {origShare}% original
               </span>
             </div>
@@ -159,10 +160,10 @@ export default function StoryRail({
 
         {spread.note && (
           <p
-            className={`mt-3 border-l-2 py-1 pl-2.5 text-[11.5px] leading-snug text-[var(--foreground-muted)] ${
+            className={`mt-3 rounded-[var(--radius-chip)] border px-2.5 py-2 text-[11.5px] leading-snug text-[var(--foreground-muted)] ${
               spread.note === 'tight'
-                ? 'border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/8'
-                : 'border-[var(--accent)] bg-[var(--accent)]/6'
+                ? 'border-[var(--accent-secondary)]/30 bg-[var(--accent-secondary)]/[0.06]'
+                : 'border-[var(--accent)]/25 bg-[var(--accent)]/[0.05]'
             }`}
           >
             {spread.note === 'tight'
@@ -176,14 +177,15 @@ export default function StoryRail({
       <div className="flex flex-col gap-2">
         <button
           type="button"
+          data-cursor="ask"
           onClick={() => open({ story: { slug, title } })}
           className="pill pill-solid group w-full justify-center"
         >
-          <AskSparkle className="transition-transform duration-500 group-hover:rotate-[18deg]" />
+          <AskSparkle className="transition-transform duration-500 [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
           Ask about this story
         </button>
         <div className="flex gap-2">
-          <StoryAudioTrigger label="Listen to brief" className="flex-1 justify-center" />
+          <StoryAudioTrigger label="Listen" className="flex-1 justify-center" />
           <ShareMenu
             path={`/story/${slug}`}
             title={title}
@@ -193,13 +195,14 @@ export default function StoryRail({
         </div>
         <Link
           href={`/verify?q=${encodeURIComponent(title)}`}
+          data-cursor="verify"
           className="pill pill-outline w-full justify-center text-[12px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
         >
           Verify claim in workbench →
         </Link>
         {story && (
           <div className="pt-0.5">
-            <DossierExport story={story} />
+            <DossierExport story={story} className="w-full justify-center" />
           </div>
         )}
       </div>
@@ -209,7 +212,7 @@ export default function StoryRail({
         <nav aria-labelledby="toc-heading" className="border-t border-[var(--border)] pt-4">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <h2 id="toc-heading" className="eyebrow">
-              On this page
+              Dossier chapters
             </h2>
             <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
               {readPct}%
@@ -223,13 +226,22 @@ export default function StoryRail({
                   <a
                     href={`#${s.id}`}
                     aria-current={isActive ? 'location' : undefined}
-                    className={`-ml-px block border-l-2 py-1 pl-3 text-[12.5px] transition-[color,border-color] duration-200 ${
+                    className={`-ml-px flex items-baseline gap-2 border-l-2 py-1 pl-3 text-[12.5px] transition-[color,border-color] duration-200 ${
                       isActive
                         ? 'border-[var(--foreground)] font-medium text-[var(--foreground)]'
                         : 'border-transparent text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
                     }`}
                   >
-                    {s.label}
+                    {s.chapter && (
+                      <span
+                        className={`font-data shrink-0 text-[10px] tabular-nums ${
+                          isActive ? 'text-[var(--accent)]' : 'text-[var(--foreground-subtle)]'
+                        }`}
+                      >
+                        {s.chapter}
+                      </span>
+                    )}
+                    <span className="min-w-0 truncate">{s.label}</span>
                   </a>
                 </li>
               );

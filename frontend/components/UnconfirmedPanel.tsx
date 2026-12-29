@@ -9,40 +9,15 @@ import type { StoryDetail } from '@/lib/types';
 /**
  * Not yet confirmed — the other half of the wire.
  *
- * This sits beside the lead deliberately, and the pairing is the point. The
- * lead slot shows the most recent reporting that a second newsroom has stood
- * up. This shows the most recent reporting that nobody has. Same wire, same
- * hour, split by the one question the product exists to answer — and a reader
- * who takes in both at a glance has understood what Ultra News is without
- * reading a word of explanation.
+ * This sits beside independently confirmed coverage deliberately, and the
+ * pairing is the point: same wire, same hour, split by the one question the
+ * product exists to answer. Each row states how long it has stood on one
+ * newsroom alone and draws that as an amber filling track, ordered longest
+ * standing first.
  *
- * Every news front page has a second column. On most of them it is "most read"
- * or "editor's picks" — rankings of attention, which is the metric this project
- * was built as an argument against. Ranking by what is NOT yet confirmed is
- * available to almost nobody else, because it requires knowing which distinct
- * publishers are behind a cluster, and that is exactly what this pipeline
- * computes.
- *
- * **What makes a row interesting is age, not the fact of being alone.**
- *
- * The first version listed one outlet and a headline, which is the same shape
- * as every other list on the page and says nothing a reader could act on —
- * almost everything on a wire is single-source in its first minutes, so "one
- * outlet" on a fresh story is not news about the story, it is news about the
- * clock. A report that has stood alone for nine hours is a different object
- * entirely: either nobody else can confirm it, or it is one newsroom's own
- * work. Both are worth a reader's attention, and neither is visible from a
- * count.
- *
- * So each row states how long it has been alone and draws that as a filling
- * track. Rows are ordered by that age, longest first, which puts the ones that
- * have had the most opportunity to be confirmed — and weren't — at the top.
- *
- * The framing is careful, and the wording matters more than the layout here. A
- * single-source story is not a false story: original investigative reporting
- * begins at one outlet by definition, and most of these are simply early. This
- * is not a discredit list. It says what is true — one newsroom is carrying it,
- * and for how long — and nothing beyond that.
+ * Framing is careful: a single-source story is not a false story — original
+ * investigative reporting begins at one outlet by definition. Early, not
+ * doubtful.
  */
 
 interface UnconfirmedPanelProps {
@@ -57,9 +32,6 @@ export default function UnconfirmedPanel({
   stories,
   limit = 5,
 }: UnconfirmedPanelProps) {
-  // Ages are computed after mount. Rendering "9h alone" on the server bakes a
-  // stale figure into a page that is cached for a minute and then served for
-  // as long as it stays fresh.
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -90,26 +62,32 @@ export default function UnconfirmedPanel({
 
   return (
     <section aria-labelledby="unconfirmed-heading" className="flex flex-col">
-      <h3
-        id="unconfirmed-heading"
-        className="mb-1 flex items-center gap-2 text-[13px] font-medium text-[var(--accent-secondary)]"
-      >
-        <span className="h-2 w-2 rounded-full border-[1.5px] border-[var(--accent-secondary)]" aria-hidden="true" />
-        Not yet confirmed
-      </h3>
-      <p className="text-body-sm mb-4 text-[var(--foreground-subtle)]">
-        Longest standing on one newsroom alone. Early, not doubtful.
-      </p>
+      <div className="mb-4">
+        <h3
+          id="unconfirmed-heading"
+          className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-[var(--accent-secondary)]"
+        >
+          <span
+            className="h-2 w-2 rounded-full border-[1.5px] border-[var(--accent-secondary)]"
+            aria-hidden="true"
+          />
+          Not yet confirmed
+        </h3>
+        <p className="text-body-sm text-[var(--foreground-subtle)]">
+          Longest standing on one newsroom alone. Early, not doubtful.
+        </p>
+      </div>
 
       <ol className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
         {unconfirmed.map(({ story, alone }) => {
-          // Zero until mounted: `alone` is measured against the render's clock,
-          // so a server-computed width never matches the client's and React
-          // reports a hydration mismatch. The bar then animates in.
           const fill = now === null ? 0 : Math.min(alone / WATCH_HOURS, 1);
           return (
-            <li key={story.slug} className="group relative py-4">
-              <h4 className="text-[15px] font-medium leading-snug tracking-[-0.01em] text-[var(--foreground)]">
+            <li
+              key={story.slug}
+              data-cursor="read"
+              className="group relative py-4 transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] [@media(hover:hover)_and_(pointer:fine)]:-mx-2.5 [@media(hover:hover)_and_(pointer:fine)]:rounded-[10px] [@media(hover:hover)_and_(pointer:fine)]:px-2.5 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-elevated)]"
+            >
+              <h4 className="text-[15px] font-medium leading-snug tracking-[-0.011em] text-[var(--foreground)]">
                 <Link
                   href={`/story/${story.slug}`}
                   className="headline-link after:absolute after:inset-0 after:content-['']"
@@ -117,23 +95,20 @@ export default function UnconfirmedPanel({
                   {story.title}
                 </Link>
               </h4>
-              <div className="mt-2 flex items-center gap-3">
-                <span className="font-data min-w-0 shrink truncate text-[11px] text-[var(--foreground-muted)]">
+              <div className="mt-2.5 flex items-center gap-3">
+                <span className="font-data min-w-0 shrink truncate text-[11px] font-medium text-[var(--foreground-muted)]">
                   {story.sources?.[0] ?? 'One outlet'}
                 </span>
-                {/*
-                  The track fills as the hours pass without a second newsroom.
-                  Amber rather than the corroboration teal: this is the absence
-                  of the signal, and it would be perverse to draw it in the
-                  colour the product uses for evidence.
-                */}
                 <span
                   className="h-[3px] min-w-12 flex-1 overflow-hidden rounded-full bg-[var(--surface-sunken)]"
                   aria-hidden="true"
                 >
                   <span
-                    className="block h-full rounded-full bg-[var(--accent-secondary)] transition-[width] duration-700"
-                    style={{ width: `${Math.max(fill * 100, 4)}%`, opacity: 0.35 + fill * 0.5 }}
+                    className="block h-full rounded-full bg-[var(--accent-secondary)] transition-[width] duration-700 ease-[var(--ease-out)]"
+                    style={{
+                      width: `${Math.max(fill * 100, 4)}%`,
+                      opacity: 0.35 + fill * 0.55,
+                    }}
                   />
                 </span>
                 <span
@@ -148,7 +123,7 @@ export default function UnconfirmedPanel({
         })}
       </ol>
 
-      <p className="text-caption mt-2 border-t border-[var(--border)] pt-3 text-[var(--foreground-subtle)]">
+      <p className="text-caption mt-auto border-t border-[var(--border)] pt-3 text-[var(--foreground-subtle)]">
         A story leaves this list the moment a second independent newsroom files on it.
       </p>
     </section>

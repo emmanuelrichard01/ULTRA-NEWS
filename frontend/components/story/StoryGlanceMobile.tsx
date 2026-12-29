@@ -36,11 +36,11 @@ export default function StoryGlanceMobile({
   ];
 
   return (
-    <section aria-label="Evidence at a glance" className="mt-8 lg:hidden">
-      <div className="pb-scrollbar -mx-4 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
-        <div className="flex shrink-0 snap-start items-center gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-3">
+    <section aria-label="Evidence at a glance" className="mt-6 lg:hidden">
+      <div className="pb-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
+        <div className="flex shrink-0 snap-start items-center gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2.5">
           <span
-            className="font-display text-[40px] leading-none tabular-nums"
+            className="font-display text-[36px] leading-none tabular-nums"
             style={{ color: `var(${descriptor.colorVar})` }}
           >
             {independentCount}
@@ -55,17 +55,22 @@ export default function StoryGlanceMobile({
         {tiles.map((t) => (
           <div
             key={t.label}
-            className="flex min-w-[7.5rem] shrink-0 snap-start flex-col justify-center rounded-[var(--radius-card)] border border-[var(--border)] px-4 py-3"
+            className="flex min-w-[7rem] shrink-0 snap-start flex-col justify-center rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]/60 px-3.5 py-2.5"
           >
-            <span className="text-[11px] text-[var(--foreground-subtle)]">{t.label}</span>
-            <span className="font-data mt-0.5 max-w-[11rem] truncate text-[13px] text-[var(--foreground)]" suppressHydrationWarning>
+            <span className="font-data text-[10px] uppercase tracking-[0.06em] text-[var(--foreground-subtle)]">
+              {t.label}
+            </span>
+            <span
+              className="font-data mt-0.5 max-w-[10.5rem] truncate text-[12.5px] font-medium text-[var(--foreground)]"
+              suppressHydrationWarning
+            >
               {t.value}
             </span>
           </div>
         ))}
       </div>
       {spread.note && (
-        <p className="mt-3 text-[12px] leading-snug text-[var(--foreground-muted)]">
+        <p className="mt-2.5 text-[12px] leading-snug text-[var(--foreground-muted)]">
           {spread.note === 'tight'
             ? 'Coverage arrived in a tight window — consistent with outlets running one wire report.'
             : 'Coverage accumulated over a long span — more consistent with newsrooms working separately.'}

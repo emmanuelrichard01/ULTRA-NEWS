@@ -8,6 +8,10 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { ReactQueryProvider } from "@/components/ReactQueryProvider";
 import { AskProvider } from "@/components/AskProvider";
 import ChunkErrorGuard from "@/components/ChunkErrorGuard";
+import EditorialPreloader from "@/components/EditorialPreloader";
+import SmoothScroll from "@/components/SmoothScroll";
+import EditorialCursor from "@/components/EditorialCursor";
+import RouteTransition from "@/components/RouteTransition";
 import { BROWSER_API_URL } from "@/lib/api";
 import {
   IS_INDEXABLE,
@@ -214,6 +218,14 @@ export default function RootLayout({
             fetch — Ask, the topic browser, pagination. */}
         <link rel="preconnect" href={API_ORIGIN} crossOrigin="anonymous" />
         <link rel="dns-prefetch" href={API_ORIGIN} />
+        {/* Pre-paint session intro gate: flags first-visit sessions before
+            hydration so EditorialPreloader renders with zero content flash,
+            while repeat visits and reduced-motion users pay 0ms delay. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;if(!sessionStorage.getItem('ultranews:intro:v1')){document.documentElement.dataset.intro='pending';}}catch(e){}})();`,
+          }}
+        />
         {/* Emitted only where it can be crawled. A preview deployment
             advertising itself as the Ultra News organisation is a duplicate
             entity, not a bonus. */}
@@ -244,6 +256,9 @@ export default function RootLayout({
               FeedPage. See the component for what that was costing.
             */}
             <AskProvider>
+              <EditorialPreloader />
+              <SmoothScroll />
+              <EditorialCursor />
               {/* Skip link — the nav carries editions, topics and Ask, which is
                   a lot to tab past on every page. */}
               <a
@@ -253,26 +268,14 @@ export default function RootLayout({
                 Skip to content
               </a>
               <Navbar />
-              {/*
-                BreakingNewsTicker used to sit here. It rendered `null` whenever
-                it held no stories, and it only ever filled from SSE
-                `new_story` events — so on a fresh page load it was empty, and
-                stayed empty until ingestion happened to run while the reader
-                was still on the page. In exchange for showing nothing it opened
-                an EventSource to the backend on every route, and its one hover
-                style referenced `var(--primary)`, which is not a token this
-                design system defines.
-
-                A marquee directly above the fold also works against the whole
-                point of the feed redesign, which was to get a headline onto the
-                first screen. Removed rather than restyled: The Wire already is
-                the live view, and it is populated.
-              */}
               {/* Pages set their own max-width — the feed reads at 6xl, articles
                   and the story page at 3xl for a comfortable measure. A single
                   7xl wrapper here forced every page to the widest one. */}
-              <main id="main" className="w-full min-w-0 max-w-full flex-grow overflow-x-clip px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-10">
-                {children}
+              <main
+                id="main"
+                className="w-full min-w-0 max-w-full flex-grow overflow-x-clip px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-7"
+              >
+                <RouteTransition>{children}</RouteTransition>
               </main>
               <Footer />
             </AskProvider>

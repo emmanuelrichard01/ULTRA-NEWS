@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from 'react';
+import { CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import type { StoryDetailFull } from '@/lib/types';
 
 /**
  * DossierExport — export a sourced story dossier as Markdown or structured JSON
- * directly in the browser for research notes, newsrooms, and teams (Blueprint §10.3).
+ * directly in the browser for research notes, newsrooms, and teams.
  */
 
 function buildMarkdownDossier(story: StoryDetailFull): string {
@@ -66,7 +67,13 @@ function downloadBlob(filename: string, content: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function DossierExport({ story }: { story: StoryDetailFull }) {
+export default function DossierExport({
+  story,
+  className = '',
+}: {
+  story: StoryDetailFull;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   const handleCopyMarkdown = async () => {
@@ -80,16 +87,23 @@ export default function DossierExport({ story }: { story: StoryDetailFull }) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className={`inline-flex flex-wrap items-center gap-1.5 ${className}`}>
       <button
         type="button"
+        data-cursor="copy"
         onClick={() => void handleCopyMarkdown()}
-        className="font-data rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+        className="font-data inline-flex min-w-[92px] items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/70 px-2.5 py-1.5 text-[11px] text-[var(--foreground-muted)] transition-[color,border-color,background-color,transform] duration-150 ease-[var(--ease-out)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.97]"
       >
-        {copied ? '✓ Copied MD' : 'Copy MD'}
+        {copied ? (
+          <CheckIcon size={11} className="shrink-0 text-[var(--verified-teal)]" />
+        ) : (
+          <LinkIcon size={11} className="shrink-0" />
+        )}
+        <span>{copied ? 'Copied MD' : 'Copy MD'}</span>
       </button>
       <button
         type="button"
+        data-cursor="inspect"
         onClick={() =>
           downloadBlob(
             `${story.slug}-dossier.json`,
@@ -97,9 +111,10 @@ export default function DossierExport({ story }: { story: StoryDetailFull }) {
             'application/json;charset=utf-8'
           )
         }
-        className="font-data rounded-full border border-[var(--border)] px-2.5 py-1 text-[11px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+        className="font-data inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/70 px-2.5 py-1.5 text-[11px] text-[var(--foreground-muted)] transition-[color,border-color,background-color,transform] duration-150 ease-[var(--ease-out)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.97]"
       >
-        Export JSON
+        <DownloadIcon size={11} className="shrink-0" />
+        <span>Export JSON</span>
       </button>
     </div>
   );

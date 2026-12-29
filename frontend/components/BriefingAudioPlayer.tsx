@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { EditorialCard } from "@/components/EditorialMotion";
 import { useGlassPointer } from "@/components/LiquidGlass";
 import ListenButton from "@/components/story/ListenButton";
 import { BROWSER_API_URL } from "@/lib/api";
@@ -357,9 +358,15 @@ export function BriefingAudioProvider({
 /**
  * Masthead Listen Pill + Podcast RSS link.
  * Automatically renders the studio MP3 player when available, or degrades
- * gracefully to `<ListenButton>` (browser Web Speech) if absent.
+ * gracefully to `<ListenButton>` (Studio TTS / browser Web Speech) if absent.
  */
-export function BriefingAudioTrigger() {
+export function BriefingAudioTrigger({
+  showRss = true,
+  className = "",
+}: {
+  showRss?: boolean;
+  className?: string;
+} = {}) {
   const ctx = useBriefingAudio();
   const glassPointer = useGlassPointer<HTMLButtonElement>();
   const rssPointer = useGlassPointer<HTMLAnchorElement>();
@@ -368,27 +375,41 @@ export function BriefingAudioTrigger() {
 
   if (!ctx.audio?.url || ctx.audioFailed) {
     return (
-      <ListenButton
-        text={ctx.fallbackText}
-        label="Listen to the briefing"
-        context="brief"
-        title="The Daily Briefing"
-      />
+      <span data-cursor="listen" className={`inline-flex max-w-full ${className}`}>
+        <ListenButton
+          text={ctx.fallbackText}
+          label="Listen to the briefing"
+          context="brief"
+          title="The Daily Briefing"
+          className="max-w-full"
+        />
+      </span>
     );
   }
 
   const totalLabel = ctx.duration > 0 ? formatTime(ctx.duration) : null;
 
   return (
-    <span className="inline-flex flex-wrap items-center justify-center gap-2">
+    <span className={`inline-flex flex-wrap items-center gap-2 ${className}`}>
       <button
         type="button"
         onClick={ctx.togglePlay}
         aria-pressed={ctx.isPlaying}
+        data-cursor="listen"
+        data-cursor-label={ctx.isPlaying ? "Pause" : "Listen"}
         {...glassPointer}
-        className="glass-control group inline-flex items-center gap-2.5 rounded-[var(--radius-pill)] px-4 py-2 text-[13px] font-medium text-[var(--foreground)]"
+        className={`group inline-flex items-center gap-2.5 rounded-[var(--radius-pill)] px-4 py-2 text-[13px] font-medium transition-[background-color,border-color,color,transform,box-shadow] duration-[180ms] ease-[var(--ease-out)] active:scale-[0.97] ${
+          ctx.isPlaying
+            ? "border border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--foreground)] shadow-[var(--shadow-sm)]"
+            : "bg-[var(--inverse)] text-[var(--inverse-foreground)] shadow-[var(--shadow-sm)] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_6px_18px_-6px_color-mix(in_srgb,var(--inverse)_60%,transparent)]"
+        }`}
       >
-        {ctx.isPlaying ? (
+        {ctx.isLoading ? (
+          <span
+            className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent"
+            aria-hidden="true"
+          />
+        ) : ctx.isPlaying ? (
           <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
             {[0, 1, 2].map((i) => (
               <span
@@ -400,11 +421,11 @@ export function BriefingAudioTrigger() {
           </span>
         ) : (
           <svg
-            width="13"
-            height="13"
+            width="12"
+            height="12"
             viewBox="0 0 24 24"
             fill="currentColor"
-            className="text-[var(--accent)] transition-transform duration-200 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-110"
+            className="translate-x-[0.5px] transition-transform duration-200 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-110"
             aria-hidden="true"
           >
             <path d="M8 5v14l11-7z" />
@@ -414,35 +435,302 @@ export function BriefingAudioTrigger() {
           {ctx.isLoading
             ? "Loading audio…"
             : ctx.isPlaying
-            ? "Pause briefing"
+            ? "Pause broadcast"
             : ctx.isOpen
-            ? "Resume briefing"
-            : "Listen to the briefing"}
+            ? "Resume broadcast"
+            : "Play briefing"}
         </span>
         {totalLabel && (
-          <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+          <span
+            className={`font-data text-[11px] tabular-nums ${
+              ctx.isPlaying ? "text-[var(--accent)]" : "opacity-75"
+            }`}
+          >
             {ctx.isOpen ? `${formatTime(ctx.currentTime)} / ${totalLabel}` : totalLabel}
           </span>
         )}
       </button>
 
-      <a
-        href={PODCAST_FEED_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        title="Subscribe to The Daily Briefing Podcast RSS"
-        aria-label="Podcast RSS feed"
-        {...rssPointer}
-        className="glass-control inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-2 text-[12px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M4 11a9 9 0 0 1 9 9" />
-          <path d="M4 4a16 16 0 0 1 16 16" />
-          <circle cx="5" cy="19" r="1.5" fill="currentColor" />
-        </svg>
-        <span className="hidden sm:inline">Podcast RSS</span>
-      </a>
+      {showRss && (
+        <a
+          href={PODCAST_FEED_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Subscribe to The Daily Briefing Podcast RSS"
+          aria-label="Podcast RSS feed"
+          data-cursor="external"
+          data-cursor-label="RSS ↗"
+          {...rssPointer}
+          className="glass-control inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-pill)] px-3 text-[11.5px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M4 11a9 9 0 0 1 9 9" />
+            <path d="M4 4a16 16 0 0 1 16 16" />
+            <circle cx="5" cy="19" r="1.5" fill="currentColor" />
+          </svg>
+          <span className="font-data hidden text-[11px] sm:inline">Podcast RSS</span>
+        </a>
+      )}
     </span>
+  );
+}
+
+/**
+ * Elevated Liquid Glass Studio Broadcast Audio Deck placed immediately above
+ * the fold on `/briefing`. Pairs `BriefingAudioTrigger` with live voice
+ * provenance, chapter count, speed toggle, Podcast RSS, and an interactive
+ * chapter-marked inline scrub bar when studio MP3 audio is available.
+ */
+export function BriefingAudioDeck({
+  storyCount,
+  className = "",
+}: {
+  storyCount: number;
+  className?: string;
+}) {
+  const ctx = useBriefingAudio();
+  const rssPointer = useGlassPointer<HTMLAnchorElement>();
+  const trackRef = React.useRef<HTMLDivElement>(null);
+  const [hoverInfo, setHoverInfo] = React.useState<{
+    pct: number;
+    time: number;
+    title: string;
+  } | null>(null);
+
+  if (!ctx) return null;
+
+  const hasStudioMp3 = Boolean(ctx.audio?.url && !ctx.audioFailed);
+  const audio = ctx.audio;
+  const chapters = audio?.chapters ?? [];
+  const total = ctx.duration > 0 ? ctx.duration : audio?.duration_sec || 1;
+  const pct = Math.min(100, Math.max(0, (ctx.currentTime / total) * 100));
+  const remaining = Math.max(0, total - ctx.currentTime);
+  const activeChapterIdx = ctx.activeChapter
+    ? chapters.findIndex((c) => c.n === ctx.activeChapter?.n)
+    : -1;
+
+  const positionToSeconds = (clientX: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 0;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return ratio * total;
+  };
+
+  const handleTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const sec = positionToSeconds(e.clientX);
+    const ch = findActiveChapter(chapters, sec);
+    const ratio = Math.min(100, Math.max(0, (sec / total) * 100));
+    setHoverInfo({
+      pct: ratio,
+      time: sec,
+      title: ch?.title || "The Briefing",
+    });
+  };
+
+  const handleDeckSeek = (clientX: number) => {
+    const sec = positionToSeconds(clientX);
+    ctx.seekTo(sec);
+    if (!ctx.isPlaying) {
+      ctx.togglePlay();
+    }
+  };
+
+  return (
+    <EditorialCard
+      tone="glass"
+      cursor="listen"
+      cursorLabel={ctx.isPlaying ? "Pause" : "Listen"}
+      className={`[&:active>.editorial-card-surface]:!transform-none [&:hover>.editorial-card-surface]:!transform-none ${className}`}
+      surfaceClassName="overflow-hidden"
+    >
+      <div className="prism-hairline" aria-hidden="true" />
+      <div className="p-4 sm:p-5">
+        {/* Top meta bar: Studio Broadcast badge + speed / Podcast RSS */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-data inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-[var(--accent)]">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  ctx.isPlaying ? "bg-[var(--accent)]" : "bg-[var(--foreground-subtle)]"
+                }`}
+              />
+              Studio Broadcast
+            </span>
+            <span className="font-data truncate text-[10.5px] text-[var(--foreground-subtle)]">
+              {hasStudioMp3 && audio
+                ? `· ${formatVoiceBadge(audio)}`
+                : "· On-demand narration"}
+            </span>
+          </div>
+
+          {hasStudioMp3 && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={ctx.cycleSpeed}
+                aria-label={`Playback speed ${ctx.speed}x`}
+                className="font-data rounded-[var(--radius-pill)] border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-[var(--foreground-muted)] transition-[border-color,color] duration-[160ms] ease-[var(--ease-out)] hover:border-[var(--glass-border-strong)] hover:text-[var(--foreground)]"
+              >
+                {ctx.speed}×
+              </button>
+              <a
+                href={PODCAST_FEED_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Subscribe to The Daily Briefing Podcast RSS"
+                aria-label="Podcast RSS feed"
+                data-cursor="external"
+                data-cursor-label="RSS ↗"
+                {...rssPointer}
+                className="glass-control font-data inline-flex items-center gap-1 rounded-[var(--radius-pill)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+              >
+                <svg
+                  width="10"
+                  height="10"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path d="M4 11a9 9 0 0 1 9 9" />
+                  <path d="M4 4a16 16 0 0 1 16 16" />
+                  <circle cx="5" cy="19" r="1.5" fill="currentColor" />
+                </svg>
+                <span>RSS</span>
+              </a>
+            </div>
+          )}
+        </div>
+
+        {/* Main trigger + live chapter / summary line */}
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+          <BriefingAudioTrigger showRss={false} />
+
+          {hasStudioMp3 && (
+            <div className="min-w-0 flex-1 sm:text-right">
+              {ctx.isOpen && ctx.activeChapter ? (
+                <div className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                  <span className="font-data shrink-0 rounded bg-[var(--accent)]/14 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                    {ctx.activeChapter.label}
+                  </span>
+                  <span className="truncate text-[12.5px] font-medium text-[var(--foreground)]">
+                    {ctx.activeChapter.title}
+                  </span>
+                </div>
+              ) : (
+                <p className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                  {chapters.length > 0
+                    ? `${chapters.length} chapters · tap any dispatch to jump`
+                    : `${storyCount} confirmed dispatches · -16 LUFS`}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Inline sleek chapter-marked scrubber when studio MP3 is present */}
+        {hasStudioMp3 && (
+          <div className="relative mt-3.5 border-t border-[var(--glass-border)] pt-3">
+            {hoverInfo && (
+              <div
+                className="pointer-events-none absolute -top-5 z-10 -translate-x-1/2 whitespace-nowrap rounded-[8px] border border-[var(--glass-border)] bg-[var(--inverse)] px-2 py-0.5 text-[10.5px] text-[var(--inverse-foreground)] shadow-md"
+                style={{ left: `${Math.min(86, Math.max(14, hoverInfo.pct))}%` }}
+              >
+                <span className="font-data mr-1.5 opacity-75">{formatTime(hoverInfo.time)}</span>
+                <span>{hoverInfo.title.slice(0, 34)}</span>
+              </div>
+            )}
+
+            <div
+              ref={trackRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Seek briefing broadcast audio"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(total)}
+              aria-valuenow={Math.round(ctx.currentTime)}
+              onClick={(e) => handleDeckSeek(e.clientX)}
+              onPointerMove={handleTrackPointerMove}
+              onPointerLeave={() => setHoverInfo(null)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  ctx.skipBy(5);
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  ctx.skipBy(-5);
+                }
+              }}
+              className="group relative flex h-5 cursor-pointer items-center"
+            >
+              <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-strong)]/55">
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)] transition-[width] duration-150 ease-[var(--ease-out)]"
+                  style={{ width: `${pct}%` }}
+                />
+                {chapters.slice(1).map((ch) => {
+                  const leftPct = Math.min(99, Math.max(1, (ch.start_sec / total) * 100));
+                  return (
+                    <span
+                      key={ch.n}
+                      aria-hidden="true"
+                      className="absolute inset-y-0 w-[2px] bg-[var(--background)]/85"
+                      style={{ left: `${leftPct}%` }}
+                    />
+                  );
+                })}
+              </div>
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-[var(--background)] bg-[var(--accent)] shadow-sm transition-transform duration-150 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-125 ${
+                  ctx.isOpen ? "opacity-100" : "opacity-80"
+                }`}
+                style={{ left: `${pct}%` }}
+              />
+            </div>
+
+            <div className="font-data mt-1 flex items-center justify-between gap-2 text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+              <span>{formatTime(ctx.currentTime)}</span>
+              {ctx.isOpen && chapters.length > 1 && activeChapterIdx >= 0 ? (
+                <span className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => ctx.stepChapter(-1)}
+                    aria-label="Previous chapter"
+                    className="transition-colors hover:text-[var(--foreground)]"
+                  >
+                    Prev
+                  </button>
+                  <span>
+                    Ch {activeChapterIdx + 1}/{chapters.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => ctx.stepChapter(1)}
+                    aria-label="Next chapter"
+                    className="transition-colors hover:text-[var(--foreground)]"
+                  >
+                    Next
+                  </button>
+                </span>
+              ) : (
+                <span>−{formatTime(remaining)}</span>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </EditorialCard>
   );
 }
 
@@ -471,11 +759,13 @@ export function BriefingChapterButton({ storyNumber }: { storyNumber: number }) 
           ctx.jumpToStory(storyNumber);
         }
       }}
+      data-cursor="listen"
+      data-cursor-label={isThisPlaying ? "Pause" : `Play ${formatTime(chapter.start_sec)}`}
       aria-label={isThisPlaying ? "Pause this story chapter" : `Play audio from story ${storyNumber}`}
-      className={`relative z-10 inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+      className={`relative z-10 inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border px-2.5 py-0.5 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-[160ms] ease-[var(--ease-out)] active:scale-[0.96] ${
         isThisPlaying
-          ? "border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]"
-          : "border-[var(--border)] bg-[var(--surface-elevated)]/80 text-[var(--foreground-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+          ? "border-[var(--accent)]/45 bg-[var(--accent)]/12 text-[var(--accent)]"
+          : "border-[var(--border)] bg-[var(--surface-elevated)]/85 text-[var(--foreground-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
       }`}
     >
       {isThisPlaying ? (
@@ -493,7 +783,9 @@ export function BriefingChapterButton({ storyNumber }: { storyNumber: number }) 
           <path d="M8 5v14l11-7z" />
         </svg>
       )}
-      <span className="font-data">{isThisPlaying ? "Now playing" : formatTime(chapter.start_sec)}</span>
+      <span className="font-data tabular-nums">
+        {isThisPlaying ? "Playing" : formatTime(chapter.start_sec)}
+      </span>
     </button>
   );
 }
@@ -575,7 +867,7 @@ function FloatingBroadcastDock() {
     >
       <div
         {...dockPointer}
-        className="glass-dialog animate-sheet-up pointer-events-auto w-full max-w-2xl rounded-[22px] border border-[var(--glass-border-strong)] px-3.5 py-3 sm:px-5 sm:py-3.5"
+        className="glass-dialog animate-sheet-up pointer-events-auto w-full max-w-2xl rounded-[22px] border border-[var(--glass-border-strong)] px-3.5 py-3 [animation-duration:260ms] sm:px-5 sm:py-3.5"
       >
         {/* Top row: active chapter badge + clickable title + voice badge + close */}
         <div className="flex items-center justify-between gap-2.5">
@@ -600,7 +892,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={dismiss}
               aria-label="Close audio player"
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--foreground-subtle)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--foreground-subtle)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                 <path d="M18 6L6 18M6 6l12 12" />
@@ -610,7 +902,7 @@ function FloatingBroadcastDock() {
         </div>
 
         {/* Middle row: chapter-marked scrubber bar with hover preview + hairline timestamps */}
-        <div className="relative mt-2">
+        <div className="relative mt-2" data-cursor="listen">
           {hoverInfo && (
             <div
               className="pointer-events-none absolute -top-8 z-10 -translate-x-1/2 whitespace-nowrap rounded-[8px] border border-[var(--glass-border)] bg-[var(--inverse)] px-2 py-0.5 text-[11px] text-[var(--inverse-foreground)] shadow-md"
@@ -645,7 +937,7 @@ function FloatingBroadcastDock() {
           >
             <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-strong)]/60">
               <div
-                className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)] transition-[width] duration-150"
+                className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)] transition-[width] duration-150 ease-[var(--ease-out)]"
                 style={{ width: `${pct}%` }}
               />
               {/* Chapter boundary tick marks */}
@@ -693,7 +985,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={() => stepChapter(-1)}
               aria-label="Previous chapter"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
@@ -704,7 +996,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={() => skipBy(-15)}
               aria-label="Rewind 15 seconds"
-              className="font-data flex h-8 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] sm:px-2"
+              className="font-data flex h-8 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] text-[var(--foreground-muted)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:bg-[var(--surface)] hover:text-[var(--foreground)] sm:px-2"
             >
               −15s
             </button>
@@ -713,7 +1005,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? "Pause" : "Play"}
-              className="mx-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)] shadow-sm transition-transform active:scale-95"
+              className="mx-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--inverse)] text-[var(--inverse-foreground)] shadow-sm transition-transform duration-[140ms] ease-[var(--ease-out)] active:scale-95"
             >
               {isLoading ? (
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -733,7 +1025,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={() => skipBy(15)}
               aria-label="Forward 15 seconds"
-              className="font-data flex h-8 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)] sm:px-2"
+              className="font-data flex h-8 items-center justify-center whitespace-nowrap rounded-full px-1.5 text-[11px] text-[var(--foreground-muted)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:bg-[var(--surface)] hover:text-[var(--foreground)] sm:px-2"
             >
               +15s
             </button>
@@ -742,7 +1034,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={() => stepChapter(1)}
               aria-label="Next chapter"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--foreground-muted)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z" />
@@ -755,7 +1047,7 @@ function FloatingBroadcastDock() {
               type="button"
               onClick={cycleSpeed}
               aria-label={`Playback speed ${speed}x`}
-              className="font-data whitespace-nowrap rounded-[var(--radius-pill)] border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--foreground)] transition-colors hover:border-[var(--glass-border-strong)]"
+              className="font-data whitespace-nowrap rounded-[var(--radius-pill)] border border-[var(--glass-border)] bg-[var(--glass-control-bg)] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--foreground)] transition-colors duration-[160ms] ease-[var(--ease-out)] hover:border-[var(--glass-border-strong)]"
             >
               {speed}×
             </button>

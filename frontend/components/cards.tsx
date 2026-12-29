@@ -1,22 +1,25 @@
 import Link from 'next/link';
 
 import CorroborationMeter from './CorroborationMeter';
+import { EditorialCard, RevealLine } from './EditorialMotion';
 import NewsImage from './NewsImage';
 import VideoBadge from './VideoBadge';
 import { corroborationScale, outletPhrase } from '@/lib/corroboration';
 import { relativeTime } from '@/lib/time';
 import { cleanExcerpt } from '@/lib/text';
-import { CATEGORY_MAP, type StoryDetail } from '@/lib/types';
+import { CATEGORY_MAP, topicHue, type StoryDetail } from '@/lib/types';
 import { ArrowRight } from '@/components/icons';
 
 /**
  * The editorial card set.
  *
- * Three shapes, each for one job, modelled on the portals in /inspo:
+ * Three shapes, each for one job, crafted with zero-flicker surface lift,
+ * pointer-tracked optical sheen, contextual `data-cursor="read"` hints, and
+ * 3-second scannability:
  *
  *   OverlayCard   headline set ON the photograph. For leads — the stories a
  *                 page is built around, where the image is the invitation.
- *   StoryTile     image above, text below. For grids of peers.
+ *   StoryTile     image above, structured trust-first text below. For grids.
  *   RankedList    numbered text rows with an italic serif numeral. For
  *                 rankings, where the order is the information.
  *
@@ -30,7 +33,15 @@ import { ArrowRight } from '@/components/icons';
 // Shared pieces
 // ==========================================================================
 
-function Time({ iso, prefix, className = '' }: { iso: string; prefix?: string; className?: string }) {
+function Time({
+  iso,
+  prefix,
+  className = '',
+}: {
+  iso: string;
+  prefix?: string;
+  className?: string;
+}) {
   const date = new Date(iso);
   return (
     <time
@@ -44,12 +55,14 @@ function Time({ iso, prefix, className = '' }: { iso: string; prefix?: string; c
   );
 }
 
-/** Corroboration for use over photography: refractive glass pill, white bars. */
+/** Corroboration for use over photography: refractive glass pill, crisp bars. */
 export function OutletBadge({ outlets }: { outlets: number }) {
-  const filled = outlets <= 0 ? 0 : Math.max(1, Math.round(corroborationScale(outlets) * 4));
+  const filled =
+    outlets <= 0 ? 0 : Math.max(1, Math.round(corroborationScale(outlets) * 4));
+  const strong = outlets >= 3;
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/25 bg-[rgb(14_13_12/0.55)] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ec] shadow-[inset_0_1px_0_rgb(255_255_255/0.16)] backdrop-blur-md"
+      className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(14_13_12/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ec] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_10px_-2px_rgb(0_0_0/0.35)] backdrop-blur-md"
       title={outletPhrase(outlets)}
     >
       <span className="flex items-end gap-[2px]" aria-hidden="true">
@@ -59,7 +72,12 @@ export function OutletBadge({ outlets }: { outlets: number }) {
             className="w-[2.5px] rounded-[1px]"
             style={{
               height: `${5 + i * 2}px`,
-              backgroundColor: i < filled ? '#f4f1ec' : 'rgb(255 255 255 / 0.3)',
+              backgroundColor:
+                i < filled
+                  ? strong
+                    ? '#8ac4f4'
+                    : '#f4f1ec'
+                  : 'rgb(255 255 255 / 0.28)',
             }}
           />
         ))}
@@ -77,8 +95,8 @@ function outletLine(story: StoryDetail): string | null {
 }
 
 /**
- * Section header in the reference layouts' pattern: a small eyebrow, a large
- * serif title, and either a standfirst or a "see all" link on the right.
+ * Section header: a small eyebrow, a large serif title with clip-up reveal,
+ * and either a standfirst or a "see all" link on the right.
  */
 export function SectionHeader({
   eyebrow,
@@ -98,22 +116,29 @@ export function SectionHeader({
   className?: string;
 }) {
   return (
-    <header className={`mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between ${className}`}>
+    <header
+      className={`mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between ${className}`}
+    >
       <div className="min-w-0">
-        {eyebrow && <p className="eyebrow mb-3">{eyebrow}</p>}
-        <h2 id={id} className="text-display-xl font-display text-balance text-[var(--foreground)]">
-          {title}
+        {eyebrow && <p className="eyebrow mb-2.5">{eyebrow}</p>}
+        <h2
+          id={id}
+          className="text-display-xl font-display text-balance text-[var(--foreground)]"
+        >
+          <RevealLine immediate={false}>{title}</RevealLine>
         </h2>
       </div>
       {(description || href) && (
         <div className="flex max-w-md shrink-0 flex-col gap-3 sm:items-end sm:text-right">
           {description && (
-            <p className="text-body-sm text-pretty text-[var(--foreground-muted)]">{description}</p>
+            <p className="text-body-sm text-pretty text-[var(--foreground-muted)]">
+              {description}
+            </p>
           )}
           {href && (
             <Link
               href={href}
-              className="group inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--foreground)]"
+              className="group inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--foreground)] transition-colors duration-200 ease-[var(--ease-out)] hover:text-[var(--accent)]"
             >
               {linkLabel}
               <ArrowRight className="nudge-arrow" />
@@ -138,10 +163,6 @@ export function SectionHeader({
 const OVERLAY_FALLBACK =
   'bg-[radial-gradient(120%_90%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_45%,#0e0d0c)_0%,#0e0d0c_62%)]';
 
-// ==========================================================================
-// OverlayCard (component)
-// ==========================================================================
-
 export function OverlayCard({
   story,
   size = 'tile',
@@ -149,6 +170,7 @@ export function OverlayCard({
   timeField = 'first_seen_at',
   timePrefix,
   className = '',
+  fillHeight = false,
 }: {
   story: StoryDetail;
   size?: 'hero' | 'tile';
@@ -156,68 +178,105 @@ export function OverlayCard({
   timeField?: 'first_seen_at' | 'last_updated_at';
   timePrefix?: string;
   className?: string;
+  /** When true, omits default aspect ratio so explicit svh/grid heights govern the frame. */
+  fillHeight?: boolean;
 }) {
   const hero = size === 'hero';
   const category = story.categories?.[0];
   const summary = hero ? cleanExcerpt(story.summary, story.title) : '';
   const byline = outletLine(story);
+  const aspectClass = fillHeight
+    ? ''
+    : hero
+    ? 'aspect-[4/5] sm:aspect-[16/10]'
+    : 'aspect-[16/11]';
 
   return (
-    <article
-      className={`group relative isolate overflow-hidden bg-[#0e0d0c] ${
-        hero ? 'aspect-[4/5] sm:aspect-[16/10]' : 'aspect-[16/11] sm:aspect-[5/6]'
-      } ${className}`}
-    >
-      <div className="media-frame absolute inset-0 !rounded-none">
-        <NewsImage
-          src={story.image_url}
-          alt=""
-          priority={priority}
-          showFallbackText={false}
-          fallbackClassName={OVERLAY_FALLBACK}
-          className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
-        />
-      </div>
-      <div className="media-scrim" aria-hidden="true" />
+    <article className={`min-w-0 ${aspectClass} ${className}`}>
+      <EditorialCard
+        cursor="read"
+        tone="darkroom"
+        className="focus-ring-card h-full w-full rounded-[var(--radius-card)]"
+        surfaceClassName="h-full w-full"
+      >
+        <div className="media-frame absolute inset-0 !rounded-none">
+          <NewsImage
+            src={story.image_url}
+            alt=""
+            priority={priority}
+            showFallbackText={false}
+            fallbackClassName={OVERLAY_FALLBACK}
+            className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
+          />
+        </div>
+        <div className="media-scrim" aria-hidden="true" />
 
-      <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-4 sm:p-5">
-        <span className="flex flex-wrap items-center gap-1.5">
-          {category && (
-            <span className="rounded-[var(--radius-pill)] border border-white/25 bg-[rgb(14_13_12/0.5)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#f4f1ec]/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] backdrop-blur-md">
-              {CATEGORY_MAP[category]?.displayName ?? category}
-            </span>
-          )}
-          <VideoBadge outlets={story.video_outlets ?? 0} variant="overlay" />
-        </span>
-        <OutletBadge outlets={story.independent_count} />
-      </div>
-
-      <div className={`absolute inset-x-0 bottom-0 z-10 ${hero ? 'p-5 sm:p-8' : 'p-4 sm:p-5'}`}>
-        <h3
-          className={`font-display text-balance text-[#f4f1ec] ${
-            hero ? 'text-display-xl max-w-3xl' : 'text-[1.5rem] leading-[1.08] sm:text-[1.6rem]'
+        {/* Top optical metadata strip */}
+        <div
+          className={`absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 ${
+            hero ? 'p-4 sm:p-6' : 'p-3.5 sm:p-4'
           }`}
         >
-          <Link
-            href={`/story/${story.slug}`}
-            className="headline-link headline-link-inverse after:absolute after:inset-0 after:content-['']"
+          <span className="flex flex-wrap items-center gap-1.5">
+            {category && (
+              <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(14_13_12/0.56)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#f4f1ec]/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] backdrop-blur-md">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: topicHue(category) }}
+                />
+                {CATEGORY_MAP[category]?.displayName ?? category}
+              </span>
+            )}
+            <VideoBadge outlets={story.video_outlets ?? 0} variant="overlay" />
+          </span>
+          <OutletBadge outlets={story.independent_count} />
+        </div>
+
+        {/* Bottom headline & outlet attribution */}
+        <div
+          className={`absolute inset-x-0 bottom-0 z-10 ${
+            hero ? 'p-5 sm:p-7 lg:p-8' : 'p-4 sm:p-5'
+          }`}
+        >
+          <h3
+            className={`font-display text-balance text-[#f4f1ec] ${
+              hero
+                ? 'text-[clamp(1.75rem,3vw+0.6rem,3rem)] leading-[1.03] tracking-[-0.02em] max-w-3xl'
+                : 'text-[1.35rem] leading-[1.1] tracking-[-0.012em] sm:text-[1.45rem]'
+            }`}
           >
-            {story.title}
-          </Link>
-        </h3>
-        {summary && (
-          <p className="text-body-md mt-3 line-clamp-2 max-w-2xl text-[#f4f1ec]/82">{summary}</p>
-        )}
-        <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[#f4f1ec]/72 ${hero ? 'mt-4 text-[13px]' : 'mt-2.5 text-[12px]'}`}>
-          {byline && <span className="truncate">{byline}</span>}
-          {byline && <span aria-hidden="true">·</span>}
-          <Time
-            iso={timeField === 'last_updated_at' ? story.last_updated_at : story.first_seen_at}
-            prefix={timePrefix}
-            className="text-[11px]"
-          />
-        </p>
-      </div>
+            <Link
+              href={`/story/${story.slug}`}
+              className="headline-link headline-link-inverse after:absolute after:inset-0 after:content-['']"
+            >
+              {story.title}
+            </Link>
+          </h3>
+          {summary && (
+            <p className="text-body-md mt-2.5 line-clamp-2 max-w-2xl text-[#f4f1ec]/82">
+              {summary}
+            </p>
+          )}
+          <p
+            className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[#f4f1ec]/74 ${
+              hero ? 'mt-3.5 text-[12.5px]' : 'mt-2 text-[11.5px]'
+            }`}
+          >
+            {byline && <span className="truncate font-medium text-[#f4f1ec]/88">{byline}</span>}
+            {byline && <span aria-hidden="true">·</span>}
+            <Time
+              iso={
+                timeField === 'last_updated_at'
+                  ? story.last_updated_at
+                  : story.first_seen_at
+              }
+              prefix={timePrefix}
+              className="text-[11px]"
+            />
+          </p>
+        </div>
+      </EditorialCard>
     </article>
   );
 }
@@ -243,41 +302,57 @@ export function StoryTile({
   const byline = outletLine(story);
 
   return (
-    <article className={`group relative flex flex-col ${className}`}>
-      <div className={`media-frame ${aspect}`}>
-        <NewsImage
-          src={story.image_url}
-          alt=""
-          priority={priority}
-          fallbackSources={story.sources}
-          className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
-        />
-      </div>
-      <div className="mt-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--foreground-subtle)]">
-        <CorroborationMeter outlets={story.independent_count} size="sm" />
-        <span aria-hidden="true">·</span>
-        <Time iso={story.first_seen_at} className="text-[11px]" />
-        {(story.video_outlets ?? 0) > 0 && (
-          <>
-            <span aria-hidden="true">·</span>
-            <VideoBadge outlets={story.video_outlets} />
-          </>
-        )}
-      </div>
-      <h3 className="text-display-sm font-display mt-2 text-balance text-[var(--foreground)]">
-        <Link
-          href={`/story/${story.slug}`}
-          className="headline-link after:absolute after:inset-0 after:content-['']"
-        >
-          {story.title}
-        </Link>
-      </h3>
-      {summary && (
-        <p className="text-body-sm mt-2 line-clamp-2 text-[var(--foreground-muted)]">{summary}</p>
-      )}
-      {byline && (
-        <p className="mt-2.5 truncate text-[12px] text-[var(--foreground-subtle)]">{byline}</p>
-      )}
+    <article className={`min-w-0 ${className}`}>
+      <EditorialCard
+        cursor="read"
+        tone="elevated"
+        className="focus-ring-card h-full w-full rounded-[var(--radius-card)]"
+        surfaceClassName="flex flex-col"
+      >
+        <div className={`media-frame !rounded-none border-b border-[var(--border)]/60 ${aspect}`}>
+          <NewsImage
+            src={story.image_url}
+            alt=""
+            priority={priority}
+            fallbackSources={story.sources}
+            className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
+          />
+        </div>
+
+        <div className="flex flex-1 flex-col p-4 sm:p-5">
+          {/* 3-second scan: Corroboration -> time */}
+          <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11.5px] text-[var(--foreground-subtle)]">
+            <CorroborationMeter outlets={story.independent_count} size="sm" />
+            <span className="inline-flex items-center gap-2">
+              {(story.video_outlets ?? 0) > 0 && (
+                <VideoBadge outlets={story.video_outlets} />
+              )}
+              <Time iso={story.first_seen_at} className="text-[11px]" />
+            </span>
+          </div>
+
+          <h3 className="text-display-sm font-display mt-2.5 text-balance text-[var(--foreground)]">
+            <Link
+              href={`/story/${story.slug}`}
+              className="headline-link after:absolute after:inset-0 after:content-['']"
+            >
+              {story.title}
+            </Link>
+          </h3>
+
+          {summary && (
+            <p className="text-body-sm mt-2 line-clamp-2 text-[var(--foreground-muted)]">
+              {summary}
+            </p>
+          )}
+
+          {byline && (
+            <p className="font-data mt-auto truncate pt-3 text-[11px] text-[var(--foreground-subtle)]">
+              {byline}
+            </p>
+          )}
+        </div>
+      </EditorialCard>
     </article>
   );
 }
@@ -309,12 +384,19 @@ export function RankedList({
         const gained = story.recent_outlets ?? 0;
         const total = Math.max(story.independent_count, gained, 1);
         return (
-          <li key={story.slug} className="group relative flex gap-4 py-4 first:pt-0 last:pb-0">
-            <span className="rank-numeral w-9 shrink-0 pt-0.5" aria-hidden="true">
+          <li
+            key={story.slug}
+            data-cursor="read"
+            className="group relative flex gap-3.5 py-3 transition-[background-color,transform] duration-150 ease-[var(--ease-out)] first:pt-0.5 last:pb-0.5 active:scale-[0.99] [@media(hover:hover)_and_(pointer:fine)]:-mx-2.5 [@media(hover:hover)_and_(pointer:fine)]:rounded-[10px] [@media(hover:hover)_and_(pointer:fine)]:px-2.5 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface)]/80"
+          >
+            <span
+              className="rank-numeral w-8 shrink-0 pt-0.5 !text-[1.5rem]"
+              aria-hidden="true"
+            >
               {String(i + 1).padStart(2, '0')}
             </span>
             <div className="min-w-0 flex-1">
-              <h3 className="text-[15px] font-medium leading-snug tracking-[-0.01em] text-[var(--foreground)]">
+              <h3 className="line-clamp-2 text-[14.5px] font-medium leading-snug tracking-[-0.011em] text-[var(--foreground)]">
                 <Link
                   href={`/story/${story.slug}`}
                   className="headline-link after:absolute after:inset-0 after:content-['']"
@@ -325,25 +407,28 @@ export function RankedList({
               {metric === 'momentum' && gained > 0 ? (
                 <>
                   <div
-                    className="mt-2.5 flex h-[3px] w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+                    className="mt-2 flex h-[3px] w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
                     aria-hidden="true"
                   >
-                    <span className="h-full bg-[var(--accent)]" style={{ width: `${(gained / total) * 100}%` }} />
+                    <span
+                      className="h-full bg-[var(--accent)]"
+                      style={{ width: `${(gained / total) * 100}%` }}
+                    />
                     <span
                       className="h-full bg-[var(--accent)] opacity-25"
                       style={{ width: `${((total - gained) / total) * 100}%` }}
                     />
                   </div>
-                  <p className="font-data mt-1.5 flex items-center gap-2 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
-                    <span className="font-semibold text-[var(--accent)]">+{gained} in 12h</span>
-                    <span aria-hidden="true">·</span>
+                  <p className="font-data mt-1.5 flex items-center justify-between gap-2 text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+                    <span className="font-semibold text-[var(--accent)]">
+                      +{gained} in 12h
+                    </span>
                     <span>{total} outlets total</span>
                   </p>
                 </>
               ) : (
-                <div className="font-data mt-1.5 flex items-center gap-2 text-[11px] text-[var(--foreground-subtle)]">
+                <div className="font-data mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--foreground-subtle)]">
                   <CorroborationMeter outlets={story.independent_count} size="sm" />
-                  <span aria-hidden="true">·</span>
                   <Time iso={story.first_seen_at} />
                 </div>
               )}

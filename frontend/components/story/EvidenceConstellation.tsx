@@ -365,11 +365,11 @@ export default function EvidenceConstellation({
     <section
       id="constellation"
       aria-labelledby="constellation-heading"
-      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border)] py-12"
+      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border)] pt-9 pb-2"
     >
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow mb-2.5">Evidence intelligence · visual audit</p>
+          <p className="eyebrow mb-2">Evidence intelligence · visual audit</p>
           <h2
             id="constellation-heading"
             className="text-display-lg font-display text-[var(--foreground)]"
@@ -416,7 +416,10 @@ export default function EvidenceConstellation({
 
       {/* ============================================================ TAB 1: LINEAGE FLOW */}
       {tab === 'lineage' && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
+        <div
+          data-cursor="inspect"
+          className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6"
+        >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
             <p className="text-body-sm text-[var(--foreground-muted)]">
               <strong className="font-semibold text-[var(--foreground)]">
@@ -660,7 +663,10 @@ export default function EvidenceConstellation({
 
       {/* ============================================================ TAB 2: GLOBAL REACH */}
       {tab === 'geography' && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
+        <div
+          data-cursor="inspect"
+          className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6"
+        >
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-center">
             <div className="overflow-hidden">
               <svg
@@ -833,7 +839,10 @@ export default function EvidenceConstellation({
 
       {/* ============================================================ TAB 3: STANCE MATRIX */}
       {tab === 'matrix' && matrix && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
+        <div
+          data-cursor="inspect"
+          className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6"
+        >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-body-sm text-[var(--foreground-muted)]">
               Click any stance marker to inspect the exact quoted evidence excerpt from that newsroom.

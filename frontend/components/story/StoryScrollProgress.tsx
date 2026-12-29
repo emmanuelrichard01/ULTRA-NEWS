@@ -35,13 +35,13 @@ export default function StoryScrollProgress() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 top-[var(--header-h)] z-40 h-[2px] bg-transparent"
+      className="pointer-events-none fixed inset-x-0 top-[var(--header-h)] z-[41] h-[2px] bg-transparent"
     >
       <div
-        className="h-full origin-left bg-[var(--accent)] transition-opacity duration-300"
+        className="h-full origin-left bg-[linear-gradient(90deg,var(--verified-teal)_0%,var(--accent)_65%,var(--signal-amber)_100%)] will-change-transform transition-opacity duration-300 ease-[var(--ease-out)]"
         style={{
           transform: `scaleX(${progress})`,
-          opacity: progress > 0.02 ? 0.85 : 0,
+          opacity: progress > 0.015 ? 0.92 : 0,
         }}
       />
     </div>

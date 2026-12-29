@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { Reveal } from '@/components/EditorialMotion';
 import StoryMasthead from '@/components/story/StoryMasthead';
 import StoryScrollProgress from '@/components/story/StoryScrollProgress';
 import EvidenceConstellation from '@/components/story/EvidenceConstellation';
@@ -26,22 +27,18 @@ import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
 import { CATEGORY_MAP, type StoryDetail, type StoryDetailFull } from '@/lib/types';
 
 /**
- * Story page.
+ * Story dossier page.
  *
- * Structured around the question a reader actually arrives with — "can I trust
- * this yet?" — answered with evidence rather than a badge:
+ * Designed for distracted, stressed, or rushed readers arriving with one
+ * question — "can I trust this yet, and what's the core truth in 10 seconds?"
  *
- *   1. Masthead   the verification statement, in plain words
- *   2. Brief      what the sources collectively say, and where they conflict
- *   3. Timeline   who broke it, who followed, how fast
- *   4. Framing    the same event as each newsroom chose to headline it
- *   5. Ledger     every article, grouped by outlet, linking out
- *   6. Related    semantically adjacent stories
- *
- * The previous page opened with a decorative parallax image and a step chart of
- * cumulative article count over time — analytical-looking, but answering no
- * question a reader has, and plotting articles rather than publishers so one
- * outlet filing three updates looked like three confirmations. Both are gone.
+ * Opening `svh` stage (`StoryMasthead`): verdict, headline, audio brief, actions.
+ * Followed by 5 calm, scannable deep-evidence chapters:
+ *   01  The Brief (IntelligenceBrief, KeyFacts, StoryUnfolding)
+ *   02  Claims & Evidence Graph (ClaimLedger, EvidenceConstellation)
+ *   03  Reporting Timeline & Cadence (CorroborationTimeline, CoverageCadence)
+ *   04  How Newsrooms Framed It (NewsroomComparison, FramingMatrix)
+ *   05  Source Ledger, Corrections & Related Coverage
  */
 
 interface StoryPageProps {
@@ -57,11 +54,6 @@ export async function generateMetadata({ params }: StoryPageProps): Promise<Meta
   const names = [...new Set((story.articles ?? []).map((a) => a.source.name))];
   const body = cleanExcerpt(story.ai_summary?.consensus_lead || story.summary || '', story.title);
 
-  /**
-   * The snippet leads with the evidence. A search result for a news event is
-   * one of dozens saying the same thing; the only thing this page can add in
-   * 160 characters is how many independent newsrooms stand behind it.
-   */
   const evidence =
     outlets >= 2
       ? `Corroborated by ${outlets} independent outlets${names.length ? `, including ${names.slice(0, 2).join(' and ')}` : ''}.`
@@ -73,8 +65,6 @@ export async function generateMetadata({ params }: StoryPageProps): Promise<Meta
     title: story.title,
     description,
     keywords: [...categories, ...names.slice(0, 6), 'corroborated news'],
-    // Story pages are reachable with query strings and from several feeds;
-    // without a canonical those variants compete with each other.
     alternates: { canonical: `/story/${storyId}` },
     openGraph: {
       title: story.title,
@@ -96,19 +86,6 @@ function truncate(text: string, max: number): string {
   return text.slice(0, max - 1).replace(/\s+\S*$/, '').replace(/[,;:.]$/, '') + '…';
 }
 
-/**
- * Per-story structured data.
- *
- * Typed `CollectionPage`, not `NewsArticle`, and the distinction is the whole
- * product. Ultra News did not report any of this: a story here is a cluster of
- * other newsrooms' articles, shown as excerpts that link out. Marking it up as
- * an article we published would claim authorship of reporting we do not own —
- * the exact thing the footer promises we do not do — and would invite search
- * engines to surface our page instead of the newsroom's.
- *
- * `hasPart` names the real articles and their real publishers, which is both
- * accurate and the most useful thing a crawler can learn here.
- */
 function storyStructuredData(story: StoryDetailFull, storyId: string) {
   const url = absoluteUrl(`/story/${storyId}`);
   const category = story.categories?.[0];
@@ -129,8 +106,6 @@ function storyStructuredData(story: StoryDetailFull, storyId: string) {
         isPartOf: { '@id': absoluteUrl('/#website') },
         breadcrumb: { '@id': `${url}#breadcrumb` },
         about: (story.categories ?? []).map((c) => ({ '@type': 'Thing', name: CATEGORY_MAP[c]?.displayName ?? c })),
-        // The page IS a list of other newsrooms' articles — ItemList states that
-        // shape directly, in the order they published.
         mainEntity: {
           '@type': 'ItemList',
           numberOfItems: articles.length,
@@ -160,15 +135,44 @@ function storyStructuredData(story: StoryDetailFull, storyId: string) {
   };
 }
 
+function ChapterHeading({
+  number,
+  label,
+  id,
+}: {
+  number: string;
+  label: string;
+  id: string;
+}) {
+  return (
+    <div
+      id={id}
+      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t-2 border-[var(--foreground)] pt-3"
+    >
+      <div className="flex items-center gap-2.5">
+        <span className="font-data text-[11px] font-semibold tabular-nums text-[var(--accent)]">
+          {number}
+        </span>
+        <span className="font-data text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--foreground-muted)]">
+          {label}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function RelatedStories({ stories }: { stories: StoryDetail[] }) {
   if (stories.length === 0) return null;
 
   return (
-    <section aria-labelledby="related-heading" className="border-t border-[var(--border)] py-12">
-      <h2 id="related-heading" className="text-display-lg font-display mb-8 text-[var(--foreground)]">
+    <section
+      aria-labelledby="related-heading"
+      className="border-t border-[var(--border)] pt-9 pb-2"
+    >
+      <h2 id="related-heading" className="text-display-lg font-display mb-6 text-[var(--foreground)]">
         Related coverage
       </h2>
-      <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2">
+      <div className="grid gap-5 sm:grid-cols-2">
         {stories.slice(0, 4).map((story) => (
           <StoryTile key={story.slug} story={story} showExcerpt={false} />
         ))}
@@ -179,23 +183,6 @@ function RelatedStories({ stories }: { stories: StoryDetail[] }) {
 
 export const revalidate = 300;
 
-/**
- * Prerender the stories the feeds actually link to.
- *
- * `revalidate` alone was not enough: a dynamic segment with no
- * `generateStaticParams` is rendered per request and never populates the
- * full-route cache, so every story page returned `X-Vercel-Cache: MISS`
- * however the fetches were configured.
- *
- * Building the front page's stories covers the overwhelming majority of real
- * traffic, since almost nobody arrives at a story except through a feed.
- * `dynamicParams` stays at its default, so anything not built here — an older
- * story, a shared link — still renders on demand and is cached from then on.
- *
- * Returning `[]` on failure is deliberate: a build must not depend on the API
- * being reachable. Worst case every page renders on demand, which is exactly
- * the behaviour this replaces.
- */
 export async function generateStaticParams() {
   try {
     const [wire, record] = await Promise.all([
@@ -242,20 +229,34 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const dualEventTimeline = story.dual_timeline?.event_timeline ?? unfolding;
 
   const showConstellation = outletGroups.length >= 2 || claims.length > 0;
+  const showComparison = Boolean(comparison && (comparison.newsrooms.length + comparison.primary_sources.length) >= 2);
+  const showChapter02 = claims.length > 0 || showConstellation;
+  const showChapter04 = showComparison || outletGroups.length >= 2;
 
+  // Ordered strictly to match the 5 visual chapters on screen.
   const sections: RailSection[] = [
-    { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'What the sources say' : 'Lead reporting' },
+    { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'The Brief' : 'Lead reporting', chapter: '01' },
     ...(keyFacts.length > 0 ? [{ id: 'facts', label: 'Key facts' }] : []),
-    ...(showConstellation ? [{ id: 'constellation', label: 'Visual audit' }] : []),
-    ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
-    ...(comparison && (comparison.newsrooms.length + comparison.primary_sources.length) >= 2
-      ? [{ id: 'comparison', label: 'Newsroom comparison' }]
-      : []),
     ...(unfolding.length >= 2 ? [{ id: 'unfolding', label: 'How it unfolded' }] : []),
-    { id: 'corroboration', label: 'How it was corroborated' },
+    ...(showChapter02
+      ? [
+          ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger', chapter: '02' }] : []),
+          ...(showConstellation
+            ? [{ id: 'constellation', label: 'Evidence graph', ...(claims.length === 0 ? { chapter: '02' } : {}) }]
+            : []),
+        ]
+      : []),
+    { id: 'corroboration', label: 'Corroboration timeline', chapter: '03' },
     ...(outletGroups.length >= 2 ? [{ id: 'cadence', label: 'Pickup pattern' }] : []),
-    ...(outletGroups.length >= 2 ? [{ id: 'framing', label: 'How outlets framed it' }] : []),
-    { id: 'sources', label: 'Every source' },
+    ...(showChapter04
+      ? [
+          ...(showComparison ? [{ id: 'comparison', label: 'Newsroom comparison', chapter: '04' }] : []),
+          ...(outletGroups.length >= 2
+            ? [{ id: 'framing', label: 'Headline framing', ...(!showComparison ? { chapter: '04' } : {}) }]
+            : []),
+        ]
+      : []),
+    { id: 'sources', label: 'Every source', chapter: '05' },
     { id: 'methodology', label: story.corrections?.length ? 'Corrections & method' : 'Methodology' },
     ...(related.length > 0 ? [{ id: 'related', label: 'Related coverage' }] : []),
   ];
@@ -298,52 +299,85 @@ export default async function StoryPage({ params }: StoryPageProps) {
               brokenBy={brokenBy?.name}
             />
 
-            <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-              <IntelligenceBrief
-                aiSummary={story.ai_summary}
-                synthesisStatus={story.synthesis_status}
-                sourceCount={story.source_count}
-                independentCount={story.independent_count}
-                fallbackSummary={story.summary}
-                slug={story.slug}
-                title={story.title}
-                listenText={listenText}
-              />
-            </div>
+            {/* 5 Distinct, Calm, Scannable Dossier Chapters */}
+            <div className="mt-10 space-y-12 sm:mt-12 sm:space-y-16">
+              {/* Chapter 01 — The Brief */}
+              <Reveal immediate as="div" className="space-y-2">
+                <ChapterHeading id="chapter-brief" number="01" label="The Brief" />
+                <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                  <IntelligenceBrief
+                    aiSummary={story.ai_summary}
+                    synthesisStatus={story.synthesis_status}
+                    sourceCount={story.source_count}
+                    independentCount={story.independent_count}
+                    fallbackSummary={story.summary}
+                    slug={story.slug}
+                    title={story.title}
+                    listenText={listenText}
+                  />
+                </div>
+                <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
+                <StoryUnfolding timeline={unfolding} />
+              </Reveal>
 
-            <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
-            {showConstellation && (
-              <EvidenceConstellation
-                articles={articles}
-                claims={claims}
-                comparison={comparison}
-              />
-            )}
-            <ClaimLedger claims={claims} />
-            <NewsroomComparison comparison={comparison} />
-            <StoryUnfolding timeline={unfolding} />
+              {/* Chapter 02 — Claims & Evidence Graph */}
+              {showChapter02 && (
+                <Reveal as="div" className="space-y-4">
+                  <ChapterHeading id="chapter-evidence" number="02" label="Claims & Evidence Graph" />
+                  <ClaimLedger claims={claims} />
+                  {showConstellation && (
+                    <EvidenceConstellation
+                      articles={articles}
+                      claims={claims}
+                      comparison={comparison}
+                    />
+                  )}
+                </Reveal>
+              )}
 
-            <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-              <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
-            </div>
-            <div id="cadence" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-              <CoverageCadence articles={articles} />
-            </div>
-            <div id="framing" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-              <FramingMatrix articles={articles} />
-            </div>
-            <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-              <SourceLedger articles={articles} />
-            </div>
-            <CorrectionHistory
-              corrections={story.corrections}
-              methodologyVersion={story.methodology_version}
-              coverageHealth={story.coverage_health}
-              evidenceStrength={story.evidence_strength}
-              freshness={story.freshness}
-            />
-            <div id="related" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-              <RelatedStories stories={related} />
+              {/* Chapter 03 — Reporting Timeline & Cadence */}
+              <Reveal as="div" className="space-y-4">
+                <ChapterHeading id="chapter-timeline" number="03" label="Reporting Timeline & Cadence" />
+                <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                  <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
+                </div>
+                <div id="cadence" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                  <CoverageCadence articles={articles} />
+                </div>
+              </Reveal>
+
+              {/* Chapter 04 — How Newsrooms Framed It */}
+              {showChapter04 && (
+                <Reveal as="div" className="space-y-4">
+                  <ChapterHeading id="chapter-framing" number="04" label="How Newsrooms Framed It" />
+                  <NewsroomComparison comparison={comparison} />
+                  <div id="framing" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                    <FramingMatrix articles={articles} />
+                  </div>
+                </Reveal>
+              )}
+
+              {/* Chapter 05 — Source Ledger, Corrections & Related Coverage */}
+              <Reveal as="div" className="space-y-4">
+                <ChapterHeading
+                  id="chapter-ledger"
+                  number="05"
+                  label="Source Ledger, Corrections & Related Coverage"
+                />
+                <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                  <SourceLedger articles={articles} />
+                </div>
+                <CorrectionHistory
+                  corrections={story.corrections}
+                  methodologyVersion={story.methodology_version}
+                  coverageHealth={story.coverage_health}
+                  evidenceStrength={story.evidence_strength}
+                  freshness={story.freshness}
+                />
+                <div id="related" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                  <RelatedStories stories={related} />
+                </div>
+              </Reveal>
             </div>
           </article>
 

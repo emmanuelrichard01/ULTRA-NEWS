@@ -1,5 +1,8 @@
+"use client";
+
 import Link from 'next/link';
 
+import { EditorialCard, Reveal, RevealLine } from './EditorialMotion';
 import {
   CATEGORY_MAP,
   topicHue,
@@ -23,7 +26,11 @@ const BEAT_ORDER = [
   'sports',
 ];
 
-function buildSparkline(days: number[], w: number, h: number): { line: string; area: string; lastX: number; lastY: number } {
+function buildSparkline(
+  days: number[],
+  w: number,
+  h: number
+): { line: string; area: string; lastX: number; lastY: number } {
   const pts = days.length >= 2 ? days : [0, ...(days.length ? days : [0])];
   const max = Math.max(...pts, 1);
   const padX = 2;
@@ -56,15 +63,18 @@ function formatDelta(change: number | null): { text: string; tone: string } {
   if (pct <= -15) {
     return { text: `${pct}% vs avg`, tone: 'text-[var(--foreground-subtle)]' };
   }
-  return { text: `${pct >= 0 ? '+' : ''}${pct}% vs avg`, tone: 'text-[var(--foreground-muted)]' };
+  return {
+    text: `${pct >= 0 ? '+' : ''}${pct}% vs avg`,
+    tone: 'text-[var(--foreground-muted)]',
+  };
 }
 
 /**
  * BeatActivityStrip — 7-day SVG sparkline telemetry across all 9 beats.
  *
- * Uses live `GET /api/v1/topics` pulse data to show where news volume is
- * surging relative to each beat's 7-day rolling baseline, how much of today's
- * volume is independently confirmed, and each beat's leading corroborated story.
+ * Uses live `GET /api/v1/topics` pulse data rendered as calm, pointer-lit
+ * EditorialCard telemetry tiles (`data-cursor="inspect"`), with direct
+ * corroborated lead jumps (`data-cursor="read"`).
  */
 export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
   if (!pulse || !pulse.topics) return null;
@@ -77,47 +87,74 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
   if (entries.length === 0) return null;
 
   const totalToday = entries.reduce((sum, e) => sum + (e.data.today ?? 0), 0);
-  const totalConfirmed = entries.reduce((sum, e) => sum + (e.data.confirmed_today ?? 0), 0);
+  const totalConfirmed = entries.reduce(
+    (sum, e) => sum + (e.data.confirmed_today ?? 0),
+    0
+  );
 
   return (
-    <section aria-labelledby="beat-pulse-heading" className="border-t border-[var(--border)] pt-12">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <Reveal
+      as="section"
+      className="border-t border-[var(--border)] pt-12"
+    >
+      <div
+        aria-labelledby="beat-pulse-heading"
+        className="mb-6 flex flex-wrap items-end justify-between gap-4"
+      >
         <div>
-          <p className="eyebrow mb-2">Wire telemetry · 7-day beat pulse</p>
+          <p className="eyebrow mb-2.5">Wire telemetry · 7-day beat pulse</p>
           <h2
             id="beat-pulse-heading"
             className="text-display-lg font-display text-[var(--foreground)]"
           >
-            Where coverage is moving
+            <RevealLine immediate={false}>Where coverage is moving</RevealLine>
           </h2>
         </div>
         <p className="font-data text-[12px] tabular-nums text-[var(--foreground-muted)]">
-          <strong className="font-semibold text-[var(--foreground)]">{totalToday}</strong> stories today ·{' '}
-          <strong className="font-semibold text-[var(--verified-teal)]">{totalConfirmed}</strong> independently confirmed
+          <strong className="font-semibold text-[var(--foreground)]">
+            {totalToday}
+          </strong>{' '}
+          stories today ·{' '}
+          <strong className="font-semibold text-[var(--verified-teal)]">
+            {totalConfirmed}
+          </strong>{' '}
+          independently confirmed
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-px overflow-hidden border border-[var(--border)] bg-[var(--border)] sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
         {entries.map(({ slug, data }) => {
           const info = CATEGORY_MAP[slug];
           if (!info) return null;
           const hue = topicHue(slug);
-          const spark = buildSparkline(data.days ?? [], 104, 32);
+          const spark = buildSparkline(data.days ?? [], 104, 34);
           const delta = formatDelta(data.change);
           const confirmedRatio =
-            data.today > 0 ? Math.min(100, Math.round((data.confirmed_today / data.today) * 100)) : 0;
+            data.today > 0
+              ? Math.min(100, Math.round((data.confirmed_today / data.today) * 100))
+              : 0;
           const gradId = `spark-${slug}`;
 
           return (
-            <div
+            <EditorialCard
               key={slug}
-              className="group relative flex flex-col justify-between bg-[var(--background)] p-4 transition-colors hover:bg-[var(--surface-elevated)]"
+              cursor="inspect"
+              tone="elevated"
+              className="focus-ring-card rounded-[var(--radius-card)]"
+              surfaceClassName="flex flex-col justify-between p-4"
             >
+              {/* Subtle top beat-identity hairline */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-85"
+                style={{ backgroundColor: hue }}
+              />
+
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <Link
                     href={`/${slug}`}
-                    className="inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--foreground)] transition-colors hover:text-[var(--verified-teal)]"
+                    className="inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--foreground)] transition-colors duration-200 ease-[var(--ease-out)] after:absolute after:inset-0 after:content-[''] group-hover:text-[var(--verified-teal)]"
                   >
                     <span
                       className="h-2 w-2 shrink-0 rounded-full"
@@ -126,11 +163,13 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
                     />
                     {info.displayName}
                   </Link>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className="font-display text-[26px] leading-none tabular-nums text-[var(--foreground)]">
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-display text-[28px] leading-none tabular-nums text-[var(--foreground)]">
                       {data.today}
                     </span>
-                    <span className={`font-data text-[10.5px] tabular-nums ${delta.tone}`}>
+                    <span
+                      className={`font-data text-[10.5px] tabular-nums ${delta.tone}`}
+                    >
                       {delta.text}
                     </span>
                   </div>
@@ -138,14 +177,14 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
 
                 {/* 7-day SVG sparkline */}
                 <svg
-                  viewBox="0 0 104 32"
-                  className="h-8 w-[104px] shrink-0 overflow-visible"
+                  viewBox="0 0 104 34"
+                  className="h-[34px] w-[104px] shrink-0 overflow-visible"
                   role="img"
                   aria-label={`${info.displayName} 7-day story counts: ${(data.days ?? []).join(', ')}`}
                 >
                   <defs>
                     <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={hue} stopOpacity="0.22" />
+                      <stop offset="0%" stopColor={hue} stopOpacity="0.24" />
                       <stop offset="100%" stopColor={hue} stopOpacity="0.01" />
                     </linearGradient>
                   </defs>
@@ -158,16 +197,21 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <circle cx={spark.lastX} cy={spark.lastY} r="2.5" fill={hue} />
+                  <circle
+                    cx={spark.lastX}
+                    cy={spark.lastY}
+                    r="5"
+                    fill={hue}
+                    opacity="0.16"
+                  />
+                  <circle cx={spark.lastX} cy={spark.lastY} r="2.4" fill={hue} />
                 </svg>
               </div>
 
               {/* Confirmed share hairline + leading story */}
               <div className="mt-3.5 border-t border-[var(--border)] pt-2.5">
                 <div className="font-data mb-1 flex items-center justify-between text-[10px] text-[var(--foreground-subtle)]">
-                  <span>
-                    {data.confirmed_today} confirmed today
-                  </span>
+                  <span>{data.confirmed_today} confirmed today</span>
                   <span className="tabular-nums">{confirmedRatio}%</span>
                 </div>
                 <div
@@ -182,7 +226,8 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
                 {data.leading ? (
                   <Link
                     href={`/story/${data.leading.slug}`}
-                    className="block truncate text-[12px] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
+                    data-cursor="read"
+                    className="relative z-10 block truncate text-[12px] text-[var(--foreground-muted)] transition-colors duration-200 ease-[var(--ease-out)] hover:text-[var(--foreground)]"
                     title={data.leading.title}
                   >
                     <span className="font-data mr-1.5 text-[10.5px] font-semibold tabular-nums text-[var(--verified-teal)]">
@@ -196,10 +241,10 @@ export default function BeatActivityStrip({ pulse }: BeatActivityStripProps) {
                   </span>
                 )}
               </div>
-            </div>
+            </EditorialCard>
           );
         })}
       </div>
-    </section>
+    </Reveal>
   );
 }

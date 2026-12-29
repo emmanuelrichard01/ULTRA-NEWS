@@ -5,20 +5,16 @@ import Link from 'next/link';
 import CorroborationMeter from '@/components/CorroborationMeter';
 import CategoryPill from '@/components/CategoryPill';
 import NewsImage from '@/components/NewsImage';
+import { EditorialCard, RevealLine } from '@/components/EditorialMotion';
+import { BrandGlyph } from '@/components/BrandMark';
 import { fetchArticle } from '@/lib/api';
 
 /**
  * Article page — a single report, pointed at its story.
  *
  * Ultra News shows excerpts and links out; it does not republish publisher copy.
- * So this page has two honest jobs: attribute the report to the newsroom that
- * wrote it and send the reader there, and surface the story cluster it belongs
- * to — which is where the product's actual value is, since one report on its own
- * is exactly the thing corroboration is meant to qualify.
- *
- * The page previously carried its own copy of the API client (pointing at
- * NEXT_PUBLIC_API_URL with `cache: 'no-store'`), so it missed every fix applied
- * to the shared one.
+ * Built as a calm, svh-proportioned publisher dispatch card with a prominent
+ * outbound CTA and a tactile bridge card into the corroborated story dossier.
  */
 
 interface ArticlePageProps {
@@ -52,100 +48,175 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
   const outlets = article.story_source_count ?? 1;
 
   return (
-    <article className="mx-auto max-w-3xl">
-      <nav className="mb-8">
+    <article className="svh-stage mx-auto flex max-w-3xl flex-col justify-start pb-12">
+      {/* Slim escape breadcrumb */}
+      <nav aria-label="Breadcrumb" className="mb-5">
         <Link
           href="/"
-          className="text-body-sm inline-flex items-center gap-1.5 text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
+          className="group inline-flex items-center gap-1.5 text-[12.5px] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="transition-transform duration-300 [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-x-0.5"
+          >
             <path d="m15 18-6-6 6-6" />
           </svg>
           Back to the wire
         </Link>
       </nav>
 
-      <header className="border-b border-[var(--border)] pb-10">
-        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="font-data text-[13px] font-semibold text-[var(--foreground)]">
-            {article.source.name}
-          </span>
-          <time
-            dateTime={published.toISOString()}
-            className="font-data text-[12px] text-[var(--foreground-subtle)]"
-          >
-            {published.toLocaleDateString('en-GB', {
-              day: 'numeric', month: 'long', year: 'numeric',
-            })}
-          </time>
-          {article.categories?.map((cat) => (
-            <CategoryPill key={cat} label={cat} href={`/${cat}`} size="xs" />
-          ))}
-        </div>
-
-        <h1 className="text-display-2xl font-display animate-fade-in-up text-balance text-[var(--foreground)]">
-          {article.title}
-        </h1>
-      </header>
-
-      {article.image_url && (
-        <div className="media-frame mt-10 aspect-[16/9] w-full">
-          <NewsImage
-            src={article.image_url}
-            alt=""
-            priority
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-        </div>
-      )}
-
-      {article.excerpt && (
-        <p className="text-body-lg measure mt-8 text-[var(--foreground)]">{article.excerpt}</p>
-      )}
-
-      {/* Read the original. This is the primary action — we don't host the copy. */}
-      <a
-        href={article.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="pill pill-solid group mt-8"
-      >
-        Read the full article at {article.source.name}
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M7 17 17 7M9 7h8v8" />
-        </svg>
-      </a>
-
-      {/* The story cluster — where a single report gets its context. */}
-      {article.story_slug ? (
-        <section className="mt-12 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6">
-          <h2 className="text-label mb-3 text-[var(--foreground-subtle)]">
-            This report is part of a story
-          </h2>
-          <div className="mb-4">
-            <CorroborationMeter outlets={outlets} size="md" />
+      {/* Primary Publisher Attribution Dispatch Card */}
+      <section className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)] sm:p-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="font-data inline-flex items-center gap-1.5 rounded-[var(--radius-chip)] border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--foreground)]">
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"
+                aria-hidden="true"
+              />
+              {article.source.name}
+            </span>
+            <time
+              dateTime={published.toISOString()}
+              className="font-data text-[11.5px] tabular-nums text-[var(--foreground-subtle)]"
+            >
+              {published.toLocaleDateString('en-GB', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+            </time>
           </div>
-          <p className="text-body-md mb-4 text-[var(--foreground-muted)]">
-            {outlets >= 3
-              ? `${outlets} independent outlets have corroborated this event. See who broke it, how quickly others followed, and where their accounts differ.`
-              : outlets === 2
-              ? 'A second independent outlet has reported this event. See how the accounts compare.'
-              : 'No other outlet has independently confirmed this yet.'}
-          </p>
-          <Link
-            href={`/story/${article.story_slug}`}
-            className="text-label inline-flex items-center gap-1.5 rounded-[var(--radius-chip)] border border-[var(--border)] px-3 py-2 text-[var(--foreground)] transition-colors hover:border-[var(--border-hover)]"
+          {article.categories && article.categories.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {article.categories.slice(0, 2).map((cat) => (
+                <CategoryPill key={cat} label={cat} href={`/${cat}`} size="xs" />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <h1 className="font-display text-balance text-[clamp(1.95rem,3.4vw+0.75rem,3.2rem)] leading-[1.04] tracking-[-0.02em] text-[var(--foreground)]">
+          <RevealLine immediate>{article.title}</RevealLine>
+        </h1>
+
+        {article.image_url ? (
+          <div className="media-frame mt-5 aspect-[16/9] max-h-[min(18rem,33svh)] w-full sm:aspect-[21/9]">
+            <NewsImage
+              src={article.image_url}
+              alt=""
+              priority
+              className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
+            />
+          </div>
+        ) : (
+          <div
+            aria-hidden="true"
+            className="mt-5 flex items-center justify-between bg-[radial-gradient(120%_95%_at_0%_0%,color-mix(in_srgb,var(--verified-teal)_38%,#0e0d0c)_0%,#0e0d0c_68%)] px-5 py-4 text-[#f4f1ec]"
           >
-            View the full story
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m9 18 6-6-6-6" />
+            <div>
+              <p className="font-data text-[10px] uppercase tracking-[0.12em] text-[#a39e96]">
+                Publisher Dispatch
+              </p>
+              <p className="font-display mt-0.5 text-[1.45rem] leading-tight text-[#f4f1ec]">
+                Original reporting at {article.source.name}
+              </p>
+            </div>
+            <BrandGlyph size={24} variant="static" className="hidden sm:inline-flex" />
+          </div>
+        )}
+
+        {article.excerpt && (
+          <p className="mt-5 max-w-[65ch] text-[16px] leading-[1.68] text-[var(--foreground-muted)]">
+            {article.excerpt}
+          </p>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-5">
+          <a
+            href={article.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-cursor="external"
+            className="pill pill-solid group"
+          >
+            <span>Read full reporting at {article.source.name}</span>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="transition-transform duration-150 [@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-x-[2px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[2px]"
+            >
+              <path d="M7 17 17 7M9 7h8v8" />
             </svg>
-          </Link>
-        </section>
+          </a>
+          <p className="font-data text-[11px] text-[var(--foreground-subtle)]">
+            Excerpt only — full journalism lives with the publisher.
+          </p>
+        </div>
+      </section>
+
+      {/* Tactile Bridge into the Parent Corroborated Story Dossier */}
+      {article.story_slug ? (
+        <EditorialCard
+          tone="elevated"
+          cursor="read"
+          className="mt-5"
+          surfaceClassName="p-5 sm:p-6"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="eyebrow mb-2.5">Parent dossier</p>
+              <div className="mb-2">
+                <CorroborationMeter outlets={outlets} size="md" />
+              </div>
+              <p className="max-w-[54ch] text-[14.5px] leading-[1.58] text-[var(--foreground-muted)]">
+                {outlets >= 3
+                  ? `${outlets} independent outlets have corroborated this event. Open the dossier to inspect who broke it, claim evidence, and headline framing.`
+                  : outlets === 2
+                    ? 'A second independent outlet has reported this event. Open the dossier to compare both accounts side by side.'
+                    : 'No other outlet has independently confirmed this report yet. Open the dossier to monitor updates.'}
+              </p>
+            </div>
+            <Link
+              href={`/story/${article.story_slug}`}
+              className="pill pill-outline shrink-0 self-start after:absolute after:inset-0 after:content-[''] sm:self-center"
+            >
+              Open dossier
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="nudge-arrow"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </Link>
+          </div>
+        </EditorialCard>
       ) : (
-        <p className="text-body-sm mt-12 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground-muted)]">
-          This report hasn&rsquo;t been matched to a story cluster yet. Clustering
-          runs every few minutes.
+        <p className="mt-5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/70 px-5 py-4 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+          This report hasn&rsquo;t been matched to a story cluster yet. Clustering runs every few minutes.
         </p>
       )}
     </article>

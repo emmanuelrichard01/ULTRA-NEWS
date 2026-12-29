@@ -799,6 +799,7 @@ function AnswerBody({
           return (
             <div
               key={bi}
+              data-scroll-lock="true"
               className="overflow-x-auto rounded-[10px] border border-[var(--border)] bg-[var(--surface-elevated)]/65"
             >
               <table className="w-full min-w-[420px] border-collapse text-left text-[13px] leading-snug">
@@ -913,7 +914,7 @@ function ModeSelector({
             aria-pressed={active}
             title={opt.description}
             onClick={() => onChange(opt.id)}
-            className={`relative z-[1] shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-2.5 py-1.5 text-[11.5px] font-medium leading-none transition-colors duration-200 disabled:opacity-50 sm:px-3 ${
+            className={`relative z-[1] shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-2.5 py-1.5 text-[11.5px] font-medium leading-none transition-colors duration-[140ms] ease-[var(--ease-out)] disabled:opacity-50 sm:px-3 ${
               active
                 ? 'text-[var(--inverse-foreground)]'
                 : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
@@ -952,7 +953,7 @@ function CorroborationSelector({
             aria-pressed={active}
             title={opt.hint}
             onClick={() => onChange(opt.value)}
-            className={`font-data shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] border px-2 py-1 text-[10.5px] font-medium leading-none transition-colors disabled:opacity-50 ${
+            className={`font-data shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] border px-2.5 py-1 text-[10.5px] font-medium leading-none transition-[border-color,background-color,color,transform] duration-[140ms] ease-[var(--ease-out)] active:scale-[0.97] disabled:opacity-50 ${
               active
                 ? opt.activeClass
                 : 'border-[var(--border)] bg-transparent text-[var(--foreground-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--foreground-muted)]'
@@ -1149,10 +1150,11 @@ function ClaimVerdictCard({
           <Link
             href={`/verify?q=${encodeURIComponent(query)}`}
             onClick={onNavigate}
-            className="font-data inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] transition-opacity hover:opacity-80"
+            data-cursor="verify"
+            className="font-data group inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] transition-opacity duration-[150ms] ease-[var(--ease-out)] hover:opacity-80"
           >
             Open full audit in /verify
-            <ArrowRight size={11} />
+            <ArrowRight size={11} className="nudge-arrow" />
           </Link>
         </div>
 
@@ -1247,6 +1249,7 @@ function CitationCard({
       onMouseLeave={() => onHover(null)}
       onFocus={() => onHover(cite.n)}
       onBlur={() => onHover(null)}
+      data-cursor="read"
       {...glassPointer}
       data-active={active}
       className="glass-card group flex h-full gap-2.5 rounded-[14px] p-3 data-[active=true]:border-[var(--accent)] data-[active=true]:shadow-[var(--shadow-md)]"
@@ -1255,7 +1258,7 @@ function CitationCard({
         {cite.n}
       </span>
       <div className="min-w-0 flex-1">
-        <span className="text-body-sm line-clamp-2 font-medium leading-snug text-[var(--foreground)]">
+        <span className="headline-link text-body-sm line-clamp-2 font-medium leading-snug text-[var(--foreground)]">
           {cite.title}
         </span>
 
@@ -1922,7 +1925,7 @@ export default function AskWireModal({
 
   return (
     <div
-      className="animate-fade-in fixed inset-0 z-[60] flex items-end justify-center overscroll-contain bg-[rgb(14_13_12/0.58)] backdrop-blur-[8px] [animation-duration:150ms] sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[6vh]"
+      className="fixed inset-0 z-[60] flex items-end justify-center overscroll-contain bg-[rgb(14_13_12/0.46)] backdrop-blur-[10px] motion-safe:animate-[fade-in_120ms_var(--ease-out)_both] dark:bg-[rgb(0_0_0/0.62)] sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[6vh]"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -1930,9 +1933,12 @@ export default function AskWireModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="ask-title"
+        data-scroll-lock="true"
         style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
-        className="glass-dialog ai-border animate-sheet-up relative flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] transition-transform duration-150 ease-[var(--ease-out)] sm:h-auto sm:max-h-[86vh] sm:animate-fade-in sm:rounded-[28px] sm:[animation-duration:150ms]"
+        className="glass-dialog ai-border relative flex h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] border border-[var(--glass-border-strong)] max-sm:motion-safe:animate-[sheet-up_210ms_var(--ease-drawer)_both] sm:h-auto sm:max-h-[86vh] sm:rounded-[26px] sm:motion-safe:transition-[opacity,transform] sm:motion-safe:duration-[130ms] sm:motion-safe:ease-[var(--ease-out)] sm:motion-safe:starting:-translate-y-1 sm:motion-safe:starting:scale-[0.97] sm:motion-safe:starting:opacity-0"
       >
+        <div className="prism-hairline shrink-0" aria-hidden="true" />
+
         {/* Instant floating citation preview tooltip (positioned relative to dialogRef
             because backdrop-filter establishes the containing block) */}
         {citePreview && (
@@ -1944,7 +1950,7 @@ export default function AskWireModal({
               width: `${citePreview.width}px`,
               transform: citePreview.placeBelow ? 'none' : 'translateY(-100%)',
             }}
-            className="pointer-events-none absolute z-40 rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-3 shadow-[var(--shadow-lg)]"
+            className="glass-dialog pointer-events-none absolute z-40 rounded-[14px] border border-[var(--glass-border-strong)] p-3 motion-safe:animate-[fade-in_110ms_var(--ease-out)_both]"
           >
             <div className="flex items-start gap-2">
               <span className="cite-chip !mx-0 mt-0.5 shrink-0" data-active="true">
@@ -1985,11 +1991,11 @@ export default function AskWireModal({
           onPointerCancel={onHandleUp}
           aria-hidden="true"
         >
-          <span className="h-1.5 w-10 rounded-full bg-[var(--border-strong)]" />
+          <span className="h-1 w-11 rounded-full bg-[var(--border-strong)]" />
         </div>
 
         {/* ------------------------------------------------- desk masthead */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--glass-border)] px-4 py-2.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <AskSparkle className="shrink-0 text-[var(--accent)]" />
             <h2
@@ -2139,6 +2145,7 @@ export default function AskWireModal({
 
         {/* ----------------------------------------------------------- body */}
         <div
+          data-scroll-lock="true"
           onScroll={() => citePreview && setCitePreview(null)}
           className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-0 pt-5 sm:px-6 sm:pb-5"
           aria-live="polite"
@@ -2340,6 +2347,8 @@ export default function AskWireModal({
                     <button
                       type="button"
                       onClick={copyBrief}
+                      data-cursor="copy"
+                      data-cursor-label={copied ? 'Copied' : 'Copy brief'}
                       className="glass-control pill min-w-[162px] justify-center !px-3 !py-1.5 text-[12px] text-[var(--foreground)]"
                     >
                       {copied ? (
@@ -2368,16 +2377,19 @@ export default function AskWireModal({
                       )}
                     </button>
 
-                    <ListenButton
-                      text={stripInlineMarkdown(state.answer)}
-                      context="ask"
-                      title={asked || 'The Wire Room Brief'}
-                      label="Listen"
-                    />
+                    <span data-cursor="listen" className="inline-flex max-w-full">
+                      <ListenButton
+                        text={stripInlineMarkdown(state.answer)}
+                        context="ask"
+                        title={asked || 'The Wire Room Brief'}
+                        label="Listen"
+                      />
+                    </span>
 
                     <Link
                       href={`/verify?q=${encodeURIComponent(asked)}`}
                       onClick={onClose}
+                      data-cursor="verify"
                       className="glass-control pill group !px-3 !py-1.5 text-[12px] text-[var(--foreground)]"
                     >
                       Open in /verify
@@ -2435,7 +2447,7 @@ export default function AskWireModal({
                     e.preventDefault();
                     followUp(followQuery);
                   }}
-                  className="sticky bottom-0 -mx-4 flex items-center gap-1.5 border-t border-[var(--glass-border)] bg-[var(--glass-bg-strong)] px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 backdrop-blur-xl sm:static sm:mx-0 sm:rounded-[var(--radius-pill)] sm:border sm:border-[var(--glass-border-strong)] sm:bg-[var(--glass-control-bg)] sm:py-1.5 sm:pl-4 sm:pr-1.5 sm:shadow-[inset_0_1px_0_var(--glass-specular),var(--glass-shadow-control)] sm:transition-[border-color,box-shadow] sm:focus-within:border-[var(--accent)] sm:focus-within:ring-2 sm:focus-within:ring-[var(--accent)]/30"
+                  className="pb-safe sticky bottom-0 -mx-4 flex items-center gap-1.5 border-t border-[var(--glass-border)] bg-[var(--glass-bg-strong)] px-4 pt-3 backdrop-blur-xl sm:static sm:mx-0 sm:rounded-[var(--radius-pill)] sm:border sm:border-[var(--glass-border-strong)] sm:bg-[var(--glass-control-bg)] sm:py-1.5 sm:pl-4 sm:pr-1.5 sm:shadow-[inset_0_1px_0_var(--glass-specular),var(--glass-shadow-control)] sm:transition-[border-color,box-shadow] sm:duration-[150ms] sm:ease-[var(--ease-out)] sm:focus-within:border-[var(--accent)] sm:focus-within:ring-2 sm:focus-within:ring-[var(--accent)]/30"
                 >
                   <input
                     type="text"
@@ -2479,28 +2491,30 @@ export default function AskWireModal({
 
           {/* ---------------------------------------------------- empty state */}
           {idle && (
-            <div className="space-y-6 pb-5">
-              <div className="border-b border-[var(--border)] pb-4">
-                <p className="font-data text-[10.5px] uppercase tracking-[0.09em] text-[var(--accent)]">
-                  {activeModeMeta.label} mode ·{' '}
-                  {FLOOR_OPTIONS.find((f) => f.value === minOutlets)?.label}
-                </p>
-                <p className="mt-1 text-[14px] text-[var(--foreground-muted)]">
+            <div className="space-y-5 pb-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3.5">
+                <p className="text-[13.5px] text-[var(--foreground-muted)]">
                   {activeModeMeta.description}
                 </p>
+                <span className="font-data text-[10.5px] uppercase tracking-[0.08em] text-[var(--accent)]">
+                  {activeModeMeta.label} · {FLOOR_OPTIONS.find((f) => f.value === minOutlets)?.label}
+                </span>
               </div>
 
-              <ol className="grid gap-2.5 sm:grid-cols-3">
+              {/* Flat 3-column hairline provenance note (zero nested card clutter, zero stagger) */}
+              <ol className="grid grid-cols-1 gap-3 border-b border-[var(--border)] pb-4 sm:grid-cols-3 sm:gap-5">
                 {[
                   ['Audits', 'Collapses wire reprints to count true original reporting origins.'],
                   ['Verifies', 'Breaks compound claims into atomic checks — absence is never false.'],
                   ['Traces', 'Every sentence cites [n] directly to clustered source reporting.'],
                 ].map(([title, body], i) => (
-                  <li key={title} className="glass-card rounded-[14px] p-3">
-                    <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                    <p className="mt-1 text-[13px] font-medium text-[var(--foreground)]">{title}</p>
+                  <li key={title} className="min-w-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-data text-[10px] font-semibold tabular-nums text-[var(--foreground-subtle)]">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <p className="text-[12.5px] font-medium text-[var(--foreground)]">{title}</p>
+                    </div>
                     <p className="mt-0.5 text-[12px] leading-snug text-[var(--foreground-muted)]">
                       {body}
                     </p>
@@ -2533,7 +2547,7 @@ export default function AskWireModal({
               {recent.length > 0 && !scope && (
                 <div>
                   <p className="eyebrow mb-1.5">Recent desk queries</p>
-                  <ul>
+                  <ul className="divide-y divide-[var(--border)]/60">
                     {recent.map((q) => (
                       <li key={q}>
                         <button
@@ -2542,7 +2556,7 @@ export default function AskWireModal({
                             setQuery(q);
                             void ask(q, null, { history: [] });
                           }}
-                          className="group flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-2 py-2 text-left text-[13.5px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+                          className="group flex w-full items-center gap-3 rounded-[var(--radius-chip)] px-2 py-2 text-left text-[13.5px] text-[var(--foreground-muted)] transition-colors duration-[140ms] ease-[var(--ease-out)] hover:bg-[var(--surface)]/75 hover:text-[var(--foreground)]"
                         >
                           <svg
                             width="13"
@@ -2573,18 +2587,26 @@ export default function AskWireModal({
 
         {/* --------------------------------------------------------- footer */}
         <div
-          className={`shrink-0 items-center justify-between gap-3 border-t border-[var(--glass-border)] bg-[var(--glass-track-bg)] px-4 pb-[max(env(safe-area-inset-bottom),0.625rem)] pt-2.5 text-[11px] text-[var(--foreground-subtle)] sm:flex sm:px-5 sm:pb-2.5 ${
+          className={`pb-safe shrink-0 items-center justify-between gap-3 border-t border-[var(--glass-border)] bg-[var(--glass-track-bg)] px-4 pt-2.5 text-[11px] text-[var(--foreground-subtle)] sm:flex sm:px-5 sm:pb-2.5 ${
             state && !state.streaming && state.answer ? 'hidden' : 'flex'
           }`}
         >
           <span className="truncate">
             Grounded strictly in wire coverage already on record. Nothing is browsed live.
           </span>
-          <span className="hidden shrink-0 items-center gap-1.5 sm:flex">
-            <kbd className="font-data rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5">
-              esc
-            </kbd>
-            to close
+          <span className="hidden shrink-0 items-center gap-2.5 sm:flex">
+            <span className="inline-flex items-center gap-1">
+              <kbd className="font-data rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[10px]">
+                ↵
+              </kbd>
+              <span>ask</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="font-data rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[10px]">
+                esc
+              </kbd>
+              <span>close</span>
+            </span>
           </span>
         </div>
       </div>

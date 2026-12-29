@@ -354,10 +354,11 @@ function ListenButtonInner({
         {hiddenAudio}
         <button
           type="button"
+          data-cursor="listen"
           onClick={toggle}
           disabled={status === 'loading'}
           aria-pressed={false}
-          className="pill pill-outline group relative overflow-hidden !py-2 text-[13px] disabled:opacity-80"
+          className="glass-control pill group relative overflow-hidden !py-2 text-[13px] disabled:opacity-80"
         >
           <span className="relative flex items-center gap-2">
             {status === 'loading' ? (
@@ -366,11 +367,18 @@ function ListenButtonInner({
                 aria-hidden="true"
               />
             ) : (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+                className="text-[var(--accent)] transition-transform duration-200 [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-110"
+              >
                 <path d="M8 5v14l11-7z" />
               </svg>
             )}
-            <span>{status === 'loading' ? 'Preparing studio voice…' : label}</span>
+            <span className="font-medium">{status === 'loading' ? 'Preparing studio voice…' : label}</span>
           </span>
         </button>
 
@@ -380,7 +388,7 @@ function ListenButtonInner({
             onClick={stop}
             aria-label="Cancel audio generation"
             title="Cancel"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.96]"
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12" />
@@ -406,6 +414,7 @@ function ListenButtonInner({
       <div
         role="region"
         aria-label="Studio audio player"
+        data-cursor="listen"
         className={`glass-control inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-2xl border border-[var(--glass-border-strong)] px-2.5 py-1.5 sm:rounded-full ${className}`}
       >
         {hiddenAudio}
@@ -414,7 +423,7 @@ function ListenButtonInner({
           type="button"
           onClick={toggle}
           aria-pressed={status === 'playing'}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
             status === 'tap-to-play'
               ? 'bg-[var(--accent)] text-[var(--background)] ring-2 ring-[var(--accent)]/35'
               : 'bg-[var(--foreground)] text-[var(--background)]'
@@ -422,11 +431,18 @@ function ListenButtonInner({
         >
           {status === 'playing' ? (
             <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
+              {[
+                { h: '9px', dur: '760ms', delay: '0ms' },
+                { h: '12px', dur: '620ms', delay: '140ms' },
+                { h: '8px', dur: '840ms', delay: '220ms' },
+              ].map((bar, i) => (
                 <span
                   key={i}
-                  className="w-[2px] animate-pulse rounded-full bg-current"
-                  style={{ height: `${6 + ((i * 3) % 6)}px`, animationDelay: `${i * 140}ms` }}
+                  className="w-[2px] origin-bottom rounded-full bg-current"
+                  style={{
+                    height: bar.h,
+                    animation: `eq ${bar.dur} ease-in-out ${bar.delay} infinite`,
+                  }}
                 />
               ))}
             </span>
@@ -453,7 +469,7 @@ function ListenButtonInner({
             step={0.25}
             value={Math.min(currentTime, safeDuration)}
             onChange={(e) => seekTo(Number(e.target.value))}
-            className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--accent)]"
+            className="h-1.5 min-w-0 flex-1 cursor-pointer rounded-full accent-[var(--accent)]"
           />
           <span className="font-data shrink-0 text-[10px] tabular-nums text-[var(--foreground-subtle)]">
             {formatTime(duration)}
@@ -464,7 +480,7 @@ function ListenButtonInner({
           type="button"
           onClick={cycleSpeed}
           title="Playback speed"
-          className="font-data shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-2 py-0.5 text-[10.5px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+          className="font-data shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 px-2 py-0.5 text-[10.5px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.96]"
         >
           {SPEEDS[speedIdx]}×
         </button>
@@ -478,7 +494,7 @@ function ListenButtonInner({
           onClick={stop}
           aria-label="Stop listening"
           title="Stop"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.96]"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
             <path d="M18 6L6 18M6 6l12 12" />
@@ -494,23 +510,31 @@ function ListenButtonInner({
       {hiddenAudio}
       <button
         type="button"
+        data-cursor="listen"
         onClick={toggle}
         aria-pressed={status === 'playing'}
-        className="pill pill-outline group relative overflow-hidden !py-1.5 text-[12.5px]"
+        className="glass-control pill group relative overflow-hidden !py-1.5 text-[12.5px]"
       >
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 bg-[var(--accent)]/10 transition-[width] duration-500"
+          className="absolute inset-y-0 left-0 bg-[var(--accent)]/12 transition-[width] duration-500"
           style={{ width: `${speechProgress * 100}%` }}
         />
         <span className="relative flex items-center gap-2">
           {status === 'playing' ? (
             <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
+              {[
+                { h: '9px', dur: '760ms', delay: '0ms' },
+                { h: '12px', dur: '620ms', delay: '140ms' },
+                { h: '8px', dur: '840ms', delay: '220ms' },
+              ].map((bar, i) => (
                 <span
                   key={i}
-                  className="w-[2px] animate-pulse rounded-full bg-[var(--accent)]"
-                  style={{ height: `${8 + ((i * 3) % 6)}px`, animationDelay: `${i * 140}ms` }}
+                  className="w-[2px] origin-bottom rounded-full bg-[var(--accent)]"
+                  style={{
+                    height: bar.h,
+                    animation: `eq ${bar.dur} ease-in-out ${bar.delay} infinite`,
+                  }}
                 />
               ))}
             </span>
@@ -519,7 +543,7 @@ function ListenButtonInner({
               <path d="M8 5v14l11-7z" />
             </svg>
           )}
-          <span>{status === 'playing' ? 'Pause' : 'Resume'}</span>
+          <span className="font-medium">{status === 'playing' ? 'Pause' : 'Resume'}</span>
         </span>
       </button>
 
@@ -527,7 +551,7 @@ function ListenButtonInner({
         type="button"
         onClick={cycleSpeed}
         title="Playback speed"
-        className="font-data rounded-full border border-[var(--border)] px-2 py-1 text-[10.5px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+        className="font-data rounded-full border border-[var(--border)] px-2 py-1 text-[10.5px] tabular-nums text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.96]"
       >
         {SPEEDS[speedIdx]}×
       </button>
@@ -541,7 +565,7 @@ function ListenButtonInner({
         onClick={stop}
         aria-label="Stop listening"
         title="Stop"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)] active:scale-[0.96]"
       >
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
           <path d="M18 6L6 18M6 6l12 12" />

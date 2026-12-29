@@ -176,6 +176,39 @@ export function FooterCommandCard() {
   );
 }
 
+export function FooterReplayIntro() {
+  const handleReplay = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new Event('ultranews:replay-intro'));
+  }, []);
+
+  return (
+    <button
+      type="button"
+      onClick={handleReplay}
+      aria-label="Replay animated brand intro"
+      className="group font-data inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.025] px-3 py-1.5 text-[11px] text-[#f4f1ec]/65 transition-[background-color,border-color,color,transform,scale] duration-150 ease-[var(--ease-out)] hover:border-white/28 hover:bg-white/[0.08] hover:text-[#f4f1ec] active:scale-[0.97]"
+    >
+      <svg
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="shrink-0 opacity-80 transition-transform duration-300 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-rotate-45"
+      >
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+      <span>Replay intro</span>
+    </button>
+  );
+}
+
 /**
  * Subtle darkroom monospace control that smooth-scrolls back to the masthead.
  */

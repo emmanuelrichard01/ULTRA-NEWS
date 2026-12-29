@@ -81,7 +81,14 @@
   /* Unified single-row sticky navigation header. Every sticky sub-bar,
      date sentinel, sidebar, and anchor jump derives from this token. */
   --header-h: 3.75rem;
+  --svh-stage: calc(100svh - var(--header-h));
   --page-max: 80rem;
+
+  /* Kinetic SVG BrandMark polarity tokens (zero hydration flash) */
+  --brand-tile: #141210;
+  --brand-u: #fbfaf7;
+  --brand-beacon: #2563eb;
+  --brand-rim: rgb(255 255 255 / 0.14);
 
   /* --------------------------------------------
      4. Elevation — light and restrained
@@ -122,6 +129,12 @@
   --duration-media: 900ms;
 }
 
+@media (max-width: 639px) {
+  :root {
+    --header-h: 3.5rem;
+  }
+}
+
 /* --- Darkroom composition: intentional cinema charcoal, not raw inversion --- */
 .dark {
   --ink: #f4f1ec;
@@ -160,6 +173,11 @@
   --border-strong: #3d3a34;
   --border-hover: #524e46;
   scrollbar-color: var(--border-strong) transparent;
+
+  --brand-tile: #f4f1ec;
+  --brand-u: #141210;
+  --brand-beacon: #3b82f6;
+  --brand-rim: rgb(20 18 16 / 0.14);
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
@@ -1077,15 +1095,15 @@ a {
   }
 }
 
-/* --- Staggered entrance for grids on first paint --- */
+/* --- Staggered entrance for grids on first paint (organic decaying wave) --- */
 .stagger > * {
   animation: fade-in-up var(--duration-slow) var(--ease-reveal) both;
 }
-.stagger > *:nth-child(2) { animation-delay: 55ms; }
-.stagger > *:nth-child(3) { animation-delay: 110ms; }
-.stagger > *:nth-child(4) { animation-delay: 165ms; }
-.stagger > *:nth-child(5) { animation-delay: 220ms; }
-.stagger > *:nth-child(6) { animation-delay: 275ms; }
+.stagger > *:nth-child(2) { animation-delay: 58ms; }
+.stagger > *:nth-child(3) { animation-delay: 104ms; }
+.stagger > *:nth-child(4) { animation-delay: 140ms; }
+.stagger > *:nth-child(5) { animation-delay: 168ms; }
+.stagger > *:nth-child(6) { animation-delay: 190ms; }
 
 /* --- Eyebrow ---
    The section kicker from the reference layouts: a three-line glyph and a
@@ -1378,12 +1396,6 @@ a {
   backdrop-filter: blur(28px) saturate(170%);
 }
 
-@media (max-width: 639px) {
-  :root {
-    --header-h: 3.5rem;
-  }
-}
-
 .glass-header {
   background: var(--background);
   border-bottom: 1px solid var(--border);
@@ -1391,6 +1403,255 @@ a {
     background-color var(--duration-normal) var(--ease-out),
     border-color var(--duration-normal) var(--ease-out),
     box-shadow var(--duration-normal) var(--ease-out);
+}
+
+/* ============================================
+   Kinetic SVG BrandMark (hover lock-in & draw-in)
+   ============================================ */
+.brand-glyph .brand-beacon-group {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 340ms var(--ease-spring), filter 260ms var(--ease-out);
+}
+
+.brand-glyph .brand-sheen-bar {
+  transform: translateX(-180px) rotate(14deg);
+  opacity: 0;
+  transition: transform 640ms var(--ease-reveal), opacity 220ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .brand-glyph-interactive .brand-beacon-group,
+  .brand-glyph-interactive:hover .brand-beacon-group {
+    transform: translateY(14px) scale(0.96);
+  }
+  .group:hover .brand-glyph-interactive .brand-sheen-bar,
+  .brand-glyph-interactive:hover .brand-sheen-bar {
+    transform: translateX(620px) rotate(14deg);
+    opacity: 1;
+  }
+}
+
+/* Animated SVG sequence (Preloader / Loading / Focal emblems) */
+@keyframes brand-u-draw {
+  0% {
+    stroke-dashoffset: 1000;
+    fill-opacity: 0;
+  }
+  65% {
+    stroke-dashoffset: 0;
+    fill-opacity: 0.15;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    fill-opacity: 1;
+  }
+}
+
+@keyframes brand-beacon-snap {
+  0% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.78);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(5px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes brand-sheen-pass {
+  0% {
+    transform: translateX(-220px) rotate(14deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(640px) rotate(14deg);
+    opacity: 0;
+  }
+}
+
+.brand-glyph-animated .brand-u-path {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  fill-opacity: 0;
+  animation: brand-u-draw 520ms var(--ease-reveal) 40ms forwards;
+}
+
+.brand-glyph-animated .brand-beacon-group {
+  opacity: 0;
+  animation: brand-beacon-snap 360ms var(--ease-spring) 280ms forwards;
+}
+
+.brand-glyph-animated .brand-sheen-bar {
+  animation: brand-sheen-pass 620ms var(--ease-reveal) 360ms both;
+}
+
+/* ============================================
+   Editorial Reveals (Text Clip-Up & Object Rise)
+   ============================================ */
+.reveal-line-clip {
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+.reveal-line-inner {
+  will-change: transform, opacity;
+  animation: line-clip-up 540ms var(--ease-reveal) var(--reveal-delay, 0ms) both;
+}
+
+.reveal-line-inner[data-line-visible='false'] {
+  animation: none;
+  opacity: 0;
+  transform: translateY(104%);
+}
+
+@keyframes line-clip-up {
+  from {
+    opacity: 0;
+    transform: translateY(104%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.editorial-reveal {
+  transition:
+    opacity 440ms var(--ease-reveal) var(--reveal-delay, 0ms),
+    transform 480ms var(--ease-reveal) var(--reveal-delay, 0ms);
+}
+
+.editorial-reveal[data-editorial-reveal='pending'] {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+.editorial-reveal[data-editorial-reveal='visible'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ============================================
+   Premium Zero-Flicker Editorial Card Hover
+   Outer container stays fixed; inner surface carries the lift, specular sheen,
+   hairline rim highlight, and tactile press.
+   ============================================ */
+.editorial-card {
+  position: relative;
+}
+
+.editorial-card-surface {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--radius-card);
+  transition:
+    transform 260ms var(--ease-out),
+    box-shadow 260ms var(--ease-out),
+    border-color 220ms var(--ease-out),
+    background-color 220ms var(--ease-out);
+}
+
+.editorial-card-surface[data-tone='elevated'] {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.editorial-card-surface[data-tone='glass'] {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    var(--shadow-sm);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+.editorial-card-surface[data-tone='darkroom'] {
+  background: #0e0d0c;
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+
+.editorial-card-surface[data-tone='plain'] {
+  border-radius: 0;
+}
+
+/* Pointer-reactive optical sheen overlay (0 CPU at rest) */
+.editorial-card-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    320px circle at var(--card-x, 50%) var(--card-y, 20%),
+    color-mix(in srgb, var(--verified-teal) 10%, var(--glass-sheen)),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 280ms var(--ease-out);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.dark .editorial-card-surface::before {
+  background: radial-gradient(
+    320px circle at var(--card-x, 50%) var(--card-y, 20%),
+    rgb(106 168 223 / 0.12),
+    transparent 66%
+  );
+}
+
+.editorial-card-surface[data-tone='darkroom']::before {
+  background: radial-gradient(
+    360px circle at var(--card-x, 50%) var(--card-y, 20%),
+    rgb(255 255 255 / 0.11),
+    transparent 62%
+  );
+}
+
+.editorial-card:active .editorial-card-surface {
+  transform: scale(0.988);
+  transition-duration: 120ms;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .editorial-card:hover .editorial-card-surface[data-tone='elevated'] {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+  .editorial-card:hover .editorial-card-surface[data-tone='glass'] {
+    transform: translateY(-2px);
+    border-color: var(--glass-border-strong);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      var(--glass-shadow-panel);
+  }
+  .editorial-card:hover .editorial-card-surface[data-tone='darkroom'] {
+    transform: translateY(-2px);
+    border-color: rgb(255 255 255 / 0.24);
+    box-shadow: 0 22px 48px -18px rgb(0 0 0 / 0.55);
+  }
+  .editorial-card-surface[data-card-lit='true']::before {
+    opacity: 1;
+  }
+}
+
+/* ============================================
+   svh Viewport Stage Discipline
+   ============================================ */
+.svh-stage {
+  min-height: calc(100svh - var(--header-h) - 3.5rem);
 }
 
 .glass-header[data-stuck='true'] {
@@ -1838,6 +2099,189 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* ============================================
+   Editorial Preloader Curtain (Session-Gated)
+   Hidden by default so SSR / repeat visits / crawlers pay 0ms delay.
+   Visible immediately pre-paint only when head script flags `data-intro`.
+   ============================================ */
+.editorial-preloader {
+  display: none;
+  clip-path: inset(0 0 0 0);
+  will-change: clip-path, opacity;
+}
+
+html[data-intro='pending'] .editorial-preloader,
+html[data-intro='playing'] .editorial-preloader,
+html[data-intro='exiting'] .editorial-preloader,
+.editorial-preloader[data-preloader-phase='playing'],
+.editorial-preloader[data-preloader-phase='exiting'] {
+  display: flex;
+}
+
+.editorial-preloader[data-preloader-phase='exiting'] {
+  pointer-events: none;
+  clip-path: inset(0 0 100% 0);
+  opacity: 0.92;
+  transition:
+    clip-path 460ms var(--ease-curtain),
+    opacity 360ms var(--ease-out);
+}
+
+@keyframes preloader-word-up {
+  from {
+    opacity: 0;
+    transform: translateY(104%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes preloader-line {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.preloader-wordmark {
+  animation: preloader-word-up 440ms var(--ease-reveal) 160ms both;
+}
+
+.preloader-line-sweep {
+  animation: preloader-line 540ms var(--ease-out) 120ms both;
+}
+
+.preloader-caption {
+  animation: fade-in 360ms var(--ease-out) 260ms both;
+}
+
+/* ============================================
+   Contextual Route Transition & Top Prism Bar
+   ============================================ */
+.route-progress-bar {
+  transform-origin: left;
+  background: linear-gradient(
+    90deg,
+    var(--verified-teal) 0%,
+    var(--signal-amber) 58%,
+    var(--accent) 100%
+  );
+  opacity: 0;
+  transform: scaleX(0);
+  transition:
+    transform 420ms var(--ease-out),
+    opacity 220ms var(--ease-out);
+}
+
+.route-progress-bar[data-state='loading'] {
+  opacity: 1;
+  transform: scaleX(0.76);
+  transition:
+    transform 1200ms cubic-bezier(0.12, 0.88, 0.28, 1),
+    opacity 120ms var(--ease-out);
+}
+
+.route-progress-bar[data-state='finishing'] {
+  opacity: 0;
+  transform: scaleX(1);
+  transition:
+    transform 160ms var(--ease-out),
+    opacity 240ms var(--ease-out) 80ms;
+}
+
+@keyframes route-enter {
+  from {
+    opacity: 0.01;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.route-stage-enter {
+  animation: route-enter 240ms var(--ease-out) both;
+}
+
+/* ============================================
+   Editorial Lens Cursor (Fine Pointer Desktop Only)
+   ============================================ */
+.editorial-cursor-ring {
+  border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent);
+  background: color-mix(in srgb, var(--verified-teal) 4%, transparent);
+  opacity: 0;
+  will-change: transform, opacity;
+  transition:
+    opacity 180ms var(--ease-out),
+    width 200ms var(--ease-out),
+    height 200ms var(--ease-out),
+    margin 200ms var(--ease-out),
+    border-color 180ms var(--ease-out),
+    background-color 180ms var(--ease-out);
+}
+
+.editorial-cursor-ring[data-state='idle'] {
+  opacity: 0.55;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  margin-top: -7px;
+  border-color: color-mix(in srgb, var(--foreground) 26%, transparent);
+}
+
+.editorial-cursor-ring[data-state='active'] {
+  opacity: 0.9;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+  border-color: color-mix(in srgb, var(--verified-teal) 52%, var(--foreground));
+  background: color-mix(in srgb, var(--verified-teal) 8%, transparent);
+}
+
+.editorial-cursor-ring[data-pressed='true'] {
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+}
+
+.editorial-cursor-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong);
+  color: var(--foreground);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--glass-specular),
+    var(--glass-shadow-control);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  white-space: nowrap;
+  opacity: 0;
+  scale: 0.9;
+  will-change: transform, opacity, scale;
+  transition:
+    opacity 160ms var(--ease-out),
+    scale 180ms var(--ease-out);
+}
+
+.editorial-cursor-pill[data-visible='true'] {
+  opacity: 1;
+  scale: 1;
+}
+
+.editorial-cursor-pill[data-visible='true'][data-pressed='true'] {
+  scale: 0.94;
+}
+
 /* --------------------------------------------
    Reduced motion — non-vestibular, gentle opacity/color state changes
    -------------------------------------------- */
@@ -1853,6 +2297,12 @@ button {
     scroll-behavior: auto;
   }
 
+  .editorial-preloader,
+  .editorial-cursor-ring,
+  .editorial-cursor-pill {
+    display: none !important;
+  }
+
   .animate-popover-in,
   .animate-sheet-up,
   .animate-fade-in-up,
@@ -1861,8 +2311,28 @@ button {
   .live-dot::after,
   .stream-caret::after,
   .reveal,
-  .stagger > * {
+  .stagger > *,
+  .brand-glyph-animated .brand-u-path,
+  .brand-glyph-animated .brand-beacon-group,
+  .brand-glyph-animated .brand-sheen-bar,
+  .reveal-line-inner {
     animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .brand-glyph-animated .brand-u-path {
+    stroke-dashoffset: 0;
+    fill-opacity: 1;
+  }
+
+  .editorial-reveal[data-editorial-reveal='pending'] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .route-stage-enter {
+    animation: fade-in 120ms ease both;
   }
 
   .animate-fade-in {
@@ -1875,6 +2345,10 @@ button {
   .glass-card:hover,
   .glass-control:active,
   .pill:active,
+  .editorial-card:hover .editorial-card-surface,
+  .editorial-card:active .editorial-card-surface,
+  .group:hover .brand-glyph-interactive .brand-beacon-group,
+  .brand-glyph-interactive:hover .brand-beacon-group,
   .group:hover .nudge-arrow,
   a:hover > .nudge-arrow,
   button:hover > .nudge-arrow,
@@ -1893,6 +2367,8 @@ button {
   .glass-card,
   .glass-lens-animated,
   .pill,
+  .editorial-card-surface,
+  .editorial-reveal,
   .nudge-arrow,
   .card-lift,
   .media-frame img,

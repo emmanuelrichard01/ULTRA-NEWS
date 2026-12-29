@@ -239,17 +239,17 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
   const primarySeriesPath = hasWireGap ? origPath : totalPath;
 
   return (
-    <section aria-labelledby="cadence-heading" className="border-t border-[var(--border)] py-12">
-      <p className="eyebrow mb-3">Evidence · pickup pattern</p>
+    <section aria-labelledby="cadence-heading" className="border-t border-[var(--border)] pt-9 pb-2">
+      <p className="eyebrow mb-2.5">Pickup pattern</p>
       <h2 id="cadence-heading" className="text-display-lg font-display text-[var(--foreground)]">
         How corroboration built up
       </h2>
-      <p className="text-body-sm measure mb-5 mt-1.5 text-[var(--foreground-muted)]">
+      <p className="mb-5 mt-1.5 max-w-[65ch] text-[14.5px] leading-[1.6] text-[var(--foreground-muted)]">
         {interpret(maxCount, origMaxCount, spanMinutes)}
       </p>
 
       {/* Threshold crossings + dual-series legend */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
         {crossings.length > 0 && (
           <div className="flex flex-wrap gap-x-5 gap-y-1.5">
             {crossings.map(({ level, minutes }) => (
@@ -289,7 +289,10 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
         </div>
       </div>
 
-      <figure className="m-0">
+      <figure
+        data-cursor="inspect"
+        className="m-0 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6"
+      >
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="h-auto w-full overflow-visible"
@@ -444,7 +447,7 @@ export default function CoverageCadence({ articles }: CoverageCadenceProps) {
                   onMouseLeave={() => setHovered(null)}
                   onFocus={() => setHovered(i)}
                   onBlur={() => setHovered(null)}
-                  className="cursor-pointer focus:outline-none"
+                  className="cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 />
               </g>
             );

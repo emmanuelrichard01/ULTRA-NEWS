@@ -61,9 +61,13 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
         className="glass-dock relative"
       >
         <div className="mx-auto flex h-11 max-w-6xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
-          <h2 className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--foreground)]">
+          <a
+            href="#top"
+            tabIndex={isVisible ? 0 : -1}
+            className="min-w-0 flex-1 truncate text-[14px] font-medium text-[var(--foreground)] transition-colors hover:text-[var(--accent)]"
+          >
             {title}
-          </h2>
+          </a>
 
           <div
             className="hidden shrink-0 items-center gap-2 sm:flex"
@@ -78,6 +82,7 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
           {slug && (
             <button
               type="button"
+              data-cursor="ask"
               onClick={() => open({ story: { slug, title } })}
               tabIndex={isVisible ? 0 : -1}
               className="glass-control ai-border flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] lg:hidden"
@@ -101,11 +106,7 @@ export default function StickyStoryNav({ title, sourceCount, slug }: StickyStory
             </div>
           )}
         </div>
-        {/* Reading progress, driven by the page's scroll timeline rather than
-            a scroll listener. */}
-        <div className="absolute inset-x-0 -bottom-px h-[2px] overflow-hidden" aria-hidden="true">
-          <div className="read-progress h-full w-full bg-[var(--accent)]" />
-        </div>
+        <div className="prism-hairline opacity-70" aria-hidden="true" />
       </div>
     </div>
   );

@@ -126,33 +126,49 @@ export default function VoiceInput({
   };
 
   return (
-    <span className="relative inline-flex">
-    <button
-      type="button"
-      onClick={toggle}
-      aria-pressed={listening}
-      aria-label={listening ? 'Stop listening' : 'Ask by voice (your browser processes the audio)'}
-      title={listening ? 'Stop listening' : 'Ask by voice'}
-      className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
-        listening
-          ? 'bg-[var(--wire-red)] text-white'
-          : 'text-[var(--foreground-muted)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]'
-      } ${className}`}
-    >
-      {listening && <span aria-hidden="true" className="absolute inset-0 rounded-full bg-[var(--wire-red)] motion-safe:animate-ping opacity-30" />}
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="relative">
-        <rect x="9" y="3" width="6" height="11" rx="3" />
-        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-      </svg>
-    </button>
-    {hint && (
-      <span
-        role="status"
-        className="animate-fade-in-up absolute right-0 top-full z-10 mt-2 w-56 rounded-[var(--radius-chip)] border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2 text-[12px] leading-snug text-[var(--foreground)] shadow-[var(--shadow-md)]"
+    <span className="relative inline-flex shrink-0">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-pressed={listening}
+        aria-label={listening ? 'Stop listening' : 'Ask by voice (your browser processes the audio)'}
+        title={listening ? 'Stop listening' : 'Ask by voice'}
+        className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-[background-color,color,box-shadow,transform] duration-[140ms] ease-[var(--ease-out)] active:scale-[0.94] ${
+          listening
+            ? 'bg-[var(--wire-red)] text-white shadow-[0_0_0_3px_color-mix(in_srgb,var(--wire-red)_22%,transparent)]'
+            : 'text-[var(--foreground-muted)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]'
+        } ${className}`}
       >
-        {hint}
-      </span>
-    )}
+        {listening && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full bg-[var(--wire-red)] opacity-30 motion-safe:animate-ping"
+          />
+        )}
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="relative"
+        >
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+      </button>
+      {hint && (
+        <span
+          role="status"
+          className="glass-surface animate-popover-in absolute right-0 top-full z-20 mt-2 w-56 max-w-[calc(100vw-2rem)] rounded-[12px] px-3 py-2 text-[12px] leading-snug text-[var(--foreground)] [animation-duration:130ms]"
+        >
+          {hint}
+        </span>
+      )}
     </span>
   );
 }

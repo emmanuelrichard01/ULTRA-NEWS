@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { EditorialCard } from '@/components/EditorialMotion';
+import { GlassSlidingLens, useGlassPointer } from '@/components/LiquidGlass';
 import { CheckIcon } from '@/components/icons';
 import type { EvalCaseResult, EvalScorecardResponse } from '@/lib/evals-api';
 
@@ -198,6 +200,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
     if (!scorecard?.cases) return new Set();
     return new Set(scorecard.cases.filter((c) => !c.passed).map((c) => c.id));
   });
+  const catTrackRef = useRef<HTMLDivElement>(null);
 
   const cleanApiBase = apiBase.replace(/\/+$/, '');
   const liveJsonUrl = `${cleanApiBase}/api/v1/methodology/evals`;
@@ -259,9 +262,9 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
       <section
         id="eval-scorecard"
         aria-labelledby="eval-scorecard-heading"
-        className="border-b border-[var(--border)] py-10"
+        className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
       >
-        <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-6">
+        <EditorialCard tone="elevated" surfaceClassName="p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
             <div>
               <p className="eyebrow">Automated Evaluation Suite</p>
@@ -276,21 +279,22 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
               href={liveJsonUrl}
               target="_blank"
               rel="noopener noreferrer"
+              data-cursor="external"
               className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground)]"
             >
               Inspect endpoint JSON ↗
             </a>
           </div>
           <p className="mt-4 text-[14px] leading-relaxed text-[var(--foreground-muted)]">
-            The backend evaluation endpoint did not return a scorecard for this build or render pass.
-            No fallback numbers are substituted. You can inspect the live JSON endpoint directly or
-            execute the deterministic suite locally with{' '}
+            The backend evaluation endpoint did not return a scorecard for this render pass. No
+            fallback numbers are substituted. Inspect the live JSON endpoint directly or execute the
+            deterministic suite locally with{' '}
             <code className="font-data rounded bg-[var(--surface-sunken)] px-1.5 py-0.5 text-[12px] text-[var(--foreground)]">
               python manage.py run_evals --strict --json
             </code>
             .
           </p>
-        </div>
+        </EditorialCard>
       </section>
     );
   }
@@ -298,12 +302,18 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
   const falseRatePct = toPercent(scorecard.metrics.false_corroboration_rate);
   const falseRateOptimal = falseRatePct === 0;
   const evaluatedStamp = formatUtcTimestamp(scorecard.generated_at);
+  const overallPct = Math.round(
+    (scorecard.passed_cases / Math.max(scorecard.total_cases, 1)) * 100
+  );
+  const ringR = 34;
+  const ringC = 2 * Math.PI * ringR;
+  const ringOffset = ringC * (1 - overallPct / 100);
 
   return (
     <section
       id="eval-scorecard"
       aria-labelledby="eval-scorecard-heading"
-      className="border-b border-[var(--border)] py-10"
+      className="scroll-mt-[calc(var(--header-h)+4.5rem)] border-b border-[var(--border)] py-10"
     >
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -319,14 +329,15 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
           href={liveJsonUrl}
           target="_blank"
           rel="noopener noreferrer"
+          data-cursor="external"
           className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-[11.5px] font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground)]"
         >
           Live JSON ↗
         </a>
       </div>
 
-      {/* 1. Hero Scorecard Banner */}
-      <div className="mt-6 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)]">
+      {/* 1. Hero Benchmark Board */}
+      <EditorialCard tone="elevated" className="mt-6" surfaceClassName="overflow-hidden">
         <div
           aria-hidden="true"
           className={`h-[2px] w-full ${
@@ -338,7 +349,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`font-data inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold tracking-wider uppercase ${
+                className={`font-data inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${
                   scorecard.all_gates_passed
                     ? 'border-[var(--verified-teal)]/40 bg-[var(--verified-teal)]/12 text-[var(--verified-teal)]'
                     : 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/12 text-[var(--wire-red)]'
@@ -371,36 +382,72 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
             {evaluatedStamp && (
               <time
                 dateTime={scorecard.generated_at}
-                className="font-data text-[11px] text-[var(--foreground-subtle)]"
+                className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]"
               >
                 Evaluated {evaluatedStamp}
               </time>
             )}
           </div>
 
-          <div className="mt-5 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div className="min-w-0">
-              <p className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                Golden Suite &amp; Security Gates
-              </p>
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <p className="font-display tabular-nums leading-none text-[var(--foreground)]">
-                  <span className="text-[3.25rem] sm:text-[4rem]">{scorecard.passed_cases}</span>
-                  <span className="mx-1 text-[2rem] text-[var(--foreground-subtle)] sm:text-[2.5rem]">
-                    /
-                  </span>
-                  <span className="text-[2rem] text-[var(--foreground-muted)] sm:text-[2.5rem]">
-                    {scorecard.total_cases}
-                  </span>
-                </p>
-                <span className="font-data text-[12px] text-[var(--foreground-muted)]">
-                  deterministic checks passing
-                  {scorecard.failed_cases > 0 ? ` · ${scorecard.failed_cases} failed` : ''}
+          <div className="mt-5 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-4 min-w-0">
+              {/* SVG Gate Pass Ring */}
+              <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
+                <svg
+                  viewBox="0 0 84 84"
+                  className="h-full w-full"
+                  role="img"
+                  aria-label={`${scorecard.passed_cases} of ${scorecard.total_cases} gates passing (${overallPct}%)`}
+                >
+                  <circle
+                    cx="42"
+                    cy="42"
+                    r={ringR}
+                    fill="none"
+                    stroke="var(--surface-sunken)"
+                    strokeWidth="6"
+                  />
+                  <circle
+                    cx="42"
+                    cy="42"
+                    r={ringR}
+                    fill="none"
+                    stroke={scorecard.all_gates_passed ? 'var(--verified-teal)' : 'var(--wire-red)'}
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeDasharray={ringC}
+                    strokeDashoffset={ringOffset}
+                    transform="rotate(-90 42 42)"
+                  />
+                </svg>
+                <span className="font-data pointer-events-none absolute text-[13px] font-semibold tabular-nums text-[var(--foreground)]">
+                  {overallPct}%
                 </span>
+              </div>
+
+              <div className="min-w-0">
+                <p className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+                  Golden Suite &amp; Security Gates
+                </p>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <p className="font-display tabular-nums leading-none text-[var(--foreground)]">
+                    <span className="text-[3rem] sm:text-[3.75rem]">{scorecard.passed_cases}</span>
+                    <span className="mx-1 text-[1.9rem] text-[var(--foreground-subtle)] sm:text-[2.25rem]">
+                      /
+                    </span>
+                    <span className="text-[1.9rem] text-[var(--foreground-muted)] sm:text-[2.25rem]">
+                      {scorecard.total_cases}
+                    </span>
+                  </p>
+                  <span className="font-data text-[12px] text-[var(--foreground-muted)]">
+                    deterministic checks passing
+                    {scorecard.failed_cases > 0 ? ` · ${scorecard.failed_cases} failed` : ''}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div
                 className={`min-w-0 rounded-lg border px-3.5 py-2.5 ${
                   falseRateOptimal
@@ -412,11 +459,11 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                   False Corroboration
                 </span>
                 <span
-                  className={`font-data mt-0.5 block text-[14.5px] font-semibold tabular-nums ${
+                  className={`font-data mt-0.5 block text-[14px] font-semibold tabular-nums ${
                     falseRateOptimal ? 'text-[var(--verified-teal)]' : 'text-[var(--wire-red)]'
                   }`}
                 >
-                  {falseRatePct.toFixed(1)}% False Corroboration Rate
+                  {falseRatePct.toFixed(1)}% rate
                 </span>
               </div>
 
@@ -440,7 +487,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
             </div>
           </div>
         </div>
-      </div>
+      </EditorialCard>
 
       {/* 2. Six Visual Benchmark Progress Gauges */}
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -464,9 +511,10 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
               : 'bg-[var(--wire-red)]';
 
           return (
-            <div
+            <EditorialCard
               key={spec.key}
-              className="flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
+              tone="elevated"
+              surfaceClassName="flex min-w-0 flex-col justify-between p-4 sm:p-5"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -478,13 +526,13 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                   </p>
                 </div>
                 <span
-                  className={`font-data shrink-0 text-[16px] font-semibold tabular-nums ${valueColor}`}
+                  className={`font-data shrink-0 text-[18px] font-semibold tabular-nums ${valueColor}`}
                 >
                   {pct.toFixed(1)}%
                 </span>
               </div>
 
-              <div className="mt-3.5">
+              <div className="mt-4">
                 {isInverted ? (
                   <div
                     role="progressbar"
@@ -499,10 +547,10 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                     }`}
                   >
                     {isOptimal ? (
-                      <div className="h-full w-1.5 rounded-full bg-[var(--verified-teal)]" />
+                      <div className="h-full w-2 rounded-full bg-[var(--verified-teal)]" />
                     ) : (
                       <div
-                        className="h-full rounded-full bg-[var(--wire-red)] transition-[width] duration-300 ease-[var(--ease-out)]"
+                        className="h-full rounded-full bg-[var(--wire-red)] transition-[width] duration-500 ease-[var(--ease-out)]"
                         style={{ width: `${Math.max(4, pct)}%` }}
                       />
                     )}
@@ -517,20 +565,20 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                     className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
                   >
                     <div
-                      className={`h-full rounded-full transition-[width] duration-300 ease-[var(--ease-out)] ${barColor}`}
+                      className={`h-full rounded-full transition-[width] duration-500 ease-[var(--ease-out)] ${barColor}`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 )}
 
-                <div className="font-data mt-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[var(--foreground-subtle)]">
+                <div className="font-data mt-2 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[var(--foreground-subtle)]">
                   <span>{isInverted ? 'Target 0.0%' : 'Target 100.0%'}</span>
                   <span className={valueColor}>
                     {isOptimal ? 'Optimal' : isWarn ? 'Review' : 'Gate fail'}
                   </span>
                 </div>
               </div>
-            </div>
+            </EditorialCard>
           );
         })}
       </div>
@@ -539,7 +587,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
       <div className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-[22px] leading-tight text-[var(--foreground)]">
+            <h3 className="font-display text-[24px] leading-tight text-[var(--foreground)]">
               Case-by-case gate ledger
             </h3>
             <p className="font-data mt-0.5 text-[11.5px] text-[var(--foreground-subtle)]">
@@ -552,18 +600,21 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
             <button
               type="button"
               onClick={toggleExpandAll}
-              className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-1 text-[11px] font-medium text-[var(--foreground-muted)] transition-colors hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
+              className="font-data cursor-pointer rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--foreground-muted)] transition-colors hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
             >
               {allFilteredExpanded ? 'Collapse all' : 'Expand all'}
             </button>
           )}
         </div>
 
+        {/* Liquid Glass Category Filter Rail */}
         <div
+          ref={catTrackRef}
           role="group"
           aria-label="Filter benchmark cases by category"
-          className="mt-4 flex flex-wrap gap-1.5"
+          className="glass-track relative mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-[var(--radius-card)] p-1 sm:rounded-[var(--radius-pill)]"
         >
+          <GlassSlidingLens containerRef={catTrackRef} activeKey={selectedCategory} variant="pill" />
           {CATEGORIES.map((cat) => {
             const count = categoryCounts.get(cat) ?? 0;
             const active = selectedCategory === cat;
@@ -573,10 +624,10 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedCategory(cat)}
-                className={`font-data inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] transition-colors ${
+                className={`font-data relative z-[1] inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-3 py-1 text-[11.5px] transition-colors duration-150 ${
                   active
-                    ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--surface-elevated)]'
-                    : 'border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
+                    ? 'font-medium text-[var(--inverse-foreground)]'
+                    : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
                 }`}
               >
                 <span>{cat}</span>
@@ -592,7 +643,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
           })}
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]">
+        <div className="mt-4 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]">
           <div className="font-data hidden border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)] md:grid md:grid-cols-[76px_minmax(0,1fr)_164px_88px] md:items-center md:gap-3">
             <span>Status</span>
             <span>Check &amp; assertion</span>
@@ -615,11 +666,11 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => toggleRow(item.id)}
-                      className="flex w-full min-w-0 flex-col gap-2 px-4 py-3.5 text-left transition-colors hover:bg-[var(--surface)]/70 md:grid md:grid-cols-[76px_minmax(0,1fr)_164px_88px] md:items-center md:gap-3"
+                      className="flex w-full min-w-0 cursor-pointer flex-col gap-2 px-4 py-3.5 text-left transition-colors hover:bg-[var(--surface)]/70 md:grid md:grid-cols-[76px_minmax(0,1fr)_164px_88px] md:items-center md:gap-3"
                     >
                       <div className="flex items-center justify-between gap-2 md:contents">
                         <span
-                          className={`font-data inline-flex w-fit shrink-0 items-center justify-center rounded border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider ${
+                          className={`font-data inline-flex w-fit shrink-0 items-center justify-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider ${
                             item.passed
                               ? 'border-[var(--verified-teal)]/40 bg-[var(--verified-teal)]/12 text-[var(--verified-teal)]'
                               : 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/12 text-[var(--wire-red)]'
@@ -628,8 +679,9 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                           {item.passed ? 'PASS' : 'FAIL'}
                         </span>
 
-                        <span className="font-data text-[11px] text-[var(--foreground-subtle)] md:hidden">
-                          {isOpen ? 'Hide ▴' : 'Inspect ▾'}
+                        <span className="font-data inline-flex items-center gap-1 text-[11px] text-[var(--foreground-subtle)] md:hidden">
+                          <span>{isOpen ? 'Hide' : 'Inspect'}</span>
+                          <ChevronIcon open={isOpen} />
                         </span>
                       </div>
 
@@ -651,8 +703,9 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                         </span>
                       </div>
 
-                      <div className="font-data hidden text-right text-[11px] text-[var(--foreground-subtle)] md:block">
-                        {isOpen ? 'Hide ▴' : 'Inspect ▾'}
+                      <div className="font-data hidden items-center justify-end gap-1 text-[11px] text-[var(--foreground-subtle)] md:flex">
+                        <span>{isOpen ? 'Hide' : 'Inspect'}</span>
+                        <ChevronIcon open={isOpen} />
                       </div>
                     </button>
 
@@ -681,9 +734,12 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                           </div>
                         ) : (
                           <p
-                            className={`${item.specText ? 'mt-2' : ''} font-data text-[11.5px] text-[var(--verified-teal)]`}
+                            className={`${item.specText ? 'mt-2.5' : ''} font-data inline-flex items-center gap-1.5 text-[11.5px] text-[var(--verified-teal)]`}
                           >
-                            ✓ Assertion passed with 0 failures on dataset {scorecard.dataset_version}
+                            <CheckIcon size={12} />
+                            <span>
+                              Assertion passed with 0 failures on dataset {scorecard.dataset_version}
+                            </span>
                           </p>
                         )}
                       </div>
@@ -696,5 +752,293 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
         </div>
       </div>
     </section>
+  );
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`shrink-0 transition-transform duration-200 ease-[var(--ease-out)] ${
+        open ? 'rotate-180' : ''
+      }`}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+const MCP_TOOL_GROUPS = [
+  {
+    group: 'Briefings & Search',
+    tools: [
+      { name: 'get_wire_briefing', desc: 'Daily corroborated briefing with citations & deltas' },
+      { name: 'get_regional_briefing', desc: 'Regional/country lens (Nigeria, Africa, Europe, etc.)' },
+      { name: 'search_verified_stories', desc: 'Semantic & corroboration-filtered story search' },
+    ],
+  },
+  {
+    group: 'Claims & Dossiers',
+    tools: [
+      { name: 'check_claim_corroboration', desc: 'Decompose compound claims; absence != false' },
+      { name: 'get_story_dossier', desc: 'Full story cluster, articles, discrepancies & questions' },
+      { name: 'get_claim_evidence', desc: 'Article-level stance, directness & evidence span ledger' },
+    ],
+  },
+  {
+    group: 'Comparison & Timelines',
+    tools: [
+      { name: 'compare_newsroom_coverage', desc: 'Agreed facts, framing diffs & syndication lineage' },
+      { name: 'get_event_timeline', desc: 'Separated real-world event vs publication timelines' },
+      { name: 'get_story_updates', desc: 'Material changes since an ISO-8601 timestamp' },
+    ],
+  },
+  {
+    group: 'Trust, Ledger & Policy',
+    tools: [
+      { name: 'list_source_trust', desc: 'All active sources with originality & uptime metrics' },
+      { name: 'get_source_profile', desc: 'Publisher dossier, parent group & beat footprint' },
+      { name: 'get_corrections_and_retractions', desc: 'Immutable revision & retraction ledger' },
+      { name: 'get_methodology', desc: 'Live machine-readable verification policy' },
+    ],
+  },
+] as const;
+
+export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
+  const [mode, setMode] = useState<'http' | 'stdio'>('http');
+  const [copiedTarget, setCopiedTarget] = useState<'url' | 'snippet' | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modeTrackRef = useRef<HTMLDivElement>(null);
+  const glassPointer = useGlassPointer<HTMLButtonElement>();
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const snippet = useMemo(() => {
+    if (mode === 'http') {
+      return JSON.stringify(
+        {
+          mcpServers: {
+            'ultra-news': {
+              url: mcpUrl,
+            },
+          },
+        },
+        null,
+        2
+      );
+    }
+    return JSON.stringify(
+      {
+        mcpServers: {
+          'ultra-news': {
+            command: 'python',
+            args: ['manage.py', 'run_mcp'],
+          },
+        },
+      },
+      null,
+      2
+    );
+  }, [mcpUrl, mode]);
+
+  const handleCopy = useCallback(async (text: string, target: 'url' | 'snippet') => {
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) return;
+    setCopiedTarget(target);
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setCopiedTarget(null);
+      timerRef.current = null;
+    }, 1800);
+  }, []);
+
+  return (
+    <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      {/* Darkroom Integration Card */}
+      <EditorialCard
+        tone="darkroom"
+        className="min-w-0"
+        surfaceClassName="dark flex flex-col justify-between p-5 text-[#f4f1ec] sm:p-6"
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-data inline-flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f1ec]/80">
+              <span
+                className="live-dot"
+                style={{ background: 'var(--verified-teal)' }}
+                aria-hidden="true"
+              />
+              Streamable HTTP · Read-only · Zero Auth
+            </span>
+            <span className="font-data rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
+              MCP 5.0.0
+            </span>
+          </div>
+
+          {/* Endpoint Bar */}
+          <div className="mt-4 flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-black/50 p-1.5 pl-3">
+            <code
+              title={mcpUrl}
+              className="font-data min-w-0 flex-1 truncate text-[12px] text-[#f4f1ec]/90 select-all"
+            >
+              {mcpUrl}
+            </code>
+            <button
+              type="button"
+              onClick={() => void handleCopy(mcpUrl, 'url')}
+              data-cursor="copy"
+              className={`font-data inline-flex min-w-[82px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] ${
+                copiedTarget === 'url'
+                  ? 'border-[#6aa8df]/45 bg-[#6aa8df]/20 text-[#a5d2f7]'
+                  : 'border-white/15 bg-white/[0.08] text-[#f4f1ec] hover:border-white/30 hover:bg-white/[0.15]'
+              }`}
+            >
+              {copiedTarget === 'url' ? (
+                <>
+                  <CheckIcon size={12} />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <span>Copy URL</span>
+              )}
+            </button>
+          </div>
+
+          {/* Mode Toggle + Config Snippet */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div
+              ref={modeTrackRef}
+              role="group"
+              aria-label="MCP transport configuration"
+              className="glass-track relative inline-flex gap-1 rounded-[var(--radius-pill)] border-white/12 bg-white/[0.05] p-1"
+            >
+              <GlassSlidingLens containerRef={modeTrackRef} activeKey={mode} variant="pill" />
+              <button
+                type="button"
+                aria-pressed={mode === 'http'}
+                onClick={() => setMode('http')}
+                className={`font-data relative z-[1] cursor-pointer rounded-[var(--radius-pill)] px-3 py-1 text-[11px] transition-colors ${
+                  mode === 'http'
+                    ? 'font-medium text-[#0e0d0c]'
+                    : 'text-[#f4f1ec]/70 hover:text-[#f4f1ec]'
+                }`}
+              >
+                Remote HTTP
+              </button>
+              <button
+                type="button"
+                aria-pressed={mode === 'stdio'}
+                onClick={() => setMode('stdio')}
+                className={`font-data relative z-[1] cursor-pointer rounded-[var(--radius-pill)] px-3 py-1 text-[11px] transition-colors ${
+                  mode === 'stdio'
+                    ? 'font-medium text-[#0e0d0c]'
+                    : 'text-[#f4f1ec]/70 hover:text-[#f4f1ec]'
+                }`}
+              >
+                Local stdio
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopy(snippet, 'snippet')}
+              {...glassPointer}
+              className={`font-data inline-flex min-w-[104px] cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] ${
+                copiedTarget === 'snippet'
+                  ? 'border-[#6aa8df]/45 bg-[#6aa8df]/20 text-[#a5d2f7]'
+                  : 'border-white/15 bg-white/[0.06] text-[#f4f1ec]/85 hover:border-white/30 hover:text-[#f4f1ec]'
+              }`}
+            >
+              {copiedTarget === 'snippet' ? (
+                <>
+                  <CheckIcon size={12} />
+                  <span>Copied JSON</span>
+                </>
+              ) : (
+                <span>Copy JSON</span>
+              )}
+            </button>
+          </div>
+
+          <pre className="font-data mt-3 max-w-full overflow-x-auto rounded-xl border border-white/12 bg-black/55 p-4 text-[12px] leading-relaxed text-[#f4f1ec]/90">
+            <code>{snippet}</code>
+          </pre>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/12 pt-3 text-[11.5px]">
+          <span className="font-data text-[#f4f1ec]/65">
+            Compatible with Claude Desktop, Cursor, Windsurf &amp; OpenAI MCP clients
+          </span>
+          <a
+            href="/llms-full.txt"
+            className="font-data text-[#8fc3ee] hover:underline"
+          >
+            Full schemas (/llms-full.txt) →
+          </a>
+        </div>
+      </EditorialCard>
+
+      {/* 13 Read-Only Tools Matrix */}
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        {MCP_TOOL_GROUPS.map((grp) => (
+          <EditorialCard
+            key={grp.group}
+            tone="elevated"
+            surfaceClassName="p-4"
+          >
+            <h3 className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+              {grp.group}
+            </h3>
+            <ul className="mt-2.5 space-y-2.5">
+              {grp.tools.map((t) => (
+                <li key={t.name} className="min-w-0">
+                  <code className="font-data block break-all text-[12px] font-medium text-[var(--foreground)]">
+                    {t.name}
+                  </code>
+                  <p className="mt-0.5 text-[12px] leading-snug text-[var(--foreground-muted)]">
+                    {t.desc}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </EditorialCard>
+        ))}
+      </div>
+    </div>
   );
 }

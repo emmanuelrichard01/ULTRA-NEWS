@@ -35,11 +35,12 @@ export default function SuggestedQuestions({
           <li key={q}>
             <button
               type="button"
+              data-cursor="ask"
               onClick={() => open({ story: { slug, title }, query: q })}
-              className="group flex w-full items-center gap-3 rounded-[var(--radius-chip)] border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-3 text-left text-[14px] text-[var(--foreground)] transition-colors hover:border-[var(--border-strong)]"
+              className="group flex w-full items-center gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-3 text-left text-[14px] leading-snug text-[var(--foreground)] transition-[border-color,background-color,box-shadow,transform] duration-150 ease-[var(--ease-out)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-sm)] active:scale-[0.992]"
             >
               <span className="min-w-0 flex-1">{q}</span>
-              <ArrowRight className="nudge-arrow text-[var(--foreground-subtle)]" />
+              <ArrowRight className="nudge-arrow shrink-0 text-[var(--foreground-subtle)]" />
             </button>
           </li>
         ))}
