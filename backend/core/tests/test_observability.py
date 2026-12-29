@@ -246,11 +246,12 @@ def test_health_degrades_when_ingest_goes_stale(client):
 
     from django.utils import timezone
 
+    from api.api import INGEST_STALE_MINUTES
     from core.models import Source
 
     Source.objects.create(
         name="Stale", url="https://stale.example/rss",
-        is_active=True, last_success_at=timezone.now() - timedelta(hours=3),
+        is_active=True, last_success_at=timezone.now() - timedelta(minutes=INGEST_STALE_MINUTES + 15),
     )
 
     response = client.get("/api/v1/health")
