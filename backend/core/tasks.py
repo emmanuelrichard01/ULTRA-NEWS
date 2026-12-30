@@ -1,5 +1,7 @@
 import contextlib
 import logging
+import os
+from datetime import timedelta
 
 from celery import group, shared_task
 from django.core.cache import cache
@@ -20,10 +22,10 @@ from core.services.scraper import FeedFetchError, FeedNotModified, ScraperServic
 
 logger = logging.getLogger(__name__)
 
-# Ceiling on one clustering pass. The Redis lock is held for 300s, so a run must
-# comfortably finish inside that window; anything left over is picked up by the
-# next 5-minute cycle rather than overrunning the lock.
-MAX_ARTICLES_PER_CLUSTER_RUN = 500
+# Ceiling on one clustering pass. Kept at 250 so ONNX batch-embedding finishes
+# quickly before deadline enforcement; run_pipeline loops across multiple
+# batches inside its --cluster-seconds budget.
+MAX_ARTICLES_PER_CLUSTER_RUN = 250
 
 
 @shared_task(bind=True, max_retries=2, soft_time_limit=180, time_limit=240, queue='fetch')
@@ -89,8 +91,22 @@ def scrape_single_source(self, source_id):
 
         from core.url_safety import canonicalize_url, detect_correction_signal
 
+        max_age_days = int(os.environ.get('MAX_INGEST_ARTICLE_AGE_DAYS', '14'))
+        freshness_cutoff = (
+            timezone.now() - timedelta(days=max_age_days)
+            if max_age_days > 0
+            else None
+        )
+
         for data in articles_data:
             try:
+                pub_dt = data.get('published_date')
+                if freshness_cutoff is not None and pub_dt is not None:
+                    if timezone.is_naive(pub_dt):
+                        pub_dt = timezone.make_aware(pub_dt, timezone.utc)
+                    if pub_dt < freshness_cutoff:
+                        continue
+
                 canon_url = (data.get('canonical_url') or canonicalize_url(data['url']))[:1000]
                 # Atomic: check + create to prevent TOCTOU race condition
                 with transaction.atomic():
@@ -534,14 +550,17 @@ def cluster_pending_articles(fetch_results=None, deadline_seconds=None):
         return "Locked"
 
     try:
-        # Bounded batch: the lock expires after 5 minutes, so a run must finish
-        # well inside that. Leftovers are picked up by the next cycle.
+        # Bounded batch: select the NEWEST unclustered articles first so
+        # breaking news is never starved behind old archive backlogs, then
+        # reverse the slice so within the fresh batch the earliest-published
+        # desk still establishes `first_seen_at` and origin lineage cleanly.
         pending_articles = list(
             Article.objects.filter(story__isnull=True)
             .select_related('source')
             .defer('content', 'search_vector')
-            .order_by('published_date')[:MAX_ARTICLES_PER_CLUSTER_RUN]
+            .order_by('-published_date')[:MAX_ARTICLES_PER_CLUSTER_RUN]
         )
+        pending_articles.reverse()
 
         # V6: Batch-embed all unembedded pending articles in one ONNX pass
         # (~4x faster than calling model.embed([text]) per article).

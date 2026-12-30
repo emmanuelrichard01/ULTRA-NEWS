@@ -23,7 +23,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
   "Access-Control-Allow-Headers":
-    "Content-Type, Authorization, Accept, Last-Event-ID, Mcp-Protocol-Version, Mcp-Session-Id",
+    "Content-Type, Authorization, Accept, Last-Event-ID, Mcp-Protocol-Version, Mcp-Session-Id, X-Admin-Key, X-Internal-Token",
   "Access-Control-Expose-Headers":
     "X-UltraNews-Edge-Cache, X-UltraNews-Origin-Status, ETag, Cache-Control",
 };
@@ -97,6 +97,7 @@ export function resolveCachePolicy(url) {
     path.startsWith("/api/v1/stories") ||
     path.startsWith("/api/v1/briefing") ||
     path.startsWith("/api/v1/storylines") ||
+    path.startsWith("/api/v1/topics") ||
     path.startsWith("/api/v1/corrections") ||
     path.startsWith("/api/v1/feeds/") ||
     path.startsWith("/api/v1/news")
@@ -489,12 +490,17 @@ export default {
 
     // Cache MISS -> fetch origin with timeout & R2 cold-failover protection
     try {
+      const originHeaders = {
+        Accept: request.headers.get("Accept") || "application/json",
+        "User-Agent": request.headers.get("User-Agent") || "UltraNewsEdge/1.0",
+      };
+      const internalToken = request.headers.get("X-Internal-Token");
+      if (internalToken) {
+        originHeaders["X-Internal-Token"] = internalToken;
+      }
       const upstream = await fetchOrigin(originBase, url.pathname + url.search, {
         method: "GET",
-        headers: {
-          Accept: request.headers.get("Accept") || "application/json",
-          "User-Agent": request.headers.get("User-Agent") || "UltraNewsEdge/1.0",
-        },
+        headers: originHeaders,
       });
 
       if (upstream.ok) {

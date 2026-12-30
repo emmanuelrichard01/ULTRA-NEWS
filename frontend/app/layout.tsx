@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Serif, IBM_Plex_Mono, Geist } from "next/font/google";
+import { IBM_Plex_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
@@ -25,21 +26,24 @@ import {
 // the browser is told to open the connection early.
 const API_ORIGIN = BROWSER_API_URL.replace(/\/+$/, "");
 
-// Typography — three roles, all self-hosted via next/font.
-//   display  Instrument Serif: condensed editorial serif for leads and heads
-//   body     Geist: the grotesque for text, UI and small headlines
-//   data     IBM Plex Mono: counts, timestamps, machine-verified facts
-const instrumentSerif = Instrument_Serif({
-  variable: "--font-instrument",
-  subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
-  display: "swap",
-});
-
-const geist = Geist({
-  variable: "--font-geist",
-  subsets: ["latin"],
+// Typography — two cohesive self-hosted families via next/font.
+//   display & body  Satoshi Variable (300..900, normal + italic): Swiss
+//                   neo-grotesque for leads, section heads, and UI prose
+//   data            IBM Plex Mono: counts, timestamps, machine-verified facts
+const satoshi = localFont({
+  src: [
+    {
+      path: "../assets/fonts/Satoshi-Variable.woff2",
+      weight: "300 900",
+      style: "normal",
+    },
+    {
+      path: "../assets/fonts/Satoshi-VariableItalic.woff2",
+      weight: "300 900",
+      style: "italic",
+    },
+  ],
+  variable: "--font-satoshi",
   display: "swap",
 });
 
@@ -243,8 +247,8 @@ export default function RootLayout({
           scrolled away after the first screen — leaving the story page's
           fixed bar floating under an empty gap. */}
       <body
-        className={`${instrumentSerif.variable} ${geist.variable} ${ibmPlexMono.variable} antialiased min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)]`}
-        style={{ fontFamily: "var(--font-geist), system-ui, sans-serif" }}
+        className={`${satoshi.variable} ${ibmPlexMono.variable} antialiased min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)]`}
+        style={{ fontFamily: "var(--font-satoshi), system-ui, sans-serif" }}
         suppressHydrationWarning
       >
         <ChunkErrorGuard />

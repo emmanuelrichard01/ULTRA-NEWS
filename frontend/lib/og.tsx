@@ -79,7 +79,7 @@ export function formatUtcStamp(iso?: string | null): string {
  * the slowest, least reliable part of that. OFL-licensed; see assets/og-fonts.
  */
 let fontsPromise: Promise<
-  { name: string; data: Buffer; weight: 400 | 500; style: 'normal' | 'italic' }[]
+  { name: string; data: Buffer; weight: 400 | 500 | 700; style: 'normal' | 'italic' }[]
 > | null = null;
 
 export function loadOgFonts() {
@@ -87,14 +87,20 @@ export function loadOgFonts() {
     const dir = join(process.cwd(), 'assets', 'og-fonts');
     const load = (file: string) => readFile(join(dir, file));
     fontsPromise = Promise.all([
-      load('InstrumentSerif-Regular.woff'),
-      load('Geist-Regular.woff'),
-      load('Geist-Medium.woff'),
+      load('Satoshi-Regular.woff'),
+      load('Satoshi-Medium.woff'),
+      load('Satoshi-Bold.woff'),
       load('IBMPlexMono-Medium.woff'),
-    ]).then(([serif, sans, sansMedium, mono]) => [
-      { name: 'Serif', data: serif, weight: 400, style: 'normal' },
-      { name: 'Sans', data: sans, weight: 400, style: 'normal' },
-      { name: 'Sans', data: sansMedium, weight: 500, style: 'normal' },
+    ]).then(([regular, medium, bold, mono]) => [
+      // Display role ("Serif" alias preserved for OG templates -> Satoshi Bold)
+      { name: 'Serif', data: bold, weight: 400, style: 'normal' },
+      { name: 'Serif', data: medium, weight: 500, style: 'normal' },
+      { name: 'Serif', data: bold, weight: 700, style: 'normal' },
+      // Sans / body role -> Satoshi Regular/Medium/Bold
+      { name: 'Sans', data: regular, weight: 400, style: 'normal' },
+      { name: 'Sans', data: medium, weight: 500, style: 'normal' },
+      { name: 'Sans', data: bold, weight: 700, style: 'normal' },
+      // Telemetry / proof hashes -> IBM Plex Mono
       { name: 'Mono', data: mono, weight: 500, style: 'normal' },
     ]);
   }

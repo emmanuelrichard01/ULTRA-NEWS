@@ -21,7 +21,7 @@ import { SITE_URL } from '@/lib/site';
 /**
  * Default archival OpenGraph card for `/verify`.
  *
- * Pure upright Instrument Serif over warm archival paper — zero italic-split
+ * Pure upright Satoshi display typography over warm archival paper — zero italic-split
  * headlines — previewing the tri-mass epistemic ledger and cryptographic proof
  * guarantees of the Atomic Claim Verification Workbench.
  */

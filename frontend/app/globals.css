@@ -227,15 +227,15 @@
 
   /* These feed Tailwind's `font-*` utilities, which inline the value at the
      element. Hand-written rules below must NOT reference --font-display and
-     friends: those are declared on :root, next/font declares --font-instrument
+     friends: those are declared on :root, next/font declares --font-satoshi
      on <body>, and a custom property resolves where it is declared — so at
      :root the reference is empty and the rule silently falls back to the
      system font. They name the next/font variables directly instead. */
-  --font-display: var(--font-instrument);
-  --font-body: var(--font-geist);
+  --font-display: var(--font-satoshi);
+  --font-body: var(--font-satoshi);
   --font-mono: var(--font-ibm-plex-mono);
-  --font-serif: var(--font-instrument);
-  --font-sans: var(--font-geist);
+  --font-serif: var(--font-satoshi);
+  --font-sans: var(--font-satoshi);
 
   --radius-card: 12px;
   --radius-chip: 6px;
@@ -269,7 +269,7 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist), system-ui, sans-serif;
+  font-family: var(--font-satoshi), system-ui, -apple-system, sans-serif;
   font-optical-sizing: auto;
   caret-color: var(--accent);
   font-synthesis-weight: none;
@@ -281,35 +281,24 @@ body {
    Typography roles
    -------------------------------------------- */
 
-/* Display: Instrument Serif — a condensed editorial serif.
-
-   Fraunces was a warm, wide, soft serif: right for a broadsheet pastiche, wrong
-   for the portal this pass is modelled on, where headlines are tall and narrow
-   and a lead can run to three lines without dominating the fold. Instrument
-   Serif ships one weight, so nothing here asks for bold — the size does the
-   work, as it does in print. */
+/* Display: Satoshi Variable — Swiss neo-grotesque for leads and section heads.
+   Semibold weight with tight negative tracking gives authoritative editorial
+   hierarchy in one cohesive family alongside UI body copy. */
 .font-display {
-  font-family: var(--font-instrument), ui-serif, Georgia, serif;
-  font-weight: 400;
+  font-family: var(--font-satoshi), system-ui, -apple-system, sans-serif;
+  font-weight: 600;
   font-optical-sizing: auto;
-  letter-spacing: -0.012em;
-  font-feature-settings: "kern", "liga", "onum" 0;
+  letter-spacing: -0.026em;
+  font-feature-settings: "kern", "liga", "ss01";
 }
 
-/* Small headlines switch to the grotesque.
-
-   A condensed hairline serif below ~17px loses its contrast strokes on
-   ordinary screens and turns spidery. The reference layouts do the same thing:
-   the serif carries leads and section heads, and dense lists (Most Read,
-   trending rails) run in a medium sans. Doing it here, by pairing, means every
-   existing `font-display text-body-*` headline in the app gets the right face
-   without touching the component. */
+/* Compact list headlines keep crisp medium-semibold legibility. */
 .font-display.text-body-sm,
 .font-display.text-body-md,
 .font-display.text-body-lg {
-  font-family: var(--font-geist), system-ui, sans-serif;
-  font-weight: 500;
-  letter-spacing: -0.011em;
+  font-family: var(--font-satoshi), system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.016em;
 }
 
 /* Data: IBM Plex Mono — timestamps, counts, machine-verified facts. */
@@ -320,42 +309,42 @@ body {
 }
 
 /* --- Fluid editorial type scale ---
-   Sizes are ~15% larger than the Fraunces scale they replace: a condensed face
-   sets narrower, so matching the old line lengths needs a bigger size. */
+   Calibrated for Satoshi Variable's wider geometric proportions and x-height
+   with tight display tracking and balanced leading across breakpoints. */
 .text-display-3xl {
-  font-size: clamp(3.25rem, 7vw + 1rem, 6.5rem);
-  line-height: 0.95;
-  letter-spacing: -0.028em;
+  font-size: clamp(2.75rem, 5.8vw + 0.85rem, 5.25rem);
+  line-height: 1.0;
+  letter-spacing: -0.036em;
 }
 
 .text-display-2xl {
-  font-size: clamp(2.6rem, 5vw + 1rem, 5rem);
-  line-height: 1;
-  letter-spacing: -0.022em;
+  font-size: clamp(2.2rem, 4.2vw + 0.85rem, 4.1rem);
+  line-height: 1.04;
+  letter-spacing: -0.032em;
 }
 
 .text-display-xl {
-  font-size: clamp(2.2rem, 3.6vw + 0.9rem, 3.5rem);
-  line-height: 1.02;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.85rem, 3vw + 0.75rem, 2.95rem);
+  line-height: 1.08;
+  letter-spacing: -0.028em;
 }
 
 .text-display-lg {
-  font-size: clamp(1.75rem, 2.2vw + 0.8rem, 2.35rem);
-  line-height: 1.08;
-  letter-spacing: -0.015em;
+  font-size: clamp(1.5rem, 1.8vw + 0.7rem, 2rem);
+  line-height: 1.14;
+  letter-spacing: -0.024em;
 }
 
 .text-display-md {
-  font-size: clamp(1.4rem, 1.2vw + 0.85rem, 1.72rem);
-  line-height: 1.14;
-  letter-spacing: -0.01em;
+  font-size: clamp(1.22rem, 1vw + 0.75rem, 1.48rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .text-display-sm {
-  font-size: 1.28rem;
-  line-height: 1.2;
-  letter-spacing: -0.006em;
+  font-size: 1.125rem;
+  line-height: 1.25;
+  letter-spacing: -0.016em;
 }
 
 .text-body-lg {
@@ -1040,13 +1029,14 @@ a {
   }
 }
 
-/* --- Serif numerals for ranked lists ("01", "02") --- */
+/* --- Editorial rank numerals for ranked lists ("01", "02") --- */
 .rank-numeral {
-  font-family: var(--font-instrument), ui-serif, Georgia, serif;
-  font-style: italic;
-  font-size: 1.75rem;
+  font-family: var(--font-satoshi), system-ui, sans-serif;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 1.5rem;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.04em;
   color: var(--foreground-subtle);
   font-variant-numeric: lining-nums tabular-nums;
   transition: color var(--duration-normal) var(--ease-out);

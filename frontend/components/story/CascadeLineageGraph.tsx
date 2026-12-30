@@ -1254,7 +1254,7 @@ export function CascadeLineageGraph({
                     fill="var(--foreground)"
                     fontSize="10.5"
                     fontWeight="600"
-                    fontFamily="var(--font-geist), system-ui, sans-serif"
+                    fontFamily="var(--font-satoshi), system-ui, sans-serif"
                   >
                     {truncateText(p.external.name, 18)}
                   </text>
@@ -1524,7 +1524,7 @@ export function CascadeLineageGraph({
                     fill="var(--foreground)"
                     fontSize="11.5"
                     fontWeight={isOrigin || isSelected ? '600' : '500'}
-                    fontFamily="var(--font-geist), system-ui, sans-serif"
+                    fontFamily="var(--font-satoshi), system-ui, sans-serif"
                     style={{
                       paintOrder: 'stroke',
                       stroke: 'var(--surface-elevated)',

@@ -157,9 +157,10 @@ jobs:
       # the ~11s load three times. Bounded incremental V7 trajectory sync
       # (--trajectory-max-stories 150) runs in-process with 4 scalar SQL queries.
       - name: Ingest, cluster, refresh momentum
-        # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
-        # default of 10 would spend 12 minutes of a 25-minute budget on it.
-        run: python manage.py run_pipeline --workers 8 --synthesize 4 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
+        # --cluster-seconds 420 (7 min) + --synthesize 4 keep the full 103-feed
+        # run comfortably inside the 25-minute GitHub Actions ceiling so audio,
+        # alerts, and daily retention never get cancelled on large bursts.
+        run: python manage.py run_pipeline --workers 8 --cluster-seconds 420 --synthesize 4 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}

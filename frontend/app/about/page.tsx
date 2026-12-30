@@ -298,15 +298,16 @@ function PipelineDiagram({
                   {stage.cadence.replace('active · ', '')}
                 </text>
 
-                {/* Stage title in condensed display serif */}
+                {/* Stage title in Satoshi display */}
                 <text
                   x={x + 16}
                   y="102"
                   fill="var(--foreground)"
-                  fontSize="24"
+                  fontSize="21"
+                  fontWeight="600"
                   style={{
-                    fontFamily: 'var(--font-instrument), ui-serif, Georgia, serif',
-                    letterSpacing: '-0.015em',
+                    fontFamily: 'var(--font-satoshi), system-ui, sans-serif',
+                    letterSpacing: '-0.025em',
                   }}
                 >
                   {stage.title}
@@ -318,7 +319,7 @@ function PipelineDiagram({
                   y="128"
                   fill="var(--foreground-muted)"
                   fontSize="11.75"
-                  style={{ fontFamily: 'var(--font-geist), system-ui, sans-serif' }}
+                  style={{ fontFamily: 'var(--font-satoshi), system-ui, sans-serif' }}
                 >
                   {lines[0]}
                 </text>
@@ -327,7 +328,7 @@ function PipelineDiagram({
                   y="145"
                   fill="var(--foreground-muted)"
                   fontSize="11.75"
-                  style={{ fontFamily: 'var(--font-geist), system-ui, sans-serif' }}
+                  style={{ fontFamily: 'var(--font-satoshi), system-ui, sans-serif' }}
                 >
                   {lines[1]}
                 </text>
