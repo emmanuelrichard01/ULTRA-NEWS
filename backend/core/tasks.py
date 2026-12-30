@@ -52,7 +52,7 @@ def scrape_single_source(self, source_id, *, lazy_deep_fetch: bool | None = None
 
     if lazy_deep_fetch is None:
         lazy_deep_fetch = os.environ.get("LAZY_DEEP_FETCH_ENABLED", "").strip().lower() in ("1", "true", "yes")
-    deep_fetch_override = False if (lazy_deep_fetch and source.source_type != Source.SourceType.PRIMARY) else None
+    deep_fetch_override = False if lazy_deep_fetch else None
 
     try:
         def known_urls(candidates: list[str]) -> set[str]:

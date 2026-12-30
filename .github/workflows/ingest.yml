@@ -1,21 +1,32 @@
-name: Ingest — fast wire & batch cluster
+name: Ingest — Go ingestd & batch cluster
 
-# Fast, high-frequency ingestion + fixed-round-trip batch clustering job.
+# High-frequency ingestion + fixed-round-trip batch clustering job.
 #
-# Separated from the hourly editorial workflow (`pipeline.yml`) so breaking
-# news reaches readers in minutes without waiting on broadcast TTS mastering,
-# story audio, or retention pruning. Dispatched every 10 minutes by the
-# Cloudflare Cron Dispatcher worker (`workers/cron-dispatcher`) with a native
-# GitHub Actions fallback schedule.
+# Architecture (Phases 1 + 2):
+#   1. Go `ingestd` (`go/ingestd/`) polls all due sources concurrently over
+#      HTTP/2 (RSS/Atom, Google News Sitemaps, WHO OData, ReliefWeb, SEC EDGAR)
+#      plus drains real-time WebSub pushes from Cloudflare R2 `websub-inbox/`,
+#      deduplicating and bulk-inserting new articles in ~3–6 seconds.
+#   2. Python `run_pipeline --skip-ingest --lazy-deep-fetch` batch-embeds and
+#      clusters via `core/batch_clustering.py` (fixed round trips, ~11x faster),
+#      lazily deep-fetches HTML only for 2+ outlet/primary stories into R2, and
+#      updates momentum & V7 trajectories.
+#
+# Dispatched every 10 minutes by Cloudflare Cron Dispatcher (`workers/cron-dispatcher`)
+# with a native GitHub Actions fallback schedule.
 
 on:
   schedule:
-    # Fallback schedule in case the external Cloudflare cron trigger is paused.
     - cron: '*/20 * * * *'
   workflow_dispatch:
     inputs:
       skip_ingest:
         description: 'Skip feed fetching and only drain the clustering backlog'
+        required: false
+        default: false
+        type: boolean
+      force_all:
+        description: 'Ignore adaptive next_fetch_at and poll every active source'
         required: false
         default: false
         type: boolean
@@ -61,6 +72,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/ingestd/go.mod
+          cache-dependency-path: go/ingestd/go.sum
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -77,19 +93,26 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Apply migrations
-        run: python manage.py migrate --noinput
+      - name: Apply migrations & sync source registry
+        run: |
+          python manage.py migrate --noinput
+          python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); django.setup(); from core.seeding import sync_registry_if_changed; print(sync_registry_if_changed() or 'registry unchanged')"
 
-      - name: Fast ingest, batch cluster, lazy enrich & momentum
+      - name: High-concurrency Go feed ingestion (ingestd)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_ingest == true) }}
+        working-directory: go/ingestd
+        run: |
+          FORCE_FLAG="${{ github.event_name == 'workflow_dispatch' && inputs.force_all == true && '-force-all' || '' }}"
+          go run ./cmd/ingestd -concurrency 32 -max-age-days 14 $FORCE_FLAG
+
+      - name: Batch cluster, lazy enrich & momentum
         run: |
           CLUSTER_SECS="${{ github.event_name == 'workflow_dispatch' && inputs.cluster_seconds || '360' }}"
-          SKIP_FLAG="${{ github.event_name == 'workflow_dispatch' && inputs.skip_ingest == true && '--skip-ingest' || '' }}"
           python manage.py run_pipeline \
-            --workers 12 \
+            --skip-ingest \
             --lazy-deep-fetch \
             --cluster-seconds "$CLUSTER_SECS" \
             --synthesize 2 \
             --skip-audio \
             --story-audio 0 \
-            --trajectory-max-stories 100 \
-            $SKIP_FLAG
+            --trajectory-max-stories 100

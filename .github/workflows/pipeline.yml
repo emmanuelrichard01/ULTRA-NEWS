@@ -104,6 +104,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/ingestd/go.mod
+          cache-dependency-path: go/ingestd/go.sum
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -136,8 +141,10 @@ jobs:
       # Idempotent and cheap. On the free path there is no release phase to hang
       # migrations off, so they run here — the concurrency group above keeps two
       # runs from attempting it at once.
-      - name: Apply migrations
-        run: python manage.py migrate --noinput
+      - name: Apply migrations & sync source registry
+        run: |
+          python manage.py migrate --noinput
+          python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); django.setup(); from core.seeding import sync_registry_if_changed; print(sync_registry_if_changed() or 'registry unchanged')"
 
       - name: Backfill v5 evidence graph & source metadata (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_evidence == true }}
@@ -154,11 +161,15 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_days != '' && inputs.backfill_days != '0' }}
         run: python manage.py backfill_news --days "${{ inputs.backfill_days }}" --max-pages 4 --workers 6 --synthesize 6
 
+      - name: High-concurrency Go feed ingestion (ingestd)
+        working-directory: go/ingestd
+        run: go run ./cmd/ingestd -concurrency 32 -max-age-days 14
+
       # One process, one model load. Three separate manage.py calls would pay
       # the ~11s load three times. Bounded incremental V7 trajectory sync
       # (--trajectory-max-stories 150) runs in-process with 4 scalar SQL queries.
-      - name: Ingest, cluster, synthesize & broadcast audio
-        run: python manage.py run_pipeline --workers 12 --lazy-deep-fetch --cluster-seconds 420 --synthesize 6 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
+      - name: Batch cluster, lazy enrich, synthesize & broadcast audio
+        run: python manage.py run_pipeline --skip-ingest --lazy-deep-fetch --cluster-seconds 420 --synthesize 6 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}

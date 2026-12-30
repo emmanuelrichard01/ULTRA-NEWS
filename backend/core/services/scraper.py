@@ -3,6 +3,7 @@ import html
 import logging
 import random
 import re
+import threading
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -269,6 +270,9 @@ def looks_like_video_page(url: str) -> bool:
         return False
 
 
+_LXML_LOCK = threading.RLock()
+
+
 def _parse_html_tree(page_html: str) -> Any:
     """Parse HTML into an lxml tree once so metadata and body extractors can share it."""
     if not page_html:
@@ -276,7 +280,8 @@ def _parse_html_tree(page_html: str) -> Any:
     try:
         from lxml import html as lxml_html
 
-        return lxml_html.fromstring(page_html)
+        with _LXML_LOCK:
+            return lxml_html.fromstring(page_html)
     except Exception:
         return None
 
@@ -788,37 +793,38 @@ class RSSScraper(BaseScraper):
         if not downloaded:
             return
 
-        # Parse ONE shared lxml DOM tree: extract OG image and video metadata
-        # from the pristine head/body BEFORE trafilatura prunes the tree in place.
-        tree = _parse_html_tree(downloaded)
+        # Parse ONE shared lxml DOM tree under `_LXML_LOCK` so concurrent
+        # threads never trip libxml2 C-heap corruption inside lxml/trafilatura.
+        with _LXML_LOCK:
+            tree = _parse_html_tree(downloaded)
 
-        image = self._extract_og_image(downloaded, entry['url'], tree=tree)
-        if image:
-            existing = normalize_image_url(entry.get('image_url'))
-            if not existing or score_image_url(image, from_og=True) >= score_image_url(existing):
-                entry['image_url'] = image
-        if not entry.get('video_url'):
-            entry['video_url'] = extract_video(downloaded, entry['url'], tree=tree)
+            image = self._extract_og_image(downloaded, entry['url'], tree=tree)
+            if image:
+                existing = normalize_image_url(entry.get('image_url'))
+                if not existing or score_image_url(image, from_og=True) >= score_image_url(existing):
+                    entry['image_url'] = image
+            if not entry.get('video_url'):
+                entry['video_url'] = extract_video(downloaded, entry['url'], tree=tree)
 
-        try:
-            import trafilatura
+            try:
+                import trafilatura
 
-            full_text = trafilatura.extract(
-                tree if tree is not None else downloaded,
-                include_comments=False,
-                include_tables=False,
-            )
-            if full_text and is_interstitial_text(full_text):
-                logger.debug("Rejected bot/JS interstitial page for %s", entry['url'][:80])
-            elif full_text and len(full_text) > len(entry['summary']):
-                entry['content'] = "".join(
-                    f"<p>{nh3.clean(line, tags=set())}</p>"
-                    for line in full_text.split('\n')
-                    if line.strip()
+                full_text = trafilatura.extract(
+                    tree if tree is not None else downloaded,
+                    include_comments=False,
+                    include_tables=False,
                 )
-                entry['deep_fetch_success'] = True
-        except Exception as e:
-            logger.debug("Text extraction failed for %s: %s", entry['url'][:80], type(e).__name__)
+                if full_text and is_interstitial_text(full_text):
+                    logger.debug("Rejected bot/JS interstitial page for %s", entry['url'][:80])
+                elif full_text and len(full_text) > len(entry['summary']):
+                    entry['content'] = "".join(
+                        f"<p>{nh3.clean(line, tags=set())}</p>"
+                        for line in full_text.split('\n')
+                        if line.strip()
+                    )
+                    entry['deep_fetch_success'] = True
+            except Exception as e:
+                logger.debug("Text extraction failed for %s: %s", entry['url'][:80], type(e).__name__)
 
     @staticmethod
     def _extract_og_image(
@@ -1106,14 +1112,217 @@ class WHOODataScraper(BaseScraper):
             return datetime.now(tz=timezone.utc)
 
 
+class NewsSitemapScraper(BaseScraper):
+    """Parse Google News Sitemap XML (<urlset> with <news:news>) feeds."""
+
+    def fetch_articles(
+        self,
+        url: str,
+        skip_urls: Optional[set] = None,
+        etag: str = "",
+        last_modified: str = "",
+        deep_fetch: bool = False,
+        since: Optional[datetime] = None,
+        max_entries: Optional[int] = None,
+        max_deep_fetch: Optional[int] = None,
+    ) -> FeedResult:
+        from lxml import etree
+
+        from core.url_safety import canonicalize_url, is_safe_outbound_url
+
+        safe, reason = is_safe_outbound_url(url)
+        if not safe:
+            raise FeedFetchError(f"Blocked unsafe sitemap URL ({reason})")
+
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/xml, text/xml, */*"}
+        if etag:
+            headers["If-None-Match"] = etag
+        if last_modified:
+            headers["If-Modified-Since"] = last_modified
+
+        try:
+            response = httpx.get(url, headers=headers, timeout=FEED_TIMEOUT_SECONDS, follow_redirects=True)
+        except httpx.HTTPError as e:
+            raise FeedFetchError(f"{type(e).__name__}: {str(e)[:120]}") from e
+
+        if response.status_code == 304:
+            raise FeedNotModified()
+        if response.status_code >= 400:
+            raise FeedFetchError(f"HTTP {response.status_code}")
+
+        try:
+            parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
+            with _LXML_LOCK:
+                root = etree.fromstring(response.content, parser=parser)
+        except Exception as e:  # noqa: BLE001
+            raise FeedFetchError(f"Invalid sitemap XML: {str(e)[:100]}") from e
+
+        ns = {
+            "sm": "http://www.sitemaps.org/schemas/sitemap/0.9",
+            "news": "http://www.google.com/schemas/sitemap-news/0.9",
+            "image": "http://www.google.com/schemas/sitemap-image/1.1",
+        }
+        parsed: list[dict[str, Any]] = []
+        for url_el in root.xpath(".//sm:url | .//url", namespaces=ns):
+            loc = "".join(url_el.xpath("./sm:loc/text() | ./loc/text()", namespaces=ns)).strip()
+            title = clean_title("".join(url_el.xpath(".//news:title/text()", namespaces=ns)))
+            if not loc or not title or is_commerce(loc, title):
+                continue
+            raw_dt = "".join(
+                url_el.xpath(".//news:publication_date/text() | ./sm:lastmod/text() | ./lastmod/text()", namespaces=ns)
+            ).strip()
+            pub_dt = WHOODataScraper._parse_iso_dt(raw_dt)
+            if since is not None and pub_dt < since:
+                continue
+            kw_raw = "".join(url_el.xpath(".//news:keywords/text()", namespaces=ns))
+            tags = [k.strip() for k in kw_raw.split(",") if k.strip() and len(k.strip()) <= 40][:8]
+            img = "".join(url_el.xpath(".//image:loc/text()", namespaces=ns)).strip() or None
+            parsed.append({
+                "title": title,
+                "url": loc,
+                "canonical_url": canonicalize_url(loc) or loc,
+                "author": "",
+                "summary": "",
+                "content": "",
+                "published_date": pub_dt,
+                "source_updated_at": None,
+                "image_url": img,
+                "video_url": None,
+                "feed_tags": tags,
+                "deep_fetch_success": False,
+            })
+
+        if not parsed:
+            raise FeedFetchError("No entries parsed (empty news sitemap)")
+
+        entry_cap = MAX_FEED_ENTRIES if max_entries is None else max_entries
+        parsed.sort(key=lambda e: e["published_date"], reverse=True)
+        parsed = parsed[:entry_cap] if entry_cap else parsed
+
+        candidate_urls = list({u for e in parsed for u in (e["url"], e["canonical_url"]) if u})
+        if callable(skip_urls):
+            skip_urls = skip_urls(candidate_urls) if candidate_urls else set()
+        skip_urls = skip_urls or set()
+        pending = [e for e in parsed if e["url"] not in skip_urls and e["canonical_url"] not in skip_urls]
+        existing = [RSSScraper._finalize(e) for e in parsed if e["url"] in skip_urls or e["canonical_url"] in skip_urls]
+        if pending and deep_fetch:
+            RSSScraper()._enrich_all(pending[: (max_deep_fetch or MAX_DEEP_FETCH_PER_RUN)])
+        return FeedResult(
+            articles=[RSSScraper._finalize(e) for e in pending],
+            etag=response.headers.get("ETag", "")[:300],
+            last_modified=response.headers.get("Last-Modified", "")[:120],
+            entries_seen=len(parsed),
+            existing_entries=existing,
+        )
+
+
+class ReliefWebScraper(BaseScraper):
+    """Parse UN OCHA ReliefWeb v1/v2 JSON humanitarian reports API."""
+
+    def fetch_articles(
+        self,
+        url: str,
+        skip_urls: Optional[set] = None,
+        etag: str = "",
+        last_modified: str = "",
+        deep_fetch: bool = False,
+        since: Optional[datetime] = None,
+        max_entries: Optional[int] = None,
+        max_deep_fetch: Optional[int] = None,
+    ) -> FeedResult:
+        from core.url_safety import canonicalize_url, is_safe_outbound_url
+
+        safe, reason = is_safe_outbound_url(url)
+        if not safe:
+            raise FeedFetchError(f"Blocked unsafe ReliefWeb URL ({reason})")
+
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        if etag:
+            headers["If-None-Match"] = etag
+        if last_modified:
+            headers["If-Modified-Since"] = last_modified
+
+        try:
+            response = httpx.get(url, headers=headers, timeout=FEED_TIMEOUT_SECONDS, follow_redirects=True)
+        except httpx.HTTPError as e:
+            raise FeedFetchError(f"{type(e).__name__}: {str(e)[:120]}") from e
+
+        if response.status_code == 304:
+            raise FeedNotModified()
+        if response.status_code >= 400:
+            raise FeedFetchError(f"HTTP {response.status_code}")
+
+        try:
+            data = (response.json() or {}).get("data") or []
+        except ValueError as e:
+            raise FeedFetchError(f"Invalid ReliefWeb JSON: {str(e)[:100]}") from e
+
+        parsed: list[dict[str, Any]] = []
+        for row in data:
+            f = (row or {}).get("fields") or {}
+            title = clean_title(f.get("title") or "")
+            item_url = (f.get("url_alias") or f.get("url") or "").strip()
+            if not title or not item_url:
+                continue
+            dt_map = f.get("date") or {}
+            pub_dt = WHOODataScraper._parse_iso_dt(dt_map.get("created") or dt_map.get("original") or "")
+            if since is not None and pub_dt < since:
+                continue
+            body = str(f.get("body") or "")
+            sources = f.get("source") or []
+            author = (sources[0].get("name") if sources and isinstance(sources[0], dict) else "") or "ReliefWeb / UN OCHA"
+            country = ((f.get("primary_country") or {}).get("name") or "").strip()
+            tags = ["humanitarian"] + ([country] if country and len(country) <= 40 else [])
+            parsed.append({
+                "title": title,
+                "url": item_url,
+                "canonical_url": canonicalize_url(item_url) or item_url,
+                "author": author[:255],
+                "summary": body or title,
+                "content": body or title,
+                "published_date": pub_dt,
+                "source_updated_at": None,
+                "image_url": None,
+                "video_url": None,
+                "feed_tags": tags,
+                "deep_fetch_success": len(body) > 220,
+            })
+
+        if not parsed:
+            raise FeedFetchError("No entries parsed (empty ReliefWeb payload)")
+
+        entry_cap = MAX_FEED_ENTRIES if max_entries is None else max_entries
+        parsed.sort(key=lambda e: e["published_date"], reverse=True)
+        parsed = parsed[:entry_cap] if entry_cap else parsed
+        candidate_urls = list({u for e in parsed for u in (e["url"], e["canonical_url"]) if u})
+        if callable(skip_urls):
+            skip_urls = skip_urls(candidate_urls) if candidate_urls else set()
+        skip_urls = skip_urls or set()
+        pending = [e for e in parsed if e["url"] not in skip_urls and e["canonical_url"] not in skip_urls]
+        existing = [RSSScraper._finalize(e) for e in parsed if e["url"] in skip_urls or e["canonical_url"] in skip_urls]
+        return FeedResult(
+            articles=[RSSScraper._finalize(e) for e in pending],
+            etag=response.headers.get("ETag", "")[:300],
+            last_modified=response.headers.get("Last-Modified", "")[:120],
+            entries_seen=len(parsed),
+            existing_entries=existing,
+        )
+
+
 class ScraperService:
     def __init__(self):
         rss = RSSScraper()
         who = WHOODataScraper()
+        sitemap = NewsSitemapScraper()
+        reliefweb = ReliefWebScraper()
         self.scrapers = {
             'rss': rss,
+            'sec_edgar': rss,
             'who_odata': who,
             'json_api': who,
+            'sitemap': sitemap,
+            'news_sitemap': sitemap,
+            'reliefweb': reliefweb,
         }
 
     def scrape_source(

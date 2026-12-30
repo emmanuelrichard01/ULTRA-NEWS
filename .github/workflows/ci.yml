@@ -131,3 +131,30 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_API_URL: https://api.example.com
+
+  go-ingestd-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go/ingestd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/ingestd/go.mod
+          cache-dependency-path: go/ingestd/go.sum
+      - run: go vet ./...
+      - run: go test -race -v ./...
+      - run: go build ./cmd/ingestd
+
+  workers-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test workers/cron-dispatcher/test/dispatcher.test.mjs
+      - run: node workers/edge-shield/test/verify.mjs
+      - run: node --test workers/edge-shield/test/websub.test.mjs
+

@@ -400,6 +400,71 @@ function jsonReply(data, status = 200, extraHeaders = {}) {
   });
 }
 
+async function verifyWebSubSignature(secret, rawBytes, sigHeader) {
+  if (!secret) return true;
+  if (!sigHeader || !sigHeader.startsWith("sha256=")) return false;
+  const provided = hexToBytes(sigHeader.slice(7).trim());
+  if (!provided || provided.length !== 32) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, rawBytes));
+  return crypto.subtle.timingSafeEqual(provided, expected);
+}
+
+export async function handleWebSub(request, env) {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+
+  // WebSub subscription verification handshake (W3C WebSub §5.3).
+  if (method === "GET") {
+    const mode = url.searchParams.get("hub.mode") || "";
+    const challenge = url.searchParams.get("hub.challenge") || "";
+    if ((mode === "subscribe" || mode === "unsubscribe") && challenge && challenge.length <= 256) {
+      return new Response(challenge, {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    return jsonReply({ error: "invalid_websub_challenge" }, 400);
+  }
+
+  // WebSub content distribution push (W3C WebSub §7).
+  if (method === "POST") {
+    const rawBuf = await request.arrayBuffer();
+    if (rawBuf.byteLength === 0 || rawBuf.byteLength > MAX_SNAPSHOT_BYTES) {
+      return jsonReply({ error: "invalid_payload_size" }, 413);
+    }
+    const rawBytes = new Uint8Array(rawBuf);
+    const sig = request.headers.get("X-Hub-Signature-256") || "";
+    if (!(await verifyWebSubSignature(env.WEBSUB_SECRET || "", rawBytes, sig))) {
+      return jsonReply({ error: "invalid_signature" }, 401);
+    }
+    const head = new TextDecoder().decode(rawBytes.slice(0, 256)).trimStart().toLowerCase();
+    if (!head.startsWith("<?xml") && !head.startsWith("<feed") && !head.startsWith("<rss")) {
+      return jsonReply({ error: "unsupported_feed_payload" }, 400);
+    }
+    const digest = bytesToHex(await sha256(rawBytes)).slice(0, 12);
+    const key = `websub-inbox/${Date.now()}-${digest}.xml`;
+    if (env.SNAPSHOT_BUCKET) {
+      await env.SNAPSHOT_BUCKET.put(key, rawBytes, {
+        httpMetadata: { contentType: "application/xml; charset=utf-8", cacheControl: "private, no-store" },
+        customMetadata: {
+          receivedAt: new Date().toISOString(),
+          link: (request.headers.get("Link") || "").slice(0, 300),
+        },
+      });
+    }
+    return jsonReply({ accepted: true, key, bytes: rawBytes.byteLength }, 202);
+  }
+
+  return jsonReply({ error: "method_not_allowed" }, 405);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -415,8 +480,18 @@ export default {
         status: "ok",
         service: "ultra-news-edge",
         origin: originBase,
-        capabilities: ["swr-edge-cache", "r2-cold-failover", "edge-ed25519-verify", "sse-passthrough"],
+        capabilities: [
+          "swr-edge-cache",
+          "r2-cold-failover",
+          "edge-ed25519-verify",
+          "websub-receiver",
+          "sse-passthrough",
+        ],
       });
+    }
+
+    if (url.pathname === "/webhooks/websub") {
+      return handleWebSub(request, env);
     }
 
     // Edge-native cryptographic receipt verification (zero Neon/Koyeb hits!)
