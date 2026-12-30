@@ -113,6 +113,7 @@ jobs:
           CLUSTER_SECS="${{ github.event_name == 'workflow_dispatch' && inputs.cluster_seconds || '360' }}"
           python manage.py run_pipeline \
             --skip-ingest \
+            --skip-reconcile \
             --lazy-deep-fetch \
             --cluster-seconds "$CLUSTER_SECS" \
             --synthesize 2 \

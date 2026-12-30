@@ -728,6 +728,8 @@ def decide_cluster_match(
     Returns `(best_story_or_None, best_score, borderline_log_entries)`.
     """
     from core.event_verifier import (
+        AUTO_MERGE_THRESHOLD,
+        GRAY_ZONE_FLOOR,
         HYBRID_LEXICAL_FLOOR,
         VERIFIED_SCORE_THRESHOLD,
         score_pairs_batch_cross_encoder,
@@ -758,15 +760,27 @@ def decide_cluster_match(
     if not eligible:
         return None, 0.0, borderline_to_log
 
-    # Single batched ONNX cross-encoder pass across eligible candidates.
-    ce_pairs = [
-        (
-            f"{article.title}. {(article.excerpt or '')[:160]}".strip(" ."),
-            f"{cmp_title}. {cmp_excerpt[:160]}".strip(" ."),
-        )
-        for _, _, cmp_title, cmp_excerpt in eligible
-    ]
-    ce_logits = score_pairs_batch_cross_encoder(ce_pairs)
+    # Single batched ONNX cross-encoder pass ONLY across candidates in the true
+    # gray zone `[floor, AUTO_MERGE_THRESHOLD)`. Below `floor` (e.g. dense-only
+    # `[0.58, 0.71)`), `verify_event_match` auto-rejects without consulting the
+    # cross-encoder; above `AUTO_MERGE_THRESHOLD` (`0.85`), auto-merge or frame
+    # guards decide directly (and rare fall-throughs compute lazily on demand).
+    ce_indices: list[int] = []
+    ce_pairs: list[tuple[str, str]] = []
+    for idx, (cand, _, cmp_title, cmp_excerpt) in enumerate(eligible):
+        floor = HYBRID_LEXICAL_FLOOR if cand.lexical_hit else GRAY_ZONE_FLOOR
+        if floor <= cand.raw_cosine < AUTO_MERGE_THRESHOLD:
+            ce_indices.append(idx)
+            ce_pairs.append((
+                f"{article.title}. {(article.excerpt or '')[:160]}".strip(" ."),
+                f"{cmp_title}. {cmp_excerpt[:160]}".strip(" ."),
+            ))
+
+    ce_logits: list[float | None] = [None] * len(eligible)
+    if ce_pairs:
+        scored_logits = score_pairs_batch_cross_encoder(ce_pairs)
+        for idx, logit in zip(ce_indices, scored_logits, strict=False):
+            ce_logits[idx] = logit
 
     evaluated: list[tuple[_HybridCandidate, object, str, str]] = []
     llm_queue: list[tuple[int, _HybridCandidate, object, str, str]] = []
