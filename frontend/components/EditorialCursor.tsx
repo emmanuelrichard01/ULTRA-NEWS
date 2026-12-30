@@ -103,9 +103,11 @@ export default function EditorialCursor() {
         return;
       }
 
-      // Immediately hide over editable fields so typing and caret placement stay clean.
+      // Immediately hide over editable fields or footer so reading and footer links stay unobstructed.
       if (
-        el.closest('input, textarea, select, [contenteditable="true"], [data-cursor="none"]')
+        el.closest(
+          'input, textarea, select, [contenteditable="true"], [data-cursor="none"], footer, [role="contentinfo"]'
+        )
       ) {
         mode = 'hidden';
         currentLabel = '';
@@ -162,6 +164,13 @@ export default function EditorialCursor() {
       ensureLoop();
     };
 
+    const onScroll = () => {
+      if (!visible) return;
+      mode = 'idle';
+      currentLabel = '';
+      applyVisualState();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
       pressed = true;
@@ -180,6 +189,7 @@ export default function EditorialCursor() {
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
     document.addEventListener('mouseleave', onLeaveWindow);
@@ -188,6 +198,7 @@ export default function EditorialCursor() {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       document.removeEventListener('mouseleave', onLeaveWindow);

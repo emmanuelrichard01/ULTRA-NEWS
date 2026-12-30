@@ -433,7 +433,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
           </article>
 
           <aside className="hidden lg:block">
-            <div className="scroll-slim sticky top-[calc(var(--header-h)+4.25rem)] max-h-[calc(100vh-var(--header-h)-6rem)] overflow-y-auto pb-8">
+            <div className="scroll-slim sticky top-[calc(var(--header-h)+2.25rem)] max-h-[calc(100vh-var(--header-h)-3rem)] overflow-y-auto pb-8">
               <StoryRail
                 slug={story.slug}
                 title={story.title}

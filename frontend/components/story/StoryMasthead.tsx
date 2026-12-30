@@ -105,7 +105,6 @@ export default function StoryMasthead({
   afterTelemetry,
 }: StoryMastheadProps) {
   const outlets = story.independent_count;
-  const descriptor = describeCorroboration(outlets);
   const firstSeen = new Date(story.first_seen_at);
   const videoOutlets = new Set(
     story.articles.filter((a) => a.video_url).map((a) => a.source.publisher ?? a.source.name)
@@ -218,12 +217,21 @@ export default function StoryMasthead({
 
       {/* Primary corroboration verdict strip */}
       <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-        <CorroborationMeter outlets={outlets} size="lg" showLabel={false} className="shrink-0 pt-1" />
+        <CorroborationMeter
+          outlets={originalCount > 0 ? originalCount : outlets}
+          size="lg"
+          showLabel={false}
+          className="shrink-0 pt-1"
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <p className="text-[16px] leading-snug text-[var(--foreground)] sm:text-[17px]">
-              {descriptor.description(outlets)}
+              {originalCount <= 1 && outlets >= 2
+                ? `Single original desk (${outlets} outlets total after collapsing secondary or wire citations).`
+                : describeCorroboration(originalCount > 0 ? originalCount : outlets).description(
+                    originalCount > 0 ? originalCount : outlets
+                  )}
             </p>
             {outletNames.length > 0 && (
               <SourceLogoStack

@@ -671,16 +671,17 @@ export default function MethodologyBlueprint() {
         {/* Key Formula Variable Strip */}
         <div className="font-data grid grid-cols-2 divide-x-[0.8px] divide-y-[0.8px] divide-[var(--border-strong)] bg-[var(--surface)]/70 text-[10px] sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0">
           {[
-            ['N_F · feeds', '103 (95 desks)'],
-            ['δ · jitter', '15 min window'],
-            ['b+d+u · simplex', '1.00 (W = 2.0)'],
-            ['K · conflict', '1 − [∏(b+u)+∏(d+u)−∏u]'],
-            ['W_L · framing', 'title + 80 words'],
-            ['DS · merkle', '0x00 leaf / 0x01 node'],
-          ].map(([k, v]) => (
-            <div key={k} className="px-3 py-2">
-              <span className="block text-[9px] uppercase tracking-wider text-[var(--foreground-subtle)]">
-                {k}
+            ['N_F', 'feeds', '103 (95 desks)'],
+            ['δ', 'jitter', '15 min window'],
+            ['b+d+u', 'simplex', '1.00 (W = 2.0)'],
+            ['K', 'conflict', '1 − [∏(b+u)+∏(d+u)−∏u]'],
+            ['W_L', 'framing', 'title + 80 words'],
+            ['DS', 'merkle', '0x00 leaf / 0x01 node'],
+          ].map(([sym, label, v]) => (
+            <div key={sym} className="px-3 py-2">
+              <span className="block text-[9px] tracking-wider text-[var(--foreground-subtle)]">
+                <span className="normal-case">{sym}</span>{' '}
+                <span className="uppercase">· {label}</span>
               </span>
               <span className="mt-0.5 block truncate font-medium text-[var(--foreground)]">{v}</span>
             </div>
@@ -733,7 +734,7 @@ export default function MethodologyBlueprint() {
           viewBox="0 0 1548 736"
           role="img"
           aria-label="Dimensional specification drawing of the 6-stage Ultra News V7 verification pipeline with variable and formula tables"
-          className="block h-auto w-full min-w-[1060px]"
+          className="block h-auto w-full min-w-[680px] lg:min-w-0"
         >
           <defs>
             <marker

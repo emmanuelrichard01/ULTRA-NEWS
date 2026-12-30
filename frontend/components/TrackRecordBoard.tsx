@@ -290,10 +290,10 @@ function CorroborationFunnelStage({
 
       <div className="mt-5">
         <svg
-          viewBox="0 0 680 208"
+          viewBox="0 0 704 208"
           role="img"
           aria-label={`Corroboration funnel: ${total} wire stories, ${confirmed} confirmed by 2 or more desks (${funnel.confirmed_conversion_pct}%), and ${corroborated} corroborated by 3 or more desks (${funnel.corroborated_conversion_pct}%).`}
-          className="h-auto w-full select-none overflow-visible"
+          className="h-auto w-full select-none"
         >
           <desc>
             Horizontal proportional funnel from All Wire Stories ({total}) to Confirmed 2+ Desks (
@@ -305,7 +305,7 @@ function CorroborationFunnelStage({
           <line
             x1="12"
             y1={cy}
-            x2="668"
+            x2="692"
             y2={cy}
             stroke="var(--border-strong)"
             strokeWidth="0.75"
@@ -320,7 +320,7 @@ function CorroborationFunnelStage({
               fontFamily: 'var(--font-ibm-plex-mono), monospace',
               fontSize: '10px',
               fontWeight: 600,
-              letterSpacing: '0.08em',
+              letterSpacing: '0.05em',
               fill: 'var(--foreground-subtle)',
             }}
           >
@@ -333,11 +333,11 @@ function CorroborationFunnelStage({
               fontFamily: 'var(--font-ibm-plex-mono), monospace',
               fontSize: '10px',
               fontWeight: 600,
-              letterSpacing: '0.08em',
+              letterSpacing: '0.05em',
               fill: 'var(--signal-amber)',
             }}
           >
-            STAGE 2 · CONFIRMED (2+ DESKS)
+            STAGE 2 · CONFIRMED (2+)
           </text>
           <text
             x="500"
@@ -346,7 +346,7 @@ function CorroborationFunnelStage({
               fontFamily: 'var(--font-ibm-plex-mono), monospace',
               fontSize: '10px',
               fontWeight: 600,
-              letterSpacing: '0.08em',
+              letterSpacing: '0.05em',
               fill: 'var(--verified-teal)',
             }}
           >
@@ -1611,7 +1611,7 @@ export default function TrackRecordBoard({ initialRecord }: TrackRecordBoardProp
             <div
               role="group"
               aria-label="Regional corpus slice"
-              className="pb-scrollbar flex items-center gap-1.5 overflow-x-auto"
+              className="flex flex-wrap items-center gap-1.5"
             >
               {REGION_OPTIONS.map((reg) => {
                 const active = region === reg.slug;
