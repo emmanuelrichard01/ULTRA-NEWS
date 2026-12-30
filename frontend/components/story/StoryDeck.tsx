@@ -28,6 +28,7 @@ export interface StoryDeckTabSpec {
   label: string;
   shortLabel: string;
   badge?: string | null;
+  compactBadge?: string | null;
   alertBadge?: boolean;
   teaser: string;
   content: ReactNode;
@@ -103,7 +104,7 @@ export default function StoryDeck({
         });
       } else if (opts?.scrollToDeck && deckRef.current) {
         const rect = deckRef.current.getBoundingClientRect();
-        if (rect.top < 72 || rect.top > window.innerHeight * 0.65) {
+        if (rect.top < 112 || rect.top > window.innerHeight * 0.65) {
           deckRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }
@@ -181,7 +182,7 @@ export default function StoryDeck({
       ref={deckRef}
       id="story-deck"
       aria-label="Interactive story investigation deck"
-      className="scroll-mt-[calc(var(--header-h)+1.25rem)] space-y-5"
+      className="scroll-mt-[calc(var(--header-h)+3.25rem)] space-y-5"
     >
       {/* 1-Click Curiosity Prompts — instant Wire Room interrogation scoped to this story */}
       <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface)]/75 px-3.5 py-2.5">
@@ -214,17 +215,18 @@ export default function StoryDeck({
         </div>
       </div>
 
-      {/* Sticky 4-Tab Investigation Deck Switcher */}
-      <div className="sticky top-[calc(var(--header-h)+0.5rem)] z-20 -mx-1 rounded-[16px] border border-[var(--border)] bg-[var(--glass-bg-strong)] p-1.5 shadow-[var(--shadow-sm)] backdrop-blur-xl">
+      {/* Sticky 4-Tab Investigation Deck Switcher — clears StickyStoryNav (44px) cleanly */}
+      <div className="sticky top-[calc(var(--header-h)+3rem)] z-20 -mx-0.5 rounded-[16px] border border-[var(--border)] bg-[var(--glass-bg-strong)] p-1 shadow-[var(--shadow-sm)] backdrop-blur-xl sm:-mx-1 sm:p-1.5">
         <div
           ref={trackRef}
           role="tablist"
           aria-label="Explore this story by lens"
-          className="glass-track pb-scrollbar relative flex items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] p-[3px]"
+          className="glass-track pb-scrollbar relative flex items-center gap-0.5 overflow-x-auto rounded-[var(--radius-pill)] p-[3px] sm:gap-1"
         >
           <GlassSlidingLens containerRef={trackRef} activeKey={activeTab} variant="pill" />
           {tabs.map((tab) => {
             const selected = tab.id === activeTab;
+            const mobileBadge = tab.compactBadge !== undefined ? tab.compactBadge : tab.badge;
             return (
               <button
                 key={tab.id}
@@ -234,7 +236,7 @@ export default function StoryDeck({
                 aria-selected={selected}
                 aria-controls={`story-panel-${tab.id}`}
                 onClick={() => activateTab(tab.id, { scrollToDeck: true })}
-                className={`relative z-[1] flex flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-2 text-[12.5px] font-medium leading-none transition-colors duration-150 ${
+                className={`relative z-[1] flex flex-1 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-2 text-[11.5px] font-medium leading-none transition-colors duration-150 sm:gap-1.5 sm:px-3 sm:text-[12.5px] ${
                   selected
                     ? 'text-[var(--inverse-foreground)]'
                     : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
@@ -244,7 +246,7 @@ export default function StoryDeck({
                 <span className="sm:hidden">{tab.shortLabel}</span>
                 {tab.badge && (
                   <span
-                    className={`font-data rounded-full px-1.5 py-[2px] text-[10px] leading-none tabular-nums ${
+                    className={`font-data hidden rounded-full px-1.5 py-[2px] text-[10px] leading-none tabular-nums sm:inline-block ${
                       selected
                         ? 'bg-white/18 text-[var(--inverse-foreground)]'
                         : tab.alertBadge
@@ -253,6 +255,19 @@ export default function StoryDeck({
                     }`}
                   >
                     {tab.badge}
+                  </span>
+                )}
+                {mobileBadge && (
+                  <span
+                    className={`font-data inline-block rounded-full px-1.5 py-[2px] text-[9.5px] leading-none tabular-nums sm:hidden ${
+                      selected
+                        ? 'bg-white/18 text-[var(--inverse-foreground)]'
+                        : tab.alertBadge
+                          ? 'bg-[var(--wire-red)]/12 font-semibold text-[var(--wire-red)]'
+                          : 'bg-[var(--surface-elevated)] text-[var(--foreground-subtle)]'
+                    }`}
+                  >
+                    {mobileBadge}
                   </span>
                 )}
               </button>
@@ -267,7 +282,7 @@ export default function StoryDeck({
         id={`story-panel-${currentTab.id}`}
         role="tabpanel"
         aria-labelledby={`story-tab-${currentTab.id}`}
-        className="space-y-8 motion-safe:animate-[fade-in_160ms_var(--ease-out)_both]"
+        className="space-y-8 pt-2 motion-safe:animate-[fade-in_160ms_var(--ease-out)_both]"
       >
         {currentTab.content}
 

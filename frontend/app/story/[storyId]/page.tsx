@@ -274,6 +274,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
       label: 'Facts & Timeline',
       shortLabel: 'Timeline',
       badge: keyFacts.length > 0 ? `${keyFacts.length} facts` : `${articles.length}`,
+      compactBadge: keyFacts.length > 0 ? `${keyFacts.length}` : `${articles.length}`,
       teaser:
         keyFacts.length > 0
           ? `Review ${keyFacts.length} key facts and how the timeline unfolded`
@@ -282,13 +283,25 @@ export default async function StoryPage({ params }: StoryPageProps) {
         <div className="space-y-8">
           <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
           <StoryUnfolding timeline={unfolding} />
-          <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+5.5rem)]">
+          <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+7.5rem)]">
             <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
           </div>
           {outletGroups.length >= 2 && (
-            <div id="cadence" className="scroll-mt-[calc(var(--header-h)+5.5rem)]">
-              <CoverageCadence articles={articles} />
-            </div>
+            <details
+              id="cadence"
+              className="group scroll-mt-[calc(var(--header-h)+7.5rem)] rounded-[12px] border border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-3"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-medium text-[var(--foreground)] select-none [&::-webkit-details-marker]:hidden">
+                <span>View hourly pickup pattern</span>
+                <span className="font-data text-[10.5px] text-[var(--foreground-subtle)] transition-colors group-hover:text-[var(--foreground)]">
+                  <span className="group-open:hidden">Expand</span>
+                  <span className="hidden group-open:inline">Hide</span>
+                </span>
+              </summary>
+              <div className="mt-2">
+                <CoverageCadence articles={articles} />
+              </div>
+            </details>
           )}
         </div>
       ),
@@ -305,6 +318,12 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 : claims.length > 0
                   ? `${claims.length}`
                   : 'Lineage',
+            compactBadge:
+              disputedClaimCount > 0
+                ? `${disputedClaimCount}`
+                : claims.length > 0
+                  ? `${claims.length}`
+                  : null,
             alertBadge: disputedClaimCount > 0,
             teaser:
               disputedClaimCount > 0
@@ -334,6 +353,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
             label: 'How Outlets Differ',
             shortLabel: 'Framing',
             badge: outletGroups.length >= 2 ? `${outletGroups.length} desks` : null,
+            compactBadge: outletGroups.length >= 2 ? `${outletGroups.length}` : null,
             teaser: `Compare headlines, wording, and omissions across ${Math.max(outletGroups.length, story.independent_count)} newsrooms`,
             content: (
               <div className="space-y-8">
@@ -361,10 +381,11 @@ export default async function StoryPage({ params }: StoryPageProps) {
       label: 'All Sources',
       shortLabel: 'Sources',
       badge: `${articles.length}`,
+      compactBadge: `${articles.length}`,
       teaser: `Read all ${articles.length} original ${articles.length === 1 ? 'article' : 'articles'} and audit methodology`,
       content: (
         <div className="space-y-8">
-          <div id="sources" className="scroll-mt-[calc(var(--header-h)+5.5rem)]">
+          <div id="sources" className="scroll-mt-[calc(var(--header-h)+7.5rem)]">
             <SourceLedger articles={articles} />
           </div>
           <CorrectionHistory
@@ -487,7 +508,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
           </article>
 
           <aside className="hidden lg:block">
-            <div className="scroll-slim sticky top-[calc(var(--header-h)+2.25rem)] max-h-[calc(100vh-var(--header-h)-3rem)] overflow-y-auto pb-8">
+            <div className="scroll-slim sticky top-[calc(var(--header-h)+3.125rem)] max-h-[calc(100vh-var(--header-h)-3.5rem)] overflow-y-auto pb-4">
               <StoryRail
                 slug={story.slug}
                 title={story.title}

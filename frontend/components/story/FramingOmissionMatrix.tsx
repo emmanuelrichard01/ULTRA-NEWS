@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useId, useMemo, useRef, useState } from 'react';
 
+import { useEvidenceLens } from '@/components/EvidenceLensProvider';
 import { GlassSlidingLens } from '@/components/LiquidGlass';
 import SourceLogo from '@/components/SourceLogo';
 import {
@@ -195,12 +196,25 @@ function statusHumanLabel(status: FramingCellStatus): string {
   }
 }
 
+function plainJsdLabel(jsd: number): string {
+  if (jsd < 0.15) return 'Close alignment';
+  if (jsd < 0.3) return 'Moderate framing shift';
+  return 'Wide framing split';
+}
+
+function plainToneLabel(hedging: number): string {
+  if (hedging <= -0.25) return 'Direct';
+  if (hedging >= 0.25) return 'Cautious';
+  return 'Balanced';
+}
+
 export function FramingOmissionMatrix({
   matrix,
   comparison,
   articles = [],
 }: FramingOmissionMatrixProps) {
   const uid = useId().replace(/:/g, '');
+  const { isMath } = useEvidenceLens();
   const tablistRef = useRef<HTMLDivElement>(null);
 
   const [activeTab, setActiveTab] = useState<MatrixTab>('omission');
@@ -455,7 +469,7 @@ export function FramingOmissionMatrix({
     <section
       id="framing"
       aria-labelledby="framing-matrix-heading"
-      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border)] pt-9 pb-2"
+      className="scroll-mt-[calc(var(--header-h)+7.5rem)] border-t border-[var(--border)] pt-7 pb-2"
     >
       {/* Header row — zero eyebrow kicker above H2 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -469,7 +483,9 @@ export function FramingOmissionMatrix({
           <span className="font-data text-[11.5px] tabular-nums text-[var(--foreground-subtle)]">
             {deskCountLabel}
             {matrix && Number.isFinite(matrix.cluster_jsd_mean) && matrix.cluster_jsd_mean > 0
-              ? ` · JSD ${matrix.cluster_jsd_mean.toFixed(2)}`
+              ? isMath
+                ? ` · JSD ${matrix.cluster_jsd_mean.toFixed(2)}`
+                : ` · ${plainJsdLabel(matrix.cluster_jsd_mean)}`
               : ''}
           </span>
         </div>
@@ -641,18 +657,22 @@ export function FramingOmissionMatrix({
                   <div className="border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/[0.06] py-2.5 pl-4 pr-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--signal-amber)] tabular-nums">
-                        Hedging spread · Δ {hedgingSpread.spread.toFixed(2)}
+                        {isMath
+                          ? `Hedging spread · Δ ${hedgingSpread.spread.toFixed(2)}`
+                          : 'Tone spread across desks'}
                       </span>
                       <span className="font-data text-[11px] tabular-nums text-[var(--foreground-muted)]">
                         Most direct:{' '}
                         <strong className="text-[var(--foreground)]">
                           {hedgingSpread.low.outlet_name}
-                        </strong>{' '}
-                        ({fmtSigned(hedgingSpread.low.hedging_index)}) · Most hedged:{' '}
+                        </strong>
+                        {isMath ? ` (${fmtSigned(hedgingSpread.low.hedging_index)})` : ''}
+                        {' · '}
+                        {isMath ? 'Most hedged' : 'Most cautious'}:{' '}
                         <strong className="text-[var(--foreground)]">
                           {hedgingSpread.high.outlet_name}
-                        </strong>{' '}
-                        ({fmtSigned(hedgingSpread.high.hedging_index)})
+                        </strong>
+                        {isMath ? ` (${fmtSigned(hedgingSpread.high.hedging_index)})` : ''}
                       </span>
                     </div>
 
@@ -661,7 +681,7 @@ export function FramingOmissionMatrix({
                       width="100%"
                       height="24"
                       role="img"
-                      aria-label={`Hedging index range from ${fmtSigned(hedgingSpread.low.hedging_index)} (${hedgingSpread.low.outlet_name}) to ${fmtSigned(hedgingSpread.high.hedging_index)} (${hedgingSpread.high.outlet_name}) on a -1 assertive to +1 hedged scale.`}
+                      aria-label={`Reporting tone range from ${hedgingSpread.low.outlet_name} (most direct) to ${hedgingSpread.high.outlet_name} (most cautious).`}
                       className="mt-2 block w-full overflow-visible"
                     >
                       <line
@@ -708,7 +728,7 @@ export function FramingOmissionMatrix({
                         fontSize="9"
                         fontFamily="var(--font-ibm-plex-mono), ui-monospace, monospace"
                       >
-                        -1.0 assertive
+                        {isMath ? '-1.0 assertive' : 'Direct'}
                       </text>
                       <text
                         x="50%"
@@ -718,7 +738,7 @@ export function FramingOmissionMatrix({
                         fontSize="9"
                         fontFamily="var(--font-ibm-plex-mono), ui-monospace, monospace"
                       >
-                        0.0 neutral
+                        {isMath ? '0.0 neutral' : 'Balanced'}
                       </text>
                       <text
                         x="100%"
@@ -728,14 +748,14 @@ export function FramingOmissionMatrix({
                         fontSize="9"
                         fontFamily="var(--font-ibm-plex-mono), ui-monospace, monospace"
                       >
-                        +1.0 hedged
+                        {isMath ? '+1.0 hedged' : 'Cautious'}
                       </text>
                     </svg>
 
                     <p className="mt-1 text-[12px] leading-snug text-[var(--foreground-muted)]">
-                      Index (H − A) / (H + A + 1) measures how often each desk qualifies
-                      claims (&ldquo;allegedly&rdquo;, &ldquo;officials say&rdquo;) versus
-                      stating them directly.
+                      {isMath
+                        ? 'Index (H − A) / (H + A + 1) measures how often each desk qualifies claims (“allegedly”, “officials say”) versus stating them directly.'
+                        : 'Shows how often each newsroom uses cautious phrasing (“allegedly”, “officials say”) versus stating facts directly.'}
                     </p>
                   </div>
                 );
@@ -1196,7 +1216,7 @@ export function FramingOmissionMatrix({
                       </span>
                       <div className="flex items-center gap-2.5">
                         <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                          Jensen-Shannon divergence
+                          {isMath ? 'Jensen-Shannon divergence' : 'Framing gap'}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <svg
@@ -1230,7 +1250,7 @@ export function FramingOmissionMatrix({
                             />
                           </svg>
                           <span className="font-data text-[11px] font-semibold tabular-nums text-[var(--foreground)]">
-                            {split.jsd.toFixed(2)}
+                            {isMath ? split.jsd.toFixed(2) : plainJsdLabel(split.jsd)}
                           </span>
                         </div>
                       </div>
@@ -1324,10 +1344,15 @@ export function FramingOmissionMatrix({
                           {item.hedging !== undefined && (
                             <span
                               className="font-data shrink-0 text-[10px] tabular-nums text-[var(--foreground-subtle)]"
-                              title="Epistemic hedging index (-1 assertive to +1 hedged)"
+                              title={
+                                isMath
+                                  ? 'Epistemic hedging index (-1 assertive to +1 hedged)'
+                                  : 'Reporting tone (direct vs. cautious wording)'
+                              }
                             >
-                              H {item.hedging > 0 ? '+' : ''}
-                              {item.hedging.toFixed(2)}
+                              {isMath
+                                ? `H ${item.hedging > 0 ? '+' : ''}${item.hedging.toFixed(2)}`
+                                : plainToneLabel(item.hedging)}
                             </span>
                           )}
                         </div>

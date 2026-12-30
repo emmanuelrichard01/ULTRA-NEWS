@@ -188,7 +188,9 @@ export function EpistemicGauge({
   const hatchId = `epistemic-u-hatch-${uid}`;
   const swatchHatchId = `epistemic-u-swatch-${uid}`;
   const { isMath } = useEvidenceLens();
-  const [activeSegment, setActiveSegment] = useState<EvidenceSegmentKey | null>(null);
+  const [hoveredSegment, setHoveredSegment] = useState<EvidenceSegmentKey | null>(null);
+  const [pinnedSegment, setPinnedSegment] = useState<EvidenceSegmentKey | null>(null);
+  const activeSegment = hoveredSegment ?? pinnedSegment;
 
   const view = describeEvidence(opinion);
   const { b, d, u, k, projected, effectiveOrigins, confirmedPct, openPct, contradictedPct } =
@@ -335,7 +337,7 @@ export function EpistemicGauge({
   const activeCopy = activeSegment ? view.segments[activeSegment] : null;
 
   const toggleSegment = (seg: EvidenceSegmentKey) => {
-    setActiveSegment((prev) => (prev === seg ? null : seg));
+    setPinnedSegment((prev) => (prev === seg ? null : seg));
   };
 
   return (
@@ -381,14 +383,25 @@ export function EpistemicGauge({
         </div>
       </div>
 
-      {/* Dynamic 1-sentence insight: morphs when hovering/tapping a segment */}
-      <p className="mt-1.5 min-h-[2.6em] max-w-[68ch] text-[13.5px] leading-[1.55] text-[var(--foreground-muted)] transition-colors duration-150">
-        {activeCopy
-          ? isMath
-            ? activeCopy.mathInsight
-            : activeCopy.insight
-          : view.summary}
-      </p>
+      {/* Dynamic 1-sentence insight: morphs cleanly when hovering OR clicking/pinning a segment */}
+      <div className="mt-1.5 flex min-h-[2.6em] items-start justify-between gap-3">
+        <p className="max-w-[68ch] text-[13.5px] leading-[1.55] text-[var(--foreground-muted)] transition-colors duration-150">
+          {activeCopy
+            ? isMath
+              ? activeCopy.mathInsight
+              : activeCopy.insight
+            : view.summary}
+        </p>
+        {pinnedSegment && (
+          <button
+            type="button"
+            onClick={() => setPinnedSegment(null)}
+            className="font-data shrink-0 cursor-pointer rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+          >
+            Reset
+          </button>
+        )}
+      </div>
 
       {/* Interactive 3-Zone Evidence Spectrum Bar */}
       <div className="mt-3.5">
@@ -405,15 +418,15 @@ export function EpistemicGauge({
         <div
           role="group"
           aria-label={ariaSummary}
-          onMouseLeave={() => setActiveSegment(null)}
+          onMouseLeave={() => setHoveredSegment(null)}
           className="relative flex h-3.5 w-full overflow-hidden rounded-full border border-[var(--border-strong)] bg-[var(--surface)]"
         >
           {bWidth > 0 && (
             <button
               type="button"
-              onMouseEnter={() => setActiveSegment('confirmed')}
-              onFocus={() => setActiveSegment('confirmed')}
-              onBlur={() => setActiveSegment(null)}
+              onMouseEnter={() => setHoveredSegment('confirmed')}
+              onFocus={() => setHoveredSegment('confirmed')}
+              onBlur={() => setHoveredSegment(null)}
               onClick={() => toggleSegment('confirmed')}
               aria-label={`${view.segments.confirmed.label}: ${confirmedPct}%`}
               style={{ width: `${bWidth}%` }}
@@ -426,9 +439,9 @@ export function EpistemicGauge({
           {uWidth > 0 && (
             <button
               type="button"
-              onMouseEnter={() => setActiveSegment('open')}
-              onFocus={() => setActiveSegment('open')}
-              onBlur={() => setActiveSegment(null)}
+              onMouseEnter={() => setHoveredSegment('open')}
+              onFocus={() => setHoveredSegment('open')}
+              onBlur={() => setHoveredSegment(null)}
               onClick={() => toggleSegment('open')}
               aria-label={`${view.segments.open.label}: ${openPct}%`}
               style={{
@@ -445,9 +458,9 @@ export function EpistemicGauge({
           {dWidth > 0 && (
             <button
               type="button"
-              onMouseEnter={() => setActiveSegment('contradicted')}
-              onFocus={() => setActiveSegment('contradicted')}
-              onBlur={() => setActiveSegment(null)}
+              onMouseEnter={() => setHoveredSegment('contradicted')}
+              onFocus={() => setHoveredSegment('contradicted')}
+              onBlur={() => setHoveredSegment(null)}
               onClick={() => toggleSegment('contradicted')}
               aria-label={`${view.segments.contradicted.label}: ${contradictedPct}%`}
               style={{ width: `${dWidth}%` }}
@@ -473,7 +486,7 @@ export function EpistemicGauge({
           </div>
         ) : (
           <p className="font-data mt-1.5 text-[10px] text-[var(--foreground-subtle)]">
-            Hover or tap any segment below to inspect what it means
+            Hover or click any segment below to inspect what it means
           </p>
         )}
       </div>
@@ -515,7 +528,7 @@ export function EpistemicGauge({
 
       {/* Interactive 3-Column Breakdown (synced with bar above) */}
       <dl
-        onMouseLeave={() => setActiveSegment(null)}
+        onMouseLeave={() => setHoveredSegment(null)}
         className="mt-3.5 grid grid-cols-3 divide-x divide-[var(--border)] border-t border-[var(--border)] pt-3"
       >
         {segmentOrder.map((key, idx) => {
@@ -528,14 +541,14 @@ export function EpistemicGauge({
             <button
               key={key}
               type="button"
-              onMouseEnter={() => setActiveSegment(key)}
-              onFocus={() => setActiveSegment(key)}
-              onBlur={() => setActiveSegment(null)}
+              onMouseEnter={() => setHoveredSegment(key)}
+              onFocus={() => setHoveredSegment(key)}
+              onBlur={() => setHoveredSegment(null)}
               onClick={() => toggleSegment(key)}
-              aria-pressed={isFocused}
-              className={`group cursor-pointer rounded-[8px] py-1 text-left transition-opacity duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${padClass} ${
+              aria-pressed={pinnedSegment === key}
+              className={`group cursor-pointer rounded-[8px] py-1 text-left transition-[opacity,background-color] duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 ${padClass} ${
                 isDimmed ? 'opacity-45' : 'opacity-100'
-              }`}
+              } ${pinnedSegment === key ? 'bg-[var(--surface)]/75' : ''}`}
             >
               <dt className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--foreground-muted)] group-hover:text-[var(--foreground)]">
                 {key === 'confirmed' && (

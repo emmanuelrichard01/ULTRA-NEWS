@@ -127,11 +127,11 @@ export default function StoryRail({
   const origShare = Math.round((orig / origDenominator) * 100);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* ------------------------------------------------ At a glance */}
       <section
         aria-labelledby="glance-heading"
-        className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 shadow-[var(--shadow-sm)]"
+        className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-3.5 shadow-[var(--shadow-sm)]"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 id="glance-heading" className="eyebrow">
@@ -141,15 +141,15 @@ export default function StoryRail({
         </div>
 
         {/* Hero independent newsroom count */}
-        <div className="mt-3 flex items-end gap-3">
+        <div className="mt-2.5 flex items-end gap-2.5">
           <span
-            className="font-display text-[48px] font-semibold leading-[0.84] tabular-nums tracking-[-0.03em]"
+            className="font-display text-[40px] font-semibold leading-[0.84] tabular-nums tracking-[-0.03em]"
             style={{ color: `var(${descriptor.colorVar})` }}
           >
             {independentCount}
           </span>
           <div className="pb-0.5">
-            <p className="text-[13px] font-medium text-[var(--foreground)]">
+            <p className="text-[12.5px] font-medium leading-tight text-[var(--foreground)]">
               independent {independentCount === 1 ? 'newsroom' : 'newsrooms'}
             </p>
             <CorroborationMeter
@@ -161,14 +161,14 @@ export default function StoryRail({
           </div>
         </div>
 
-        <p className="mt-2.5 text-[12.5px] leading-snug text-[var(--foreground-muted)]">
+        <p className="mt-2 text-[12px] leading-snug text-[var(--foreground-muted)]">
           {descriptor.description(independentCount)}
         </p>
 
         {/* Newsroom agreement bar (Plain English by default; (b, u, d, K) in Math mode) */}
         {story?.epistemic && (
-          <div className="mt-3.5 border-t border-[var(--border)] pt-3">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
+            <div className="mb-1 flex items-center justify-between gap-2">
               <span className="font-data text-[10px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
                 {isMath ? 'Epistemic opinion' : 'Newsroom agreement'}
               </span>
@@ -190,8 +190,8 @@ export default function StoryRail({
 
         {/* Original vs wire copy ratio */}
         {independentCount >= 2 && (
-          <div className="mt-3 border-t border-[var(--border)] pt-3">
-            <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+          <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
+            <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1.5 text-[var(--foreground-subtle)]">
                 <span>Original vs. wire</span>
                 <InfoExplainer
@@ -232,7 +232,7 @@ export default function StoryRail({
         )}
 
         {/* Concise Scannable Fact Grid */}
-        <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-[var(--border)] pt-3.5">
+        <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[var(--border)] pt-2.5">
           <Fact
             label="First reported by"
             value={brokenBy ?? '—'}
@@ -247,7 +247,7 @@ export default function StoryRail({
 
         {spread.note && (
           <p
-            className={`mt-3 rounded-[8px] border-l-2 py-1.5 pl-2.5 pr-2 text-[11.5px] leading-snug text-[var(--foreground-muted)] ${
+            className={`mt-2.5 rounded-[7px] border-l-2 py-1 pl-2 pr-1.5 text-[11px] leading-snug text-[var(--foreground-muted)] ${
               spread.note === 'tight'
                 ? 'border-[var(--signal-amber)] bg-[var(--signal-amber)]/[0.06]'
                 : 'border-[var(--verified-teal)] bg-[var(--verified-teal)]/[0.05]'
@@ -260,7 +260,7 @@ export default function StoryRail({
         )}
 
         {/* Verification Receipt + Optional Math Hash Drawer */}
-        <div className="mt-3.5 space-y-2 border-t border-[var(--border)] pt-3">
+        <div className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <VerificationReceiptTrigger
               receipt={story?.verification_receipt}
@@ -309,19 +309,19 @@ export default function StoryRail({
       {deckItems.length > 0 && (
         <nav
           aria-labelledby="explore-dossier-heading"
-          className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-3.5"
+          className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-3"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
             <h2 id="explore-dossier-heading" className="eyebrow">
               Explore dossier
             </h2>
-            <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+            <span className="font-data text-[10px] tabular-nums text-[var(--foreground-subtle)]">
               {readPct}% read
             </span>
           </div>
 
           <div
-            className="mb-2.5 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+            className="mb-2 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
             aria-hidden="true"
           >
             <div
@@ -330,11 +330,11 @@ export default function StoryRail({
             />
           </div>
 
-          <ul className="space-y-1">
+          <ul className="space-y-0.5">
             <li>
               <a
                 href="#brief"
-                className="flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+                className="flex items-center justify-between rounded-[7px] px-2 py-1 text-[12px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
               >
                 <span>The Brief &amp; Consensus</span>
                 <span className="font-data text-[10px] text-[var(--foreground-subtle)]">Top</span>
@@ -347,7 +347,7 @@ export default function StoryRail({
                   <button
                     type="button"
                     onClick={() => dispatchStoryDeckTab(item.id)}
-                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[7px] px-2 py-1 text-left text-[12px] transition-colors ${
                       isSelected
                         ? 'bg-[var(--surface)] font-semibold text-[var(--foreground)]'
                         : 'text-[var(--foreground-muted)] hover:bg-[var(--surface)]/70 hover:text-[var(--foreground)]'
@@ -379,12 +379,12 @@ export default function StoryRail({
           type="button"
           data-cursor="ask"
           onClick={() => open({ story: { slug, title } })}
-          className="pill pill-solid group flex-1 justify-center !py-2 text-[12.5px]"
+          className="pill pill-solid group flex-1 justify-center !py-1.5 text-[12px]"
         >
           <AskSparkle className="transition-transform duration-500 [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
           Ask AI
         </button>
-        <StoryAudioTrigger label="Listen" className="flex-1 justify-center text-[12.5px]" />
+        <StoryAudioTrigger label="Listen" className="flex-1 justify-center !py-1.5 text-[12px]" />
       </div>
     </div>
   );
@@ -403,9 +403,9 @@ function Fact({
 }) {
   return (
     <div className={wide ? 'col-span-2' : ''}>
-      <dt className="text-[11px] text-[var(--foreground-subtle)]">{label}</dt>
+      <dt className="text-[10.5px] leading-tight text-[var(--foreground-subtle)]">{label}</dt>
       <dd
-        className="font-data mt-0.5 flex items-center gap-1.5 truncate text-[12.5px] font-medium text-[var(--foreground)]"
+        className="font-data mt-0.5 flex items-center gap-1.5 truncate text-[12px] font-medium leading-tight text-[var(--foreground)]"
         suppressHydrationWarning
       >
         {logoName && <SourceLogo name={logoName} size="sm" />}

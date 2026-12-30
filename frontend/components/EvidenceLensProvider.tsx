@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * EvidenceLensProvider — sitewide Progressive Epistemic Disclosure.
@@ -162,7 +163,8 @@ export function EvidenceLensToggle({
 
 /**
  * Accessible tactile `?` info popover for instant, clutter-free explanations.
- * Works on both desktop click/focus and mobile tap; dismisses on Escape or outside click.
+ * Portaled to `document.body` with viewport-clamped fixed coordinates so
+ * sticky rails, scroll containers, or modals NEVER clip the popover.
  */
 export function InfoExplainer({
   label,
@@ -180,43 +182,73 @@ export function InfoExplainer({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLSpanElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; placeAbove: boolean } | null>(
+    null
+  );
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const computeCoords = useCallback(() => {
+    const btn = buttonRef.current;
+    if (!btn) return null;
+    const rect = btn.getBoundingClientRect();
+    const width = Math.min(288, window.innerWidth - 24);
+    const preferredLeft = align === 'left' ? rect.left : rect.right - width;
+    const left = Math.max(12, Math.min(preferredLeft, window.innerWidth - width - 12));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const placeAbove = placement === 'above' || (spaceBelow < 180 && rect.top > 180);
+    const top = placeAbove ? rect.top - 8 : rect.bottom + 8;
+    return { top, left, placeAbove };
+  }, [align, placement]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        buttonRef.current &&
+        !buttonRef.current.contains(target) &&
+        popoverRef.current &&
+        !popoverRef.current.contains(target)
+      ) {
         setOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onViewportChange = () => {
+      const next = computeCoords();
+      if (next) setCoords(next);
+    };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
     };
-  }, [open]);
+  }, [open, computeCoords]);
 
-  const posClass =
-    placement === 'above'
-      ? align === 'left'
-        ? 'bottom-full left-0 mb-2'
-        : 'bottom-full right-0 mb-2'
-      : align === 'left'
-        ? 'top-full left-0 mt-2'
-        : 'top-full right-0 mt-2';
+  const handleToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (!open) {
+      setCoords(computeCoords());
+      setOpen(true);
+    } else {
+      setOpen(false);
+    }
+  };
 
   return (
-    <span ref={rootRef} className={`relative inline-flex items-center ${className}`}>
+    <span className={`relative inline-flex items-center ${className}`}>
       <button
+        ref={buttonRef}
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
+        onClick={handleToggle}
         aria-expanded={open}
         aria-label={label}
         title={label}
@@ -225,29 +257,41 @@ export function InfoExplainer({
         ?
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label={title}
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute z-50 w-72 max-w-[calc(100vw-2rem)] rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-3.5 text-left shadow-[var(--shadow-lg)] motion-safe:animate-[fade-in_120ms_var(--ease-out)_both] ${posClass}`}
-        >
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <p className="text-[12px] font-semibold text-[var(--foreground)]">{title}</p>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close explanation"
-              className="flex h-5 w-5 items-center justify-center rounded-full text-[13px] text-[var(--foreground-subtle)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
-            >
-              ×
-            </button>
-          </div>
-          <div className="space-y-1.5 text-[12px] leading-relaxed text-[var(--foreground-muted)]">
-            {children}
-          </div>
-        </div>
-      )}
+      {open &&
+        coords &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label={title}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: `${coords.top}px`,
+              left: `${coords.left}px`,
+              width: `${Math.min(288, typeof window !== 'undefined' ? window.innerWidth - 24 : 288)}px`,
+              transform: coords.placeAbove ? 'translateY(-100%)' : 'none',
+            }}
+            className="z-[90] rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-3.5 text-left shadow-[var(--shadow-lg)] motion-safe:animate-[fade-in_120ms_var(--ease-out)_both]"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <p className="text-[12px] font-semibold text-[var(--foreground)]">{title}</p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close explanation"
+                className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-[13px] text-[var(--foreground-subtle)] hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              >
+                ×
+              </button>
+            </div>
+            <div className="space-y-1.5 text-[12px] leading-relaxed text-[var(--foreground-muted)]">
+              {children}
+            </div>
+          </div>,
+          document.body
+        )}
     </span>
   );
 }
