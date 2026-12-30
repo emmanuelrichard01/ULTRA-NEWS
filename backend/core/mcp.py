@@ -11,10 +11,10 @@ Transports:
   - Local stdio: `python manage.py run_mcp`
   - Remote Streamable HTTP: `POST /api/v1/mcp` (`GET /api/v1/mcp` for discovery)
 
-Contract guarantees (v5.0.0 — 100% additive over v4.0.0):
-  - Preserves protocol versions `2025-03-26` and `2024-11-05`.
+Contract guarantees (v5.1.0 — 100% additive over v4.0.0 & v5.0.0):
+  - Negotiates protocol versions `2026-07-28`, `2025-11-25`, `2025-03-26`, and `2024-11-05`.
   - Strictly read-only (`readOnly: True`): no database mutation endpoints.
-  - Preserves all 5 legacy tools, both legacy resources, and exact 4 legacy
+  - Preserves all 13 v5 tools, all existing resources/templates/prompts, and exact 4 legacy
     claim status semantics (`corroborated`, `developing`,
     `single_source_unconfirmed`, `not_seen_on_wire` — never rendered as false).
   - Enforces strict server-boundary argument validation (enums, bounded strings,
@@ -24,6 +24,7 @@ Contract guarantees (v5.0.0 — 100% additive over v4.0.0):
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -38,11 +39,11 @@ from core.services.evidence import METHODOLOGY_VERSION, SUPPORTED_REGIONS
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
+SUPPORTED_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25", "2025-03-26", "2024-11-05")
 PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
 SERVER_INFO = {
     "name": "ultra-news",
-    "version": "5.0.0",
+    "version": "5.1.0",
 }
 
 MAX_QUERY_LEN = 240
@@ -484,6 +485,114 @@ TOOLS: list[dict[str, Any]] = [
         },
         "annotations": {"readOnlyHint": True, "idempotentHint": True},
     },
+    # ------------------------------------------------------------------
+    # Additive v5.1 / V7 tools (Trajectory, Track Record, Cascade/Framing, Receipt)
+    # ------------------------------------------------------------------
+    {
+        "name": "get_story_trajectory",
+        "title": "Get Story Corroboration Trajectory",
+        "description": (
+            "Return the chronological corroboration trajectory for a story cluster by slug: "
+            "monotonic status-transition events (created, developing, corroborated, primary_added, "
+            "dispute_detected, correction, merged, split) plus time-to-confirm and "
+            "time-to-corroborate latencies across independent original reporting desks."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "maxLength": MAX_SLUG_LEN,
+                    "description": "Story slug.",
+                },
+            },
+            "required": ["slug"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "idempotentHint": True},
+    },
+    {
+        "name": "get_wire_track_record",
+        "title": "Get Rolling Public Wire Track Record",
+        "description": (
+            "Return the rolling public corroboration track record and Empirical-Bayes publisher "
+            "break-first confirmation ledger (with Wilson 95% confidence intervals, wire-reprint "
+            "share, post-corroboration stability, and confirmation latency quantiles p25/p50/p75/p90)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365,
+                    "default": 30,
+                    "description": "Rolling lookback window in days (1–365, default 30).",
+                },
+                "region": {
+                    "type": "string",
+                    "enum": list(SUPPORTED_REGIONS),
+                    "default": "global",
+                    "description": "Optional regional edition filter (default 'global').",
+                },
+                "min_sample": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 5,
+                    "description": "Minimum break-first sample size before reporting raw confirmation rates (1–50, default 5).",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "idempotentHint": True},
+    },
+    {
+        "name": "get_story_cascade_and_framing",
+        "title": "Get Story Information Cascade DAG & Framing Matrix",
+        "description": (
+            "Reconstruct the directed information cascade & scoop-origin DAG (separating primary/true "
+            "origins, independent corroborators, secondary citations, and syndicated wire copies) "
+            "alongside the deterministic length-matched cross-newsroom framing, omission, JSD "
+            "divergence, and quantitative discrepancy matrix for a story."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "maxLength": MAX_SLUG_LEN,
+                    "description": "Story slug.",
+                },
+            },
+            "required": ["slug"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "idempotentHint": True},
+    },
+    {
+        "name": "get_verification_receipt",
+        "title": "Get Offline-Verifiable Ed25519 + Merkle Receipt",
+        "description": (
+            "Generate an offline-verifiable ultranews-receipt-v1 cryptographic bundle for a story: "
+            "RFC 8785 JCS payload, RFC 9162 domain-separated SHA-256 Merkle tree committing every "
+            "article leaf, claim leaf, Subjective Logic (b, d, u, K) opinion, and negative feed "
+            "coverage health, signed with Ed25519."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "maxLength": MAX_SLUG_LEN,
+                    "description": "Story slug.",
+                },
+            },
+            "required": ["slug"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "idempotentHint": True},
+    },
 ]
 
 RESOURCES: list[dict[str, Any]] = [
@@ -503,6 +612,18 @@ RESOURCES: list[dict[str, Any]] = [
         "uri": "ultranews://methodology/current",
         "name": "Verification Methodology & Editorial Policy",
         "description": "Current evidence-graph definitions, status rules, independence policy, and known limitations.",
+        "mimeType": "application/json",
+    },
+    {
+        "uri": "ultranews://track-record/current",
+        "name": "Rolling Public Track Record & Break-First Ledger",
+        "description": "30-day corroboration funnel, latency quantiles, and Empirical-Bayes publisher break-first confirmation rates.",
+        "mimeType": "application/json",
+    },
+    {
+        "uri": "ultranews://issuer/keys",
+        "name": "Ed25519 Receipt Issuer Public Keys (JWKS)",
+        "description": "RFC 8037 OKP Ed25519 public keyset for offline verification of ultranews-receipt-v1 bundles.",
         "mimeType": "application/json",
     },
 ]
@@ -530,6 +651,18 @@ RESOURCE_TEMPLATES: list[dict[str, Any]] = [
         "uriTemplate": "ultranews://sources/{domain}/profile",
         "name": "Publisher Multidimensional Profile",
         "description": "Identity, reporting history, original-reporting rate, corrections, and feed health for a publisher domain.",
+        "mimeType": "application/json",
+    },
+    {
+        "uriTemplate": "ultranews://story/{slug}/trajectory",
+        "name": "Story Corroboration Trajectory",
+        "description": "Chronological status-transition ledger and confirmation/corroboration latencies for a story.",
+        "mimeType": "application/json",
+    },
+    {
+        "uriTemplate": "ultranews://story/{slug}/receipt",
+        "name": "Cryptographic Story Verification Receipt",
+        "description": "Offline-verifiable Ed25519 + RFC 9162 Merkle receipt bundle (ultranews-receipt-v1) for a story.",
         "mimeType": "application/json",
     },
 ]
@@ -569,10 +702,12 @@ PROMPTS: list[dict[str, Any]] = [
 ]
 
 _RESOURCE_TEMPLATE_PATTERNS = (
-    (re.compile(r"^ultranews://stories/([a-z0-9][a-z0-9-]{0,199})/dossier$"), "dossier"),
-    (re.compile(r"^ultranews://stories/([a-z0-9][a-z0-9-]{0,199})/comparison$"), "comparison"),
-    (re.compile(r"^ultranews://stories/([a-z0-9][a-z0-9-]{0,199})/timeline$"), "timeline"),
-    (re.compile(r"^ultranews://sources/([a-zA-Z0-9.-]{2,255})/profile$"), "source_profile"),
+    (re.compile(r"^ultranews://stor(?:y|ies)/([a-z0-9][a-z0-9-]{0,199})/dossier$"), "dossier"),
+    (re.compile(r"^ultranews://stor(?:y|ies)/([a-z0-9][a-z0-9-]{0,199})/comparison$"), "comparison"),
+    (re.compile(r"^ultranews://stor(?:y|ies)/([a-z0-9][a-z0-9-]{0,199})/timeline$"), "timeline"),
+    (re.compile(r"^ultranews://stor(?:y|ies)/([a-z0-9][a-z0-9-]{0,199})/trajectory$"), "trajectory"),
+    (re.compile(r"^ultranews://stor(?:y|ies)/([a-z0-9][a-z0-9-]{0,199})/receipt$"), "receipt"),
+    (re.compile(r"^ultranews://sources?/([a-zA-Z0-9.-]{2,255})/profile$"), "source_profile"),
 )
 
 
@@ -672,6 +807,248 @@ def _parse_iso_dt(raw: Any, key: str) -> datetime | None:
     return dt
 
 
+def derive_story_card_epistemic(story: Any) -> dict[str, Any]:
+    """
+    Zero-query compact Subjective Logic `(b, d, u, K)` opinion from a Story row's
+    5 scalar float columns (with deterministic fallback when not yet backfilled).
+    """
+    from core.services.epistemics import (
+        METHODOLOGY_ID,
+        _round_opinion_triplet,
+        _select_epistemic_label,
+    )
+
+    b_raw = float(getattr(story, "belief", 0.0) or 0.0)
+    d_raw = float(getattr(story, "disbelief", 0.0) or 0.0)
+    u_attr = getattr(story, "uncertainty", None)
+    u_raw = float(u_attr) if u_attr is not None else max(0.0, 1.0 - b_raw - d_raw)
+    k_raw = float(getattr(story, "conflict_k", 0.0) or 0.0)
+    eff_raw = float(getattr(story, "effective_origins", 0.0) or 0.0)
+
+    if eff_raw > 0.0 or b_raw > 0.0 or d_raw > 0.0:
+        b, d, u = _round_opinion_triplet(b_raw, d_raw, u_raw)
+        k = round(max(0.0, min(1.0, k_raw)), 4)
+        eff = round(max(0.0, eff_raw), 4)
+        label = _select_epistemic_label(
+            belief=b,
+            disbelief=d,
+            conflict_k=k,
+            effective_origins=eff,
+            has_primary_origin=False,
+            has_active_evidence=True,
+        )
+        return {
+            "belief": b,
+            "disbelief": d,
+            "uncertainty": u,
+            "conflict_k": k,
+            "effective_origins": eff,
+            "projected_probability": round(max(0.0, min(1.0, b + 0.5 * u)), 4),
+            "label": label,
+            "methodology": METHODOLOGY_ID,
+        }
+
+    ind = int(getattr(story, "independent_count", 0) or 0)
+    orig = min(int(getattr(story, "original_reporting_count", ind) or 0), ind)
+    if orig <= 0:
+        return {
+            "belief": 0.0,
+            "disbelief": 0.0,
+            "uncertainty": 1.0,
+            "conflict_k": 0.0,
+            "effective_origins": 0.0,
+            "projected_probability": 0.5,
+            "label": "Unobserved on wire",
+            "methodology": METHODOLOGY_ID,
+        }
+    if orig == 1:
+        b, d, u = 0.55, 0.0, 0.45
+    else:
+        # Secondary-reporting newsroom baseline: alpha = 0.65 * 0.85 = 0.5525
+        r_single = (2.0 * 0.5525) / (1.0 - 0.5525)
+        r_total = orig * r_single
+        b, d, u = _round_opinion_triplet(
+            r_total / (r_total + 2.0),
+            0.0,
+            2.0 / (r_total + 2.0),
+        )
+    eff = round(float(orig), 4)
+    label = _select_epistemic_label(
+        belief=b,
+        disbelief=d,
+        conflict_k=0.0,
+        effective_origins=eff,
+        has_primary_origin=False,
+        has_active_evidence=True,
+    )
+    return {
+        "belief": b,
+        "disbelief": d,
+        "uncertainty": u,
+        "conflict_k": 0.0,
+        "effective_origins": eff,
+        "projected_probability": round(max(0.0, min(1.0, b + 0.5 * u)), 4),
+        "label": label,
+        "methodology": METHODOLOGY_ID,
+    }
+
+
+def derive_story_card_proof_hash(
+    story: Any,
+    epistemic: dict[str, Any] | None = None,
+) -> str:
+    """
+    Zero-query 64-hex cryptographic commitment for list cards: returns stored
+    `story.proof_hash` when populated, or derives a deterministic SHA-256 JCS digest.
+    """
+    stored = str(getattr(story, "proof_hash", "") or "").strip().lower()
+    if len(stored) == 64:
+        return stored
+
+    from core.services.crypto_receipt import canonicalize_json
+
+    ep = epistemic if epistemic is not None else derive_story_card_epistemic(story)
+    ind = int(getattr(story, "independent_count", 0) or 0)
+    orig = min(int(getattr(story, "original_reporting_count", ind) or 0), ind)
+    upd = getattr(story, "last_updated_at", None)
+    upd_iso = upd.isoformat() if hasattr(upd, "isoformat") else str(upd or "")
+    card_commitment = {
+        "schema_version": "ultranews-card-commitment-v1",
+        "slug": str(getattr(story, "slug", "") or ""),
+        "status": str(getattr(story, "status", "wire") or "wire"),
+        "independent_count": ind,
+        "original_reporting_count": orig,
+        "last_updated_at": upd_iso,
+        "epistemic": {
+            "belief": ep["belief"],
+            "disbelief": ep["disbelief"],
+            "uncertainty": ep["uncertainty"],
+            "conflict_k": ep["conflict_k"],
+            "effective_origins": ep["effective_origins"],
+        },
+    }
+    return hashlib.sha256(canonicalize_json(card_commitment).encode("utf-8")).hexdigest()
+
+
+def project_articles_for_v7(articles: list[Any]) -> list[dict[str, Any]]:
+    """
+    Project pre-fetched `.defer('content', 'embedding', 'search_vector')` Article
+    rows into plain dicts so pure V7 engines (`cascade`, `framing`, `epistemics`,
+    `crypto_receipt`) NEVER trigger reverse OneToOne `raw_document` SQL queries.
+    """
+    out: list[dict[str, Any]] = []
+    for art in articles or ():
+        src = getattr(art, "source", None)
+        domain = (
+            (getattr(src, "publisher_domain", "") or getattr(src, "independence_key", "") or "")
+            if src is not None
+            else ""
+        ).strip().lower()
+        outlet = (getattr(src, "name", "") if src is not None else "") or domain or "Unknown"
+        pub_dt = getattr(art, "published_date", None)
+        out.append({
+            "id": art.id,
+            "article_id": art.id,
+            "domain": domain,
+            "publisher_domain": domain,
+            "outlet_name": outlet,
+            "outlet": outlet,
+            "parent_organization": getattr(src, "parent_organization", "") if src is not None else "",
+            "source_role": getattr(src, "source_role", "major_newsroom") if src is not None else "major_newsroom",
+            "source_type": getattr(src, "source_type", "news") if src is not None else "news",
+            "region": (getattr(src, "region", "global") if src is not None else "global") or "global",
+            "skip_deep_fetch": bool(getattr(src, "skip_deep_fetch", False)) if src is not None else False,
+            "title": art.title or "",
+            "excerpt": art.excerpt or "",
+            "author": getattr(art, "author", "") or "",
+            "url": art.url or "",
+            "canonical_url": getattr(art, "canonical_url", "") or art.url or "",
+            "content_hash": getattr(art, "content_hash", "") or "",
+            "published_at": pub_dt.isoformat() if hasattr(pub_dt, "isoformat") else str(pub_dt or ""),
+            "published_date": pub_dt,
+            "wire_credit": getattr(art, "wire_credit", "") or "",
+            "is_syndicated": bool(getattr(art, "is_syndicated", False)),
+            "independence_group_id": getattr(art, "independence_group_id", "") or "",
+            "cascade_role": getattr(art, "cascade_role", "") or "",
+            "cascade_parent_id": getattr(art, "cascade_parent_id", None),
+            "corroboration_rate": getattr(src, "corroboration_rate", 0.0) if src is not None else 0.0,
+        })
+    return out
+
+
+def compute_story_v7_enrichment(
+    story: Any,
+    chronological_articles: list[Any],
+    claims: list[dict[str, Any]],
+    coverage_health: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Compute or read `epistemic`, `cascade`, `framing_matrix`, `trajectory`,
+    `verification_receipt`, and `proof_hash` with zero TOAST/vector hydration.
+    """
+    from core.cascade import build_story_cascade
+    from core.lifecycle import get_story_trajectory
+    from core.services.crypto_receipt import build_story_receipt
+    from core.services.epistemics import evaluate_story_epistemics
+    from core.services.framing import build_story_framing_matrix
+
+    art_dicts = project_articles_for_v7(chronological_articles)
+
+    stored_cascade = getattr(story, "cascade_dag", None)
+    if isinstance(stored_cascade, dict) and stored_cascade.get("schema_version"):
+        cascade = stored_cascade
+    else:
+        cascade = build_story_cascade(story, articles=art_dicts)
+
+    # Enrich art_dicts with reconstructed cascade roles when Article.cascade_role is blank
+    role_by_id = {
+        n["article_id"]: (n.get("cascade_role") or "", n.get("parent_article_id"), n.get("external_parent_id") or "")
+        for n in cascade.get("nodes", [])
+    }
+    for ad in art_dicts:
+        aid = ad["article_id"]
+        if aid in role_by_id:
+            c_role, p_id, ext_id = role_by_id[aid]
+            if not ad["cascade_role"] and c_role:
+                ad["cascade_role"] = c_role
+            if ad["cascade_parent_id"] is None and p_id is not None:
+                ad["cascade_parent_id"] = p_id
+            if ext_id:
+                ad["external_parent_id"] = ext_id
+
+    epistemic = (
+        evaluate_story_epistemics(story, articles=art_dicts)
+        if art_dicts
+        else derive_story_card_epistemic(story)
+    )
+
+    stored_framing = getattr(story, "framing_matrix", None)
+    if isinstance(stored_framing, dict) and stored_framing.get("schema_version"):
+        framing_matrix = stored_framing
+    else:
+        framing_matrix = build_story_framing_matrix(story, articles=art_dicts)
+
+    trajectory = get_story_trajectory(story)
+    eval_ts = getattr(story, "last_updated_at", None) or getattr(story, "first_seen_at", None)
+    receipt = build_story_receipt(
+        story,
+        articles=art_dicts,
+        claims=claims,
+        coverage_health=coverage_health,
+        epistemic=epistemic,
+        evaluated_at=eval_ts,
+    )
+    return {
+        "epistemic": epistemic,
+        "cascade": cascade,
+        "framing_matrix": framing_matrix,
+        "trajectory": trajectory,
+        "verification_receipt": receipt,
+        "proof_hash": receipt["proof_hash"],
+        "cascade_roles_by_article_id": {k: v[0] for k, v in role_by_id.items()},
+    }
+
+
 def _story_summary_dict(story) -> dict[str, Any]:
     from core.services.evidence import compute_freshness
     from core.topics import topic_slugs
@@ -679,6 +1056,8 @@ def _story_summary_dict(story) -> dict[str, Any]:
     ind = story.independent_count
     orig = min(getattr(story, "original_reporting_count", ind), ind)
     strength = "high" if orig >= 3 else ("moderate" if orig == 2 else "limited")
+    epistemic = derive_story_card_epistemic(story)
+    proof_hash = derive_story_card_proof_hash(story, epistemic=epistemic)
     return {
         "slug": story.slug,
         "url": f"{_site_url()}/story/{story.slug}",
@@ -694,6 +1073,8 @@ def _story_summary_dict(story) -> dict[str, Any]:
         "last_updated_at": story.last_updated_at.isoformat(),
         "categories": topic_slugs(story),
         "summary": story.summary or "",
+        "epistemic": epistemic,
+        "proof_hash": proof_hash,
     }
 
 
@@ -729,7 +1110,7 @@ def _tool_search_verified_stories(raw_args: dict[str, Any]) -> dict[str, Any]:
     from django.db.models import Q
 
     from core.clustering import embed_text
-    from core.models import Story
+    from core.models import Article, Story
     from core.services.briefing import REGION_KEYWORDS
     from core.services.evidence import get_coverage_health
     from core.services.retrieval import retrieve_stories
@@ -763,17 +1144,6 @@ def _tool_search_verified_stories(raw_args: dict[str, Any]) -> dict[str, Any]:
     )
     health = get_coverage_health()
 
-    def _matches_region(story_obj) -> bool:
-        if not region or region == "global":
-            return True
-        text = f"{story_obj.title} {story_obj.summary}".lower()
-        if any(kw in text for kw in REGION_KEYWORDS.get(region, ())):
-            return True
-        return story_obj.articles.filter(
-            Q(source__region__iexact=region)
-            | (Q(source__country__iexact="NG") if region == "nigeria" else Q(pk=-1))
-        ).exists()
-
     if query:
         vec = embed_text(query)
         if vec is not None:
@@ -781,8 +1151,37 @@ def _tool_search_verified_stories(raw_args: dict[str, Any]) -> dict[str, Any]:
             story_ids = [r.story_id for r in retrieved]
             by_id = {
                 s.id: s
-                for s in Story.objects.filter(id__in=story_ids).prefetch_related("categories")
+                for s in (
+                    Story.objects.filter(id__in=story_ids)
+                    .defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
+                    .prefetch_related("categories")
+                )
             }
+            # Batch-resolve regional source presence in 1 query instead of N+1 `.exists()` calls.
+            regional_story_ids: set[int] = set()
+            if region and region != "global" and story_ids:
+                reg_art_q = (
+                    Q(source__country__iexact="NG") | Q(source__country__icontains="nigeria")
+                    if region == "nigeria"
+                    else Q(source__region__iexact=region)
+                )
+                regional_story_ids = set(
+                    Article.objects.filter(story_id__in=story_ids)
+                    .filter(reg_art_q)
+                    .values_list("story_id", flat=True)
+                    .distinct()
+                )
+
+            region_keywords = REGION_KEYWORDS.get(region, ()) if (region and region != "global") else ()
+
+            def _matches_region(story_obj) -> bool:
+                if not region or region == "global":
+                    return True
+                text = f"{story_obj.title} {story_obj.summary}".lower()
+                if any(kw in text for kw in region_keywords):
+                    return True
+                return story_obj.id in regional_story_ids
+
             matched = []
             for r in retrieved:
                 story = by_id.get(r.story_id)
@@ -819,7 +1218,9 @@ def _tool_search_verified_stories(raw_args: dict[str, Any]) -> dict[str, Any]:
             }
 
     # Structured filter / keyword fallback
-    qs = Story.objects.prefetch_related("categories")
+    qs = Story.objects.defer(
+        "embedding", "ai_summary", "cascade_dag", "framing_matrix"
+    ).prefetch_related("categories")
     if include_wire:
         qs = qs.filter(independent_count__gte=min_independent)
     else:
@@ -869,6 +1270,7 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
 
     story = (
         Story.objects.select_related("storyline")
+        .defer("embedding", "storyline__embedding")
         .prefetch_related("categories")
         .filter(slug=slug)
         .first()
@@ -879,12 +1281,15 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
     articles = list(
         story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
         .select_related("source")
+        .defer("content", "embedding", "search_vector")
         .order_by("published_date", "id")
     )
     claims = get_story_claims_payload(story, articles)
     comparison = compare_newsroom_coverage(story, articles)
     dual_timeline = build_dual_timeline(story, articles)
     health = get_coverage_health()
+    v7 = compute_story_v7_enrichment(story, articles, claims, health)
+    role_by_id = v7["cascade_roles_by_article_id"]
 
     dossier = _story_summary_dict(story)
     dossier["generated_at"] = timezone.now().isoformat()
@@ -901,6 +1306,7 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
         siblings = list(
             Story.objects.filter(storyline_id=sl.id)
             .exclude(pk=story.pk)
+            .defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
             .order_by("-independent_count", "-first_seen_at")[:6]
         )
         dossier["storyline"] = {
@@ -925,6 +1331,12 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
     dossier["newsroom_comparison"] = comparison
     dossier["dual_timeline"] = dual_timeline
     dossier["corrections"] = dual_timeline["corrections"]
+    dossier["epistemic"] = v7["epistemic"]
+    dossier["cascade"] = v7["cascade"]
+    dossier["framing_matrix"] = v7["framing_matrix"]
+    dossier["trajectory"] = v7["trajectory"]
+    dossier["verification_receipt"] = v7["verification_receipt"]
+    dossier["proof_hash"] = v7["proof_hash"]
     dossier["articles"] = [
         {
             "title": a.title,
@@ -944,6 +1356,7 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
             "is_syndicated": a.is_syndicated,
             "wire_credit": a.wire_credit or None,
             "independence_group_id": a.independence_group_id or None,
+            "cascade_role": getattr(a, "cascade_role", "") or role_by_id.get(a.id) or None,
             "version_count": int(getattr(a, "version_count", 1) or 1),
         }
         for a in articles
@@ -955,7 +1368,9 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
     from core.clustering import embed_text
     from core.event_verifier import verify_event_match
     from core.models import Source, Story
-    from core.services.evidence import get_coverage_health, verify_claim_atomic
+    from core.services.crypto_receipt import build_verification_receipt
+    from core.services.epistemics import compute_epistemic_opinion, evaluate_story_epistemics
+    from core.services.evidence import _claim_hash, get_coverage_health, verify_claim_atomic
     from core.services.retrieval import retrieve_stories
 
     args = _ensure_dict(raw_args)
@@ -970,7 +1385,11 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         candidates = retrieve_stories(vec, limit=max(limit * 2, 8), query=claim)
         by_id = {
             s.id: s
-            for s in Story.objects.filter(id__in=[c.story_id for c in candidates]).prefetch_related("categories")
+            for s in (
+                Story.objects.filter(id__in=[c.story_id for c in candidates])
+                .defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
+                .prefetch_related("categories")
+            )
         }
         for cand in candidates:
             story = by_id.get(cand.story_id)
@@ -992,7 +1411,9 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
                     break
     else:
         words = [w for w in claim.split() if len(w) > 3][:4]
-        qs = Story.objects.prefetch_related("categories")
+        qs = Story.objects.defer(
+            "embedding", "ai_summary", "cascade_dag", "framing_matrix"
+        ).prefetch_related("categories")
         for w in words:
             qs = qs.filter(title__icontains=w)
         for story in qs.order_by("-independent_count", "-first_seen_at")[:limit]:
@@ -1007,6 +1428,7 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         lead_articles = list(
             lead_story_obj.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
             .select_related("source")
+            .defer("content", "embedding", "search_vector")
             .order_by("published_date", "id")[:20]
         )
 
@@ -1021,9 +1443,53 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         coverage_health=health,
     )
 
+    now_iso = timezone.now().isoformat()
+    if isinstance(assessment.get("epistemic"), dict) and isinstance(
+        assessment.get("verification_receipt"), dict
+    ):
+        claim_epistemic = assessment["epistemic"]
+        claim_receipt = assessment["verification_receipt"]
+    else:
+        lead_art_dicts = project_articles_for_v7(lead_articles or [])
+        if lead and verified and lead_art_dicts:
+            claim_epistemic = evaluate_story_epistemics(
+                lead_story_obj,
+                articles=lead_art_dicts,
+                claim_text=claim,
+            )
+        elif lead and verified and lead_story_obj is not None:
+            claim_epistemic = derive_story_card_epistemic(lead_story_obj)
+        else:
+            claim_epistemic = compute_epistemic_opinion([])
+
+        claim_receipt = build_verification_receipt(
+            subject_type="claim",
+            subject_id=_claim_hash(claim),
+            title=claim,
+            story_slug=lead["slug"] if lead else None,
+            evaluated_at=now_iso,
+            methodology_version=assessment["methodology_version"],
+            epistemic=claim_epistemic,
+            articles=lead_art_dicts if (lead and verified) else (),
+            claims=[
+                {
+                    "claim_hash": _claim_hash(sc["text"]),
+                    "claim_text": sc["text"],
+                    "status": sc["status"],
+                    "expanded_status": sc["expanded_status"],
+                    "belief": claim_epistemic["belief"],
+                    "disbelief": claim_epistemic["disbelief"],
+                    "uncertainty": claim_epistemic["uncertainty"],
+                    "conflict_k": claim_epistemic["conflict_k"],
+                }
+                for sc in assessment["sub_claims"]
+            ],
+            coverage_health=health,
+        )
+
     return {
         "claim": claim,
-        "generated_at": timezone.now().isoformat(),
+        "generated_at": now_iso,
         "verdict": assessment["verdict"],
         "expanded_status": assessment["expanded_status"],
         "evidence_strength": assessment["evidence_strength"],
@@ -1038,6 +1504,9 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         "methodology_version": assessment["methodology_version"],
         "lead_match": lead,
         "related_matches": matched_rows,
+        "epistemic": claim_epistemic,
+        "verification_receipt": claim_receipt,
+        "proof_hash": claim_receipt["proof_hash"],
     }
 
 
@@ -1095,7 +1564,7 @@ def _tool_list_source_trust(raw_args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tool_compare_newsroom_coverage(raw_args: dict[str, Any]) -> dict[str, Any]:
-    from core.models import Story
+    from core.models import Source, Story
     from core.services.evidence import compare_newsroom_coverage
 
     args = _ensure_dict(raw_args)
@@ -1108,37 +1577,60 @@ def _tool_compare_newsroom_coverage(raw_args: dict[str, Any]) -> dict[str, Any]:
         or not all(isinstance(o, str) and 1 <= len(o.strip()) <= 80 for o in outlets)
     ):
         raise MCPValidationError("'outlets' must be a list of up to 20 non-empty strings.")
-    story = Story.objects.prefetch_related("categories").filter(slug=slug).first()
+    story = (
+        Story.objects.defer("embedding", "cascade_dag", "framing_matrix")
+        .prefetch_related("categories")
+        .filter(slug=slug)
+        .first()
+    )
     if not story:
         return {"error": f"Story '{slug}' not found"}
-    return compare_newsroom_coverage(story, outlets_filter=outlets)
+    articles = list(
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related("source")
+        .defer("content", "embedding", "search_vector")
+        .order_by("published_date", "id")
+    )
+    return compare_newsroom_coverage(story, articles=articles, outlets_filter=outlets)
 
 
 def _tool_get_event_timeline(raw_args: dict[str, Any]) -> dict[str, Any]:
-    from core.models import Story
+    from core.models import Source, Story
     from core.services.evidence import build_dual_timeline
 
     args = _ensure_dict(raw_args)
     _reject_unknown_keys(args, {"slug"})
     slug = _validated_slug(args, "slug", required=True)
-    story = Story.objects.filter(slug=slug).first()
+    story = Story.objects.defer("embedding", "cascade_dag", "framing_matrix").filter(slug=slug).first()
     if not story:
         return {"error": f"Story '{slug}' not found"}
-    return build_dual_timeline(story)
+    articles = list(
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related("source")
+        .defer("content", "embedding", "search_vector")
+        .order_by("published_date", "id")
+    )
+    return build_dual_timeline(story, articles=articles)
 
 
 def _tool_get_claim_evidence(raw_args: dict[str, Any]) -> dict[str, Any]:
-    from core.models import Story
+    from core.models import Source, Story
     from core.services.evidence import get_story_claims_payload
 
     args = _ensure_dict(raw_args)
     _reject_unknown_keys(args, {"slug", "claim_id"})
     slug = _validated_slug(args, "slug", required=True)
     claim_id = _validated_str(args, "claim_id", max_len=120)
-    story = Story.objects.filter(slug=slug).first()
+    story = Story.objects.defer("embedding", "cascade_dag", "framing_matrix").filter(slug=slug).first()
     if not story:
         return {"error": f"Story '{slug}' not found"}
-    claims = get_story_claims_payload(story)
+    articles = list(
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related("source")
+        .defer("content", "embedding", "search_vector")
+        .order_by("published_date", "id")
+    )
+    claims = get_story_claims_payload(story, articles=articles)
     if claim_id:
         claims = [
             c for c in claims
@@ -1157,6 +1649,7 @@ def _tool_get_claim_evidence(raw_args: dict[str, Any]) -> dict[str, Any]:
 def _tool_get_source_profile(raw_args: dict[str, Any]) -> dict[str, Any]:
     from core.models import Source
     from core.services.evidence import build_source_profile
+    from core.services.track_record import get_publisher_track_record
 
     args = _ensure_dict(raw_args)
     _reject_unknown_keys(args, {"domain"})
@@ -1167,7 +1660,11 @@ def _tool_get_source_profile(raw_args: dict[str, Any]) -> dict[str, Any]:
     )
     if not source:
         return {"error": f"Source '{domain}' not found"}
-    return build_source_profile(source)
+    profile = build_source_profile(source)
+    if "track_record" not in profile:
+        pub_dom = profile.get("identity", {}).get("publisher_domain") or source.publisher_domain or domain
+        profile["track_record"] = get_publisher_track_record(pub_dom)
+    return profile
 
 
 def _tool_get_story_updates(raw_args: dict[str, Any]) -> dict[str, Any]:
@@ -1178,7 +1675,7 @@ def _tool_get_story_updates(raw_args: dict[str, Any]) -> dict[str, Any]:
     _reject_unknown_keys(args, {"slug", "since"})
     slug = _validated_slug(args, "slug", required=True)
     since_dt = _parse_iso_dt(args.get("since"), "since")
-    story = Story.objects.filter(slug=slug).first()
+    story = Story.objects.defer("embedding", "ai_summary", "cascade_dag", "framing_matrix").filter(slug=slug).first()
     if not story:
         return {"error": f"Story '{slug}' not found"}
     return compute_story_updates(story, since=since_dt)
@@ -1203,6 +1700,170 @@ def _tool_get_methodology(raw_args: dict[str, Any]) -> dict[str, Any]:
     return get_methodology()
 
 
+def _tool_get_story_trajectory(raw_args: dict[str, Any]) -> dict[str, Any]:
+    from core.lifecycle import get_story_trajectory
+    from core.models import Story
+
+    args = _ensure_dict(raw_args)
+    _reject_unknown_keys(args, {"slug"})
+    slug = _validated_slug(args, "slug", required=True)
+    story = (
+        Story.objects.only(
+            "id",
+            "slug",
+            "title",
+            "status",
+            "first_seen_at",
+            "last_updated_at",
+            "independent_count",
+            "original_reporting_count",
+            "belief",
+            "conflict_k",
+        )
+        .filter(slug=slug)
+        .first()
+    )
+    if not story:
+        return {"error": f"Story '{slug}' not found"}
+    return get_story_trajectory(story)
+
+
+def _tool_get_wire_track_record(raw_args: dict[str, Any]) -> dict[str, Any]:
+    from core.services.track_record import get_wire_track_record
+
+    args = _ensure_dict(raw_args)
+    _reject_unknown_keys(args, {"days", "region", "min_sample"})
+    days = _bounded_int(args, "days", default=30, minimum=1, maximum=365) or 30
+    region = _validated_str(args, "region", allowed_values=SUPPORTED_REGIONS, lower=True) or "global"
+    min_sample = _bounded_int(args, "min_sample", default=5, minimum=1, maximum=50) or 5
+    return get_wire_track_record(days=days, region=region, min_sample=min_sample)
+
+
+def _tool_get_story_cascade_and_framing(raw_args: dict[str, Any]) -> dict[str, Any]:
+    from core.cascade import build_story_cascade
+    from core.models import Source, Story
+    from core.services.epistemics import evaluate_story_epistemics
+    from core.services.framing import build_story_framing_matrix
+
+    args = _ensure_dict(raw_args)
+    _reject_unknown_keys(args, {"slug"})
+    slug = _validated_slug(args, "slug", required=True)
+    story = Story.objects.defer("embedding").filter(slug=slug).first()
+    if not story:
+        return {"error": f"Story '{slug}' not found"}
+
+    articles = list(
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related("source")
+        .defer("content", "embedding", "search_vector")
+        .order_by("published_date", "id")
+    )
+    art_dicts = project_articles_for_v7(articles)
+
+    stored_cascade = getattr(story, "cascade_dag", None)
+    if isinstance(stored_cascade, dict) and stored_cascade.get("schema_version"):
+        cascade = stored_cascade
+    else:
+        cascade = build_story_cascade(story, articles=art_dicts)
+
+    role_by_id = {
+        n["article_id"]: (n.get("cascade_role") or "", n.get("parent_article_id"), n.get("external_parent_id") or "")
+        for n in cascade.get("nodes", [])
+    }
+    for ad in art_dicts:
+        aid = ad["article_id"]
+        if aid in role_by_id:
+            c_role, p_id, ext_id = role_by_id[aid]
+            if not ad["cascade_role"] and c_role:
+                ad["cascade_role"] = c_role
+            if ad["cascade_parent_id"] is None and p_id is not None:
+                ad["cascade_parent_id"] = p_id
+            if ext_id:
+                ad["external_parent_id"] = ext_id
+
+    epistemic = (
+        evaluate_story_epistemics(story, articles=art_dicts)
+        if art_dicts
+        else derive_story_card_epistemic(story)
+    )
+
+    stored_framing = getattr(story, "framing_matrix", None)
+    if isinstance(stored_framing, dict) and stored_framing.get("schema_version"):
+        framing_matrix = stored_framing
+    else:
+        framing_matrix = build_story_framing_matrix(story, articles=art_dicts)
+
+    return {
+        "story_slug": story.slug,
+        "story_title": story.title,
+        "generated_at": timezone.now().isoformat(),
+        "methodology_version": METHODOLOGY_VERSION,
+        "epistemic": epistemic,
+        "cascade": cascade,
+        "framing_matrix": framing_matrix,
+    }
+
+
+def _tool_get_verification_receipt(raw_args: dict[str, Any]) -> dict[str, Any]:
+    from core.cascade import build_story_cascade
+    from core.models import Source, Story
+    from core.services.crypto_receipt import build_story_receipt
+    from core.services.epistemics import evaluate_story_epistemics
+    from core.services.evidence import get_coverage_health, get_story_claims_payload
+
+    args = _ensure_dict(raw_args)
+    _reject_unknown_keys(args, {"slug"})
+    slug = _validated_slug(args, "slug", required=True)
+    story = Story.objects.defer("embedding", "framing_matrix").filter(slug=slug).first()
+    if not story:
+        return {"error": f"Story '{slug}' not found"}
+
+    articles = list(
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related("source")
+        .defer("content", "embedding", "search_vector")
+        .order_by("published_date", "id")
+    )
+    art_dicts = project_articles_for_v7(articles)
+    stored_cascade = getattr(story, "cascade_dag", None)
+    cascade = (
+        stored_cascade
+        if isinstance(stored_cascade, dict) and stored_cascade.get("schema_version")
+        else build_story_cascade(story, articles=art_dicts)
+    )
+    role_by_id = {
+        n["article_id"]: (n.get("cascade_role") or "", n.get("parent_article_id"), n.get("external_parent_id") or "")
+        for n in cascade.get("nodes", [])
+    }
+    for ad in art_dicts:
+        aid = ad["article_id"]
+        if aid in role_by_id:
+            c_role, p_id, ext_id = role_by_id[aid]
+            if not ad["cascade_role"] and c_role:
+                ad["cascade_role"] = c_role
+            if ad["cascade_parent_id"] is None and p_id is not None:
+                ad["cascade_parent_id"] = p_id
+            if ext_id:
+                ad["external_parent_id"] = ext_id
+
+    claims = get_story_claims_payload(story, articles)
+    health = get_coverage_health()
+    epistemic = (
+        evaluate_story_epistemics(story, articles=art_dicts)
+        if art_dicts
+        else derive_story_card_epistemic(story)
+    )
+    eval_ts = getattr(story, "last_updated_at", None) or getattr(story, "first_seen_at", None)
+    return build_story_receipt(
+        story,
+        articles=art_dicts,
+        claims=claims,
+        coverage_health=health,
+        epistemic=epistemic,
+        evaluated_at=eval_ts,
+    )
+
+
 _TOOL_HANDLERS = {
     "get_wire_briefing": _tool_get_wire_briefing,
     "search_verified_stories": _tool_search_verified_stories,
@@ -1217,6 +1878,10 @@ _TOOL_HANDLERS = {
     "get_regional_briefing": _tool_get_regional_briefing,
     "get_corrections_and_retractions": _tool_get_corrections_and_retractions,
     "get_methodology": _tool_get_methodology,
+    "get_story_trajectory": _tool_get_story_trajectory,
+    "get_wire_track_record": _tool_get_wire_track_record,
+    "get_story_cascade_and_framing": _tool_get_story_cascade_and_framing,
+    "get_verification_receipt": _tool_get_verification_receipt,
 }
 
 
@@ -1470,6 +2135,12 @@ class MCPServer:
             return _tool_list_source_trust({})
         if uri == "ultranews://methodology/current":
             return _tool_get_methodology({})
+        if uri == "ultranews://track-record/current":
+            return _tool_get_wire_track_record({})
+        if uri == "ultranews://issuer/keys":
+            from core.services.crypto_receipt import get_issuer_jwks
+
+            return get_issuer_jwks()
 
         for pattern, kind in _RESOURCE_TEMPLATE_PATTERNS:
             m = pattern.match(uri)
@@ -1482,6 +2153,10 @@ class MCPServer:
                 return _tool_compare_newsroom_coverage({"slug": ident})
             if kind == "timeline":
                 return _tool_get_event_timeline({"slug": ident})
+            if kind == "trajectory":
+                return _tool_get_story_trajectory({"slug": ident})
+            if kind == "receipt":
+                return _tool_get_verification_receipt({"slug": ident})
             if kind == "source_profile":
                 return _tool_get_source_profile({"domain": ident})
         return None

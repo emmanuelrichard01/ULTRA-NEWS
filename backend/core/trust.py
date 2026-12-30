@@ -7,57 +7,85 @@ from core.models import Source, Story
 logger = logging.getLogger(__name__)
 
 
+NON_ORIGIN_CASCADE_ROLES = (
+    "secondary_citation",
+    "syndicated_wire_copy",
+    "retracted",
+)
+
+
 def compute_trust_graph():
     """
     Compute the Trust Graph for all sources — evidence-based reputation rather
     than static tiers.
 
-    Two metrics per source:
-      corroboration_rate    % of its articles that landed in a Corroborated story
-      articles_broken_first # of Corroborated stories where it reported first
+    Metrics per source:
+      corroboration_rate       % of its articles that landed in a Corroborated story
+      articles_broken_first    # of Corroborated stories where it reported first
+                               with original reporting (never wire reprints or
+                               secondary citations)
+      original_reporting_rate  % of its clustered articles classified as original
 
-    Aggregated in the database. The previous version looped every Source, pulled
-    every one of its Articles into Python, and counted in a for-loop — so the
-    nightly task's memory and query cost grew linearly with the entire archive.
+    Aggregated in the database over scalar projections only — never touches
+    Article.content, Article.embedding, or Article.search_vector.
     """
     logger.info("Computing trust graph...")
 
     corroborated = Q(articles__story__status=Story.Status.CORROBORATED)
     clustered = Q(articles__story__isnull=False)
-    original_clustered = clustered & Q(articles__is_syndicated=False)
+    original_clustered = (
+        clustered
+        & Q(articles__is_syndicated=False)
+        & ~Q(articles__cascade_role__in=("syndicated_wire_copy", "retracted"))
+    )
+    true_broken_first = (
+        corroborated
+        & Q(articles__is_primary_source=True, articles__is_syndicated=False)
+        & ~Q(articles__cascade_role__in=NON_ORIGIN_CASCADE_ROLES)
+    )
 
-    sources = Source.objects.annotate(
-        total_articles=Count('articles', distinct=True),
-        clustered_articles=Count('articles', filter=clustered, distinct=True),
-        original_articles=Count('articles', filter=original_clustered, distinct=True),
-        corroborated_articles=Count('articles', filter=corroborated, distinct=True),
-        broken_first=Count(
-            'articles',
-            filter=corroborated & Q(articles__is_primary_source=True),
-            distinct=True,
-        ),
-    ).only('id', 'corroboration_rate', 'articles_broken_first', 'original_reporting_rate')
+    rows = list(
+        Source.objects.annotate(
+            total_articles=Count("articles", distinct=True),
+            clustered_articles=Count("articles", filter=clustered, distinct=True),
+            original_articles=Count("articles", filter=original_clustered, distinct=True),
+            corroborated_articles=Count("articles", filter=corroborated, distinct=True),
+            broken_first=Count("articles", filter=true_broken_first, distinct=True),
+        ).values(
+            "id",
+            "total_articles",
+            "clustered_articles",
+            "original_articles",
+            "corroborated_articles",
+            "broken_first",
+        )
+    )
 
-    to_update = []
-    for source in sources:
-        if not source.total_articles:
+    to_update: list[Source] = []
+    for row in rows:
+        total = row["total_articles"]
+        if not total:
             continue
-        source.corroboration_rate = (
-            source.corroborated_articles / source.total_articles
-        ) * 100.0
-        source.articles_broken_first = source.broken_first
-        if source.clustered_articles:
-            source.original_reporting_rate = (
-                source.original_articles / source.clustered_articles
-            ) * 100.0
-        else:
-            source.original_reporting_rate = 100.0
-        to_update.append(source)
+        corrob_rate = (row["corroborated_articles"] / total) * 100.0
+        clustered_total = row["clustered_articles"]
+        orig_rate = (
+            (row["original_articles"] / clustered_total) * 100.0
+            if clustered_total
+            else 100.0
+        )
+        to_update.append(
+            Source(
+                id=row["id"],
+                corroboration_rate=corrob_rate,
+                articles_broken_first=row["broken_first"],
+                original_reporting_rate=orig_rate,
+            )
+        )
 
     if to_update:
         Source.objects.bulk_update(
             to_update,
-            ['corroboration_rate', 'articles_broken_first', 'original_reporting_rate'],
+            ["corroboration_rate", "articles_broken_first", "original_reporting_rate"],
             batch_size=200,
         )
 

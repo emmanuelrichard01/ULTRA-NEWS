@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import { GlassSlidingLens } from '@/components/LiquidGlass';
 import SourceLogo from '@/components/SourceLogo';
+import { EpistemicGauge } from './EpistemicGauge';
 import type { StoryClaimItem } from '@/lib/types';
 
 /**
@@ -296,28 +297,38 @@ export default function ClaimLedger({ claims }: { claims?: StoryClaimItem[] }) {
           const isExpanded = Boolean(openIds[claim.claim_id]);
           return (
             <li key={claim.claim_id} className="py-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`font-data rounded-[var(--radius-chip)] border px-2 py-0.5 text-[11px] font-medium ${meta.border} ${meta.bg} ${meta.text}`}
-                >
-                  {meta.label}
-                </span>
-                <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-                  Evidence: <strong className="font-medium text-[var(--foreground-muted)]">{claim.evidence_strength}</strong>
-                </span>
-                <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
-                  · {claim.independence_group_count}{' '}
-                  {claim.independence_group_count === 1 ? 'reporting origin' : 'reporting origins'}
-                </span>
-                {claim.primary_source_only && (
-                  <span className="font-data rounded-[var(--radius-chip)] border border-[var(--accent-secondary)]/40 bg-[var(--accent-secondary)]/10 px-2 py-0.5 text-[10.5px] text-[var(--accent-secondary)]">
-                    Official / attributed only
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`font-data rounded-[var(--radius-chip)] border px-2 py-0.5 text-[11px] font-medium ${meta.border} ${meta.bg} ${meta.text}`}
+                  >
+                    {meta.label}
                   </span>
-                )}
-                {claim.sensitive_category && (
-                  <span className="font-data rounded-[var(--radius-chip)] border border-[var(--border-strong)] px-2 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
-                    High-impact: {claim.sensitive_category.replace(/_/g, ' ')}
+                  <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
+                    Evidence: <strong className="font-medium text-[var(--foreground-muted)]">{claim.evidence_strength}</strong>
                   </span>
+                  <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                    · {claim.independence_group_count}{' '}
+                    {claim.independence_group_count === 1 ? 'reporting origin' : 'reporting origins'}
+                  </span>
+                  {claim.primary_source_only && (
+                    <span className="font-data rounded-[var(--radius-chip)] border border-[var(--accent-secondary)]/40 bg-[var(--accent-secondary)]/10 px-2 py-0.5 text-[10.5px] text-[var(--accent-secondary)]">
+                      Official / attributed only
+                    </span>
+                  )}
+                  {claim.sensitive_category && (
+                    <span className="font-data rounded-[var(--radius-chip)] border border-[var(--border-strong)] px-2 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
+                      High-impact: {claim.sensitive_category.replace(/_/g, ' ')}
+                    </span>
+                  )}
+                </div>
+
+                {claim.epistemic && (
+                  <EpistemicGauge
+                    opinion={claim.epistemic}
+                    variant="compact"
+                    className="w-40 shrink-0"
+                  />
                 )}
               </div>
 

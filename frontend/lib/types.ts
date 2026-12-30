@@ -41,6 +41,10 @@ export interface StoryDetail {
   /** Optional parent developing Storyline slug (V6 two-level ontology). */
   storyline_slug?: string | null;
   storyline_title?: string | null;
+  /** V7: Hierarchical Subjective Logic opinion & Dempster conflict mass. */
+  epistemic?: EpistemicOpinion | null;
+  /** V7: SHA-256 hex digest of the canonical verification receipt payload. */
+  proof_hash?: string | null;
 }
 
 export interface StorylineSummary {
@@ -102,6 +106,10 @@ export interface StoryArticle {
   independence_group_id?: string | null;
   version_count?: number;
   content_kind?: 'report' | 'digest' | 'live_blog' | 'commentary' | 'gallery' | string;
+  /** V7: Causal information cascade role assigned by core/cascade.py. */
+  cascade_role?: CascadeRole | null;
+  /** V7: Upstream parent article ID for wire reprints or cited secondary pickups. */
+  cascade_parent_id?: number | null;
   source: {
     name: string;
     publisher?: string;
@@ -171,6 +179,8 @@ export interface StoryClaimItem {
   limitations: string[];
   methodology_version: string;
   evidence: ClaimEvidenceLink[];
+  /** V7: Claim-level Subjective Logic opinion & Dempster conflict mass. */
+  epistemic?: EpistemicOpinion | null;
 }
 
 export interface NewsroomComparisonEntry {
@@ -326,6 +336,14 @@ export interface StoryDetailFull extends Omit<StoryDetail, 'sources' | 'image_ur
   spoken_segments?: SpokenSegment[];
   storyline?: StorylineSummary | null;
   storyline_stories?: StorylineSiblingStory[];
+  /** V7: Directed information cascade & scoop-origin DAG. */
+  cascade?: StoryCascade | null;
+  /** V7: Deterministic cross-newsroom framing, omission & numeric discrepancy matrix. */
+  framing_matrix?: FramingOmissionMatrixData | null;
+  /** V7: Longitudinal corroboration trajectory milestones from StoryStatusEvent. */
+  trajectory?: StoryTrajectory | null;
+  /** V7: Ed25519-signed RFC 9162 Merkle verification receipt. */
+  verification_receipt?: VerificationReceipt | null;
 }
 
 // ==========================================================================
@@ -548,6 +566,8 @@ export interface VerificationSubClaim {
   independence_group_count: number;
   primary_source_only?: boolean;
   evidence_sample?: ClaimEvidenceLink[];
+  /** V7: Sub-claim Subjective Logic opinion & conflict mass. */
+  epistemic?: EpistemicOpinion | null;
 }
 
 export interface VerificationStoryMatch {
@@ -584,6 +604,12 @@ export interface ClaimVerificationResult {
   methodology_version: string;
   lead_match: VerificationStoryMatch | null;
   related_matches: VerificationStoryMatch[];
+  /** V7: Aggregate Subjective Logic opinion & Dempster conflict mass. */
+  epistemic?: EpistemicOpinion | null;
+  /** V7: Ed25519-signed RFC 9162 verification receipt for this claim check. */
+  verification_receipt?: VerificationReceipt | null;
+  /** V7: SHA-256 hex digest of the canonical verification receipt payload. */
+  proof_hash?: string | null;
 }
 
 export interface SourceProfile {
@@ -621,6 +647,8 @@ export interface SourceProfile {
     last_success_at: string | null;
     last_error: string;
   };
+  /** V7: Rolling empirical-Bayes & Wilson CI publisher track-record slice. */
+  track_record?: PublisherTrackRecord | null;
 }
 
 export interface CorrectionRecord {
@@ -663,3 +691,353 @@ export interface MethodologyResponse {
   };
   known_limitations: string[];
 }
+
+// ==========================================================================
+// V7 Frontier Contracts: Epistemics, Cascade DAG, Framing Matrix, Trajectory,
+// Cryptographic Verification Receipts, and Rolling Public Track Record
+// ==========================================================================
+
+export interface EpistemicOriginContribution {
+  group_id: string;
+  domain: string;
+  outlet_name: string;
+  source_role: string;
+  cascade_role: string;
+  alpha: number;
+  belief: number;
+  disbelief: number;
+  uncertainty: number;
+}
+
+/**
+ * Hierarchical Subjective Logic binomial opinion (b + d + u = 1) paired with
+ * exact binary-frame Dempster conflict mass K (never normalized away).
+ */
+export interface EpistemicOpinion {
+  belief: number;
+  disbelief: number;
+  uncertainty: number;
+  conflict_k: number;
+  effective_origins: number;
+  projected_probability: number;
+  label: string;
+  methodology?: string;
+  origin_contributions?: EpistemicOriginContribution[];
+}
+
+export type CascadeRole =
+  | 'primary_origin'
+  | 'true_origin'
+  | 'independent_corroborator'
+  | 'secondary_citation'
+  | 'syndicated_wire_copy'
+  | 'retracted'
+  | string;
+
+export interface CascadeExternalOrigin {
+  id: string;
+  name: string;
+  domain?: string | null;
+  cited_by_article_ids: number[];
+}
+
+export interface CascadeNode {
+  article_id: number;
+  domain: string;
+  outlet_name: string;
+  parent_organization?: string | null;
+  title: string;
+  url: string;
+  published_at: string | null;
+  lag_seconds: number;
+  cascade_role: CascadeRole;
+  parent_article_id: number | null;
+  external_parent_id: string | null;
+  wire_credit: string | null;
+  containment_score: number;
+  evidence_cue: string;
+}
+
+export interface CascadeEdge {
+  from_id: string | number;
+  to_id: string | number;
+  relation:
+    | 'syndicated_wire_copy'
+    | 'secondary_citation'
+    | 'external_citation'
+    | 'shared_parent'
+    | 'independent_corroboration'
+    | string;
+  weight: number;
+  cue: string;
+}
+
+export interface StoryCascade {
+  schema_version: string;
+  true_origin_article_id: number | null;
+  external_origins: CascadeExternalOrigin[];
+  nodes: CascadeNode[];
+  edges: CascadeEdge[];
+  collapsed_wire_count: number;
+  independent_origin_count: number;
+}
+
+export interface FramingDeskInfo {
+  article_id: number;
+  domain: string;
+  outlet_name: string;
+  region: string;
+  scope: 'headline_and_lead' | 'full_body' | string;
+  word_count: number;
+  jsd_from_mean: number;
+  hedging_index: number;
+}
+
+export type FramingCellStatus =
+  | 'foregrounded'
+  | 'mentioned'
+  | 'hedged'
+  | 'omitted'
+  | 'not_comparable'
+  | string;
+
+export interface FramingEntityCell {
+  status: FramingCellStatus;
+  salience: number;
+  snippet: string;
+}
+
+export interface FramingEntityRow {
+  entity: string;
+  mean_salience: number;
+  desk_count: number;
+  omission_flagged: boolean;
+  cells: Record<string, FramingEntityCell>;
+}
+
+export interface RegionalFramingSplit {
+  region_a: string;
+  region_b: string;
+  jsd: number;
+  only_in_a: string[];
+  only_in_b: string[];
+}
+
+export interface NumericDiscrepancyValue {
+  domain: string;
+  outlet_name: string;
+  raw: string;
+  normalized: number;
+  low_bound?: number | null;
+  high_bound?: number | null;
+  snippet: string;
+}
+
+export interface NumericDiscrepancyItem {
+  anchor: string;
+  unit_class: string;
+  relative_spread: number;
+  values: NumericDiscrepancyValue[];
+}
+
+export interface FramingOmissionMatrixData {
+  schema_version: string;
+  comparison_scope: 'headline_and_lead' | 'full_body' | 'mixed' | string;
+  cluster_jsd_mean: number;
+  regional_divergence: RegionalFramingSplit[];
+  desks: FramingDeskInfo[];
+  entities: FramingEntityRow[];
+  numeric_discrepancies: NumericDiscrepancyItem[];
+}
+
+export type StoryStatusEventType =
+  | 'created'
+  | 'developing'
+  | 'corroborated'
+  | 'primary_added'
+  | 'dispute_detected'
+  | 'correction'
+  | 'merged'
+  | 'split'
+  | string;
+
+export interface StoryStatusEventItem {
+  id: number;
+  event_type: StoryStatusEventType;
+  from_status: string;
+  to_status: string;
+  independent_count: number;
+  original_reporting_count: number;
+  belief: number;
+  conflict_k: number;
+  trigger_domain: string;
+  trigger_outlet: string;
+  note: string;
+  created_at: string;
+}
+
+export interface StoryTrajectory {
+  story_slug: string;
+  current_status: 'wire' | 'developing' | 'corroborated' | string;
+  time_to_confirm_minutes: number | null;
+  time_to_corroborate_minutes: number | null;
+  has_primary_source: boolean;
+  has_dispute: boolean;
+  has_correction: boolean;
+  events: StoryStatusEventItem[];
+}
+
+export interface ReceiptLeaf {
+  kind: 'article' | 'claim' | 'coverage_health' | 'epistemic' | 'metadata' | string;
+  id: string;
+  data: Record<string, unknown>;
+  leaf_hash: string;
+}
+
+export interface VerificationReceiptPayload {
+  schema_version: string;
+  subject_type: 'story' | 'claim_verification' | string;
+  subject_id: string;
+  story_slug?: string | null;
+  title?: string | null;
+  claim?: string | null;
+  evaluated_at: string;
+  methodology_version: string;
+  epistemic?: EpistemicOpinion | null;
+  coverage_health?: {
+    healthy_sources: number;
+    degraded_sources: string[];
+    active_sources?: number;
+    sources_incomplete?: boolean;
+  } | null;
+  merkle_root: string;
+  leaf_count: number;
+  [key: string]: unknown;
+}
+
+export interface VerificationReceipt {
+  schema_version: string;
+  receipt_id: string;
+  issued_at: string;
+  methodology_version: string;
+  key_id: string;
+  signature_algorithm: 'Ed25519' | 'EdDSA' | string;
+  merkle_root: string;
+  proof_hash: string;
+  signature: string;
+  public_key?: string | null;
+  issuer_jwks_url?: string | null;
+  payload: VerificationReceiptPayload;
+  leaves: ReceiptLeaf[];
+}
+
+export interface ReceiptVerificationResult {
+  valid: boolean;
+  merkle_valid: boolean;
+  proof_hash_valid: boolean;
+  signature_valid: boolean;
+  key_id: string;
+  leaf_count: number;
+  errors: string[];
+}
+
+export interface IssuerJwk {
+  kid: string;
+  kty: 'OKP' | string;
+  crv: 'Ed25519' | string;
+  x: string;
+  use?: 'sig' | string;
+  alg?: 'EdDSA' | string;
+  status?: 'active' | 'retired' | string;
+  valid_from?: string | null;
+  valid_until?: string | null;
+}
+
+export interface IssuerJwks {
+  issuer?: string;
+  schema_version?: string;
+  keys: IssuerJwk[];
+}
+
+export interface LatencyQuantiles {
+  p25: number | null;
+  p50: number | null;
+  p75: number | null;
+  p90: number | null;
+  sample_size: number;
+}
+
+export interface TrackRecordFunnel {
+  total_stories: number;
+  single_source_count: number;
+  confirmed_count: number;
+  corroborated_count: number;
+  confirmed_conversion_pct: number;
+  corroborated_conversion_pct: number;
+  wire_reprint_share_pct: number;
+  primary_backed_count: number;
+  primary_backed_pct: number;
+  disputed_stories_count: number;
+  corrections_logged_count: number;
+  post_corroboration_stability_pct: number;
+  median_minutes_to_confirm?: number | null;
+  median_minutes_to_corroborate?: number | null;
+}
+
+export interface TrackRecordTransition {
+  id: number;
+  story_slug: string;
+  story_title: string;
+  event_type: StoryStatusEventType;
+  from_status: string;
+  to_status: string;
+  independent_count: number;
+  original_reporting_count: number;
+  belief: number;
+  conflict_k: number;
+  trigger_domain: string;
+  trigger_outlet: string;
+  note: string;
+  created_at: string;
+}
+
+export interface PublisherTrackRecord {
+  name: string;
+  publisher_domain: string;
+  parent_organization?: string | null;
+  region: string;
+  source_role?: string;
+  broken_first_total: number;
+  broken_first_confirmed: number;
+  broken_first_corroborated: number;
+  /** Null when `broken_first_total < min_sample` (epistemic sample-size guard). */
+  break_first_confirmation_rate: number | null;
+  /** Empirical-Bayes shrunken confirmation rate (tau = 15). */
+  eb_confirmation_rate: number;
+  wilson_ci_low: number | null;
+  wilson_ci_high: number | null;
+  low_sample: boolean;
+  median_lead_minutes: number | null;
+  original_reporting_rate: number;
+  correction_count: number;
+  retraction_count: number;
+  total_articles_window: number;
+  clustered_articles?: number;
+}
+
+export interface TrackRecordResponse {
+  generated_at: string;
+  methodology_version: string;
+  window_days: number;
+  region: string;
+  min_sample: number;
+  funnel: TrackRecordFunnel;
+  latency: {
+    confirm_minutes: LatencyQuantiles;
+    corroborate_minutes: LatencyQuantiles;
+  };
+  recent_transitions: TrackRecordTransition[];
+  publishers: PublisherTrackRecord[];
+  disclaimer: string;
+}
+

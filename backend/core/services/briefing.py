@@ -400,9 +400,9 @@ def build_briefing(
         get_coverage_health,
     )
 
-    region_norm = (region or "global").strip().lower()
-    if region_norm not in SUPPORTED_REGIONS:
-        region_norm = "global"
+    raw_region = (region or "global").strip().lower()
+    region_is_supported = raw_region in SUPPORTED_REGIONS
+    region_norm = raw_region if region_is_supported else "global"
     topic_norm = (topic or "").strip().lower() or None
     effective_limit = (
         max(1, min(25, int(limit))) if limit is not None else BRIEFING_STORIES
@@ -412,6 +412,13 @@ def build_briefing(
         max(1, min(168, int(window_hours)))
         if window_hours is not None else WINDOW_HOURS
     )
+    is_canonical_edition = (
+        region_is_supported
+        and topic_norm is None
+        and (window_hours is None or requested_window == WINDOW_HOURS)
+        and (limit is None or effective_limit == BRIEFING_STORIES)
+    )
+
     stories = _window_stories(
         requested_window,
         region=region_norm,
@@ -475,22 +482,24 @@ def build_briefing(
                     return snap_payload
         return cached
 
-    # Cross-process L2 cache in Postgres.
-    try:
-        from core.models import BriefingSnapshot
+    # Cross-process L2 cache in Postgres (canonical editions only so ad-hoc
+    # MCP/API filter permutations never bloat Neon with 45 KB JSONB rows).
+    if is_canonical_edition:
+        try:
+            from core.models import BriefingSnapshot
 
-        cutoff = timezone.now() - timedelta(seconds=CACHE_SECONDS)
-        snapshot = (
-            BriefingSnapshot.objects.filter(cache_key=key, created_at__gte=cutoff)
-            .values_list("payload", flat=True)
-            .first()
-        )
-        if snapshot:
-            with contextlib.suppress(Exception):
-                cache.set(key, snapshot, timeout=CACHE_SECONDS)
-            return snapshot
-    except Exception:  # noqa: BLE001
-        pass
+            cutoff = timezone.now() - timedelta(seconds=CACHE_SECONDS)
+            snapshot = (
+                BriefingSnapshot.objects.filter(cache_key=key, created_at__gte=cutoff)
+                .values_list("payload", flat=True)
+                .first()
+            )
+            if snapshot:
+                with contextlib.suppress(Exception):
+                    cache.set(key, snapshot, timeout=CACHE_SECONDS)
+                return snapshot
+        except Exception:  # noqa: BLE001
+            pass
 
     items = _story_payload(stories)
     watch = _story_payload(_watch_stories(set(ids)))
@@ -565,65 +574,66 @@ def build_briefing(
 
     # Reuse synthesized audio on global edition when the story set matches,
     # AND compute "What changed since the previous briefing" against the most
-    # recent distinct snapshot for the same edition.
+    # recent distinct snapshot for the same canonical edition.
     inherited_audio = None
     previous_for_diff = None
-    with contextlib.suppress(Exception):
-        from core.models import BriefingSnapshot
+    if is_canonical_edition:
+        with contextlib.suppress(Exception):
+            from core.models import BriefingSnapshot
 
-        if is_default_global:
-            recent_cutoff = timezone.now() - timedelta(hours=6)
-            prev_payload = (
-                BriefingSnapshot.objects.filter(
-                    cache_key__startswith="briefing:v1:",
-                    cache_key__endswith=f":{digest}",
-                    created_at__gte=recent_cutoff,
-                )
-                .order_by("-created_at")
-                .values_list("payload", flat=True)
-                .first()
-            )
-            if prev_payload and (prev_payload.get("audio") or {}).get("url"):
-                inherited_audio = dict(prev_payload["audio"])
-            else:
-                # Stories rotate hourly; keep serving the latest studio recording
-                # from the last 12h with an explicit prior-edition marker until
-                # the next scheduled pipeline run synthesizes fresh audio.
-                fallback_cutoff = timezone.now() - timedelta(hours=12)
-                for snap_payload in (
+            if is_default_global:
+                recent_cutoff = timezone.now() - timedelta(hours=6)
+                prev_payload = (
                     BriefingSnapshot.objects.filter(
                         cache_key__startswith="briefing:v1:",
-                        created_at__gte=fallback_cutoff,
+                        cache_key__endswith=f":{digest}",
+                        created_at__gte=recent_cutoff,
                     )
                     .order_by("-created_at")
-                    .values_list("payload", flat=True)[:10]
-                ):
-                    audio_obj = (snap_payload or {}).get("audio")
-                    if isinstance(audio_obj, dict) and audio_obj.get("url"):
-                        inherited_audio = {
-                            **audio_obj,
-                            "is_previous_edition": True,
-                            "recorded_at": audio_obj.get("recorded_at")
-                            or snap_payload.get("generated_at"),
-                        }
-                        break
+                    .values_list("payload", flat=True)
+                    .first()
+                )
+                if prev_payload and (prev_payload.get("audio") or {}).get("url"):
+                    inherited_audio = dict(prev_payload["audio"])
+                else:
+                    # Stories rotate hourly; keep serving the latest studio recording
+                    # from the last 12h with an explicit prior-edition marker until
+                    # the next scheduled pipeline run synthesizes fresh audio.
+                    fallback_cutoff = timezone.now() - timedelta(hours=12)
+                    for snap_payload in (
+                        BriefingSnapshot.objects.filter(
+                            cache_key__startswith="briefing:v1:",
+                            created_at__gte=fallback_cutoff,
+                        )
+                        .order_by("-created_at")
+                        .values_list("payload", flat=True)[:10]
+                    ):
+                        audio_obj = (snap_payload or {}).get("audio")
+                        if isinstance(audio_obj, dict) and audio_obj.get("url"):
+                            inherited_audio = {
+                                **audio_obj,
+                                "is_previous_edition": True,
+                                "recorded_at": audio_obj.get("recorded_at")
+                                or snap_payload.get("generated_at"),
+                            }
+                            break
 
-            previous_for_diff = (
-                BriefingSnapshot.objects.filter(cache_key__startswith="briefing:v1:")
-                .exclude(cache_key=key)
-                .order_by("-created_at")
-                .values_list("payload", flat=True)
-                .first()
-            )
-        else:
-            prefix = f"briefing:v2:{region_norm}:{topic_norm or 'all'}:"
-            previous_for_diff = (
-                BriefingSnapshot.objects.filter(cache_key__startswith=prefix)
-                .exclude(cache_key=key)
-                .order_by("-created_at")
-                .values_list("payload", flat=True)
-                .first()
-            )
+                previous_for_diff = (
+                    BriefingSnapshot.objects.filter(cache_key__startswith="briefing:v1:")
+                    .exclude(cache_key=key)
+                    .order_by("-created_at")
+                    .values_list("payload", flat=True)
+                    .first()
+                )
+            else:
+                prefix = f"briefing:v2:{region_norm}:all:"
+                previous_for_diff = (
+                    BriefingSnapshot.objects.filter(cache_key__startswith=prefix)
+                    .exclude(cache_key=key)
+                    .order_by("-created_at")
+                    .values_list("payload", flat=True)
+                    .first()
+                )
 
     coverage_health = {}
     with contextlib.suppress(Exception):
@@ -658,22 +668,28 @@ def build_briefing(
 
     with contextlib.suppress(Exception):
         cache.set(key, briefing, timeout=CACHE_SECONDS)
-    with contextlib.suppress(Exception):
-        from core.models import BriefingSnapshot
+    if is_canonical_edition:
+        with contextlib.suppress(Exception):
+            from django.conf import settings as django_settings
 
-        BriefingSnapshot.objects.update_or_create(
-            cache_key=key,
-            defaults={
-                "window_hours": window,
-                "synthesis_type": synthesis_type,
-                "model": model or "",
-                "payload": briefing,
-            },
-        )
-        # Keep the snapshot table bounded to a rolling 7 days (~168 tiny rows).
-        BriefingSnapshot.objects.filter(
-            created_at__lt=timezone.now() - timedelta(days=7)
-        ).delete()
+            from core.models import BriefingSnapshot
+
+            BriefingSnapshot.objects.update_or_create(
+                cache_key=key,
+                defaults={
+                    "window_hours": window,
+                    "synthesis_type": synthesis_type,
+                    "model": model or "",
+                    "payload": briefing,
+                },
+            )
+            snap_days = int(
+                getattr(django_settings, "RETENTION_BRIEFING_SNAPSHOT_DAYS", 3)
+            )
+            if snap_days > 0:
+                BriefingSnapshot.objects.filter(
+                    created_at__lt=timezone.now() - timedelta(days=snap_days)
+                ).delete()
     return briefing
 
 

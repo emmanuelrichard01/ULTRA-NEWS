@@ -45,8 +45,8 @@ _embedding_model = None
 def get_embedding_model():
     global _embedding_model
     if _embedding_model is None and TextEmbedding is not None:
-        # 384-dimensional efficient model
-        _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+        # 384-dimensional efficient model; threads=2 bounds ONNX arena RAM on 512 MB hosts.
+        _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5", threads=2)
     return _embedding_model
 
 
@@ -199,19 +199,44 @@ class EmbeddingScorer:
         return float(np.dot(a, b) / (norm_a * norm_b))
 
 
-def compute_tier(independent_count: int, velocity: float, has_primary_source: bool) -> str:
+def compute_tier(
+    independent_count: int,
+    velocity: float,
+    has_primary_source: bool,
+    *,
+    original_reporting_count: int | None = None,
+    effective_origins: float | None = None,
+    conflict_k: float = 0.0,
+) -> str:
     """
-    Compute the Tier (Status) of a Story based on independent source count.
+    Compute the Tier (Status) of a Story gated on independent original
+    reporting origins rather than raw syndicated wire-reprint counts.
 
-    Rules (STRICT — independent_count is the ONLY promotion signal):
-      - 3+ independent domains → CORROBORATED (Reporting feed)
-      - 2 independent domains  → DEVELOPING (Developing feed)
-      - 1 source               → WIRE (The Wire feed)
+    Rules:
+      - 3+ independent original origins (or `effective_origins >= 2.6`) with
+        `conflict_k < 0.35` -> CORROBORATED (Reporting feed)
+      - 2+ independent original origins (or `effective_origins >= 1.5`, or
+        3+ origins held under active dispute `conflict_k >= 0.35`) -> DEVELOPING
+      - 1 origin (including 3+ newspapers reprinting one AP wire) -> WIRE
+
+    Backward compatibility: 3-argument callers omitting both
+    `original_reporting_count` and `effective_origins` evaluate
+    `independent_count` directly.
     """
-    if independent_count >= 3:
+    if original_reporting_count is None and effective_origins is None:
+        if independent_count >= 3:
+            return Story.Status.CORROBORATED
+        if independent_count >= 2:
+            return Story.Status.DEVELOPING
+        return Story.Status.WIRE
+
+    orig = independent_count if original_reporting_count is None else int(original_reporting_count)
+    eff = float(orig) if effective_origins is None else float(effective_origins)
+
+    if (orig >= 3 or eff >= 2.6) and float(conflict_k or 0.0) < 0.35:
         return Story.Status.CORROBORATED
 
-    if independent_count >= 2:
+    if orig >= 2 or eff >= 1.5:
         return Story.Status.DEVELOPING
 
     return Story.Status.WIRE
@@ -289,8 +314,11 @@ _STORY_ONLY_FIELDS = (
     'id', 'title', 'slug', 'summary', 'first_seen_at', 'last_updated_at',
     'source_count', 'independent_count', 'original_reporting_count',
     'synthesis_status', 'synthesis_source_count', 'synthesis_independent_count',
-    'synthesized_at', 'status', 'embedding',
+    'synthesized_at', 'status', 'belief', 'disbelief', 'uncertainty',
+    'conflict_k', 'effective_origins', 'embedding',
 )
+
+_STORY_NO_EMBEDDING_FIELDS = tuple(f for f in _STORY_ONLY_FIELDS if f != 'embedding')
 
 
 def _candidate_stories(article: Article, use_ann: bool):
@@ -312,7 +340,7 @@ def _candidate_stories(article: Article, use_ann: bool):
             .order_by('_distance')[:ANN_CANDIDATE_LIMIT]
         )
 
-    return qs.only('id', 'title', 'first_seen_at', 'last_updated_at', 'embedding')
+    return qs.only(*_STORY_NO_EMBEDDING_FIELDS)
 
 
 def _candidate_stories_hybrid(article: Article) -> list[_HybridCandidate]:
@@ -452,16 +480,18 @@ def _recount_cluster(story: Story) -> tuple[int, int, bool]:
     Recompute (source_count, independent_count, has_primary_source) from the DB.
 
     independent_count is the number of distinct *publishers*, not distinct feed
-    URLs.
+    URLs, excluding retracted articles (`cascade_role='retracted'`).
     """
     rows = story.articles.values_list(
-        'source__publisher_domain', 'source__url', 'source__source_type'
+        'source__publisher_domain', 'source__url', 'source__source_type', 'cascade_role'
     )
     publishers = set()
     has_primary = False
     total = 0
-    for domain, url, source_type in rows:
+    for domain, url, source_type, cascade_role in rows:
         total += 1
+        if (cascade_role or "") == "retracted":
+            continue
         publishers.add(domain or url)
         if source_type == 'primary':
             has_primary = True
@@ -842,17 +872,32 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 previous_status = best_match.status
 
                 source_count, independent_count, primary_found = _recount_cluster(best_match)
+                from core.lifecycle import record_story_transition
+                from core.models import Source, StoryStatusEvent
+                from core.services.epistemics import evaluate_story_epistemics
                 from core.syndication import refresh_cluster_syndication
 
                 original_reporting_count = refresh_cluster_syndication(best_match)
+                epistemic = evaluate_story_epistemics(best_match)
+
                 best_match.source_count = source_count
                 best_match.independent_count = independent_count
                 best_match.original_reporting_count = original_reporting_count
+                best_match.belief = float(epistemic["belief"])
+                best_match.disbelief = float(epistemic["disbelief"])
+                best_match.uncertainty = float(epistemic["uncertainty"])
+                best_match.conflict_k = float(epistemic["conflict_k"])
+                best_match.effective_origins = float(epistemic["effective_origins"])
                 best_match.velocity_score = compute_velocity(
                     independent_count, best_match.first_seen_at
                 )
                 best_match.status = compute_tier(
-                    independent_count, best_match.velocity_score, primary_found
+                    independent_count,
+                    best_match.velocity_score,
+                    primary_found,
+                    original_reporting_count=original_reporting_count,
+                    effective_origins=best_match.effective_origins,
+                    conflict_k=best_match.conflict_k,
                 )
                 _update_centroid(best_match, article)
 
@@ -860,6 +905,7 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
 
                 update_fields = [
                     'source_count', 'independent_count', 'original_reporting_count',
+                    'belief', 'disbelief', 'uncertainty', 'conflict_k', 'effective_origins',
                     'velocity_score', 'status', 'embedding', 'last_updated_at',
                 ]
                 if (
@@ -874,6 +920,57 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 best_match.update_primary_source()
                 refresh_story_topics(best_match)
 
+                # Record immutable V7 corroboration trajectory transitions
+                outlet_label = getattr(article.source, "name", "") or "independent outlet"
+                if (
+                    best_match.status == Story.Status.DEVELOPING
+                    and previous_status != Story.Status.DEVELOPING
+                ):
+                    record_story_transition(
+                        best_match,
+                        StoryStatusEvent.EventType.DEVELOPING,
+                        from_status=previous_status,
+                        to_status=Story.Status.DEVELOPING,
+                        trigger_article=article,
+                        note=f"2nd independent origin confirmed ({outlet_label})",
+                    )
+                elif (
+                    best_match.status == Story.Status.CORROBORATED
+                    and previous_status != Story.Status.CORROBORATED
+                ):
+                    record_story_transition(
+                        best_match,
+                        StoryStatusEvent.EventType.CORROBORATED,
+                        from_status=previous_status,
+                        to_status=Story.Status.CORROBORATED,
+                        trigger_article=article,
+                        note=f"Corroborated by {original_reporting_count} independent origins ({outlet_label})",
+                    )
+
+                is_primary_article = (
+                    getattr(article.source, "source_type", "") == Source.SourceType.PRIMARY
+                    or getattr(article.source, "source_role", "") == Source.SourceRole.PRIMARY_INSTITUTION
+                )
+                if is_primary_article:
+                    record_story_transition(
+                        best_match,
+                        StoryStatusEvent.EventType.PRIMARY_ADDED,
+                        from_status=previous_status,
+                        to_status=best_match.status,
+                        trigger_article=article,
+                        note=f"Primary institutional source added ({outlet_label})",
+                    )
+
+                if best_match.conflict_k >= 0.25:
+                    record_story_transition(
+                        best_match,
+                        StoryStatusEvent.EventType.DISPUTE_DETECTED,
+                        from_status=previous_status,
+                        to_status=best_match.status,
+                        trigger_article=article,
+                        note=f"Cross-desk conflict detected (K={best_match.conflict_k:.2f})",
+                    )
+
                 if getattr(settings, "MOMENTUM_REFRESH_ON_CLUSTER", True):
                     from core.momentum import refresh_momentum
                     refresh_momentum([best_match.pk])
@@ -882,7 +979,7 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 invalidate_story(best_match.slug)
 
                 if (
-                    previous_status == Story.Status.WIRE
+                    previous_status != best_match.status
                     and best_match.status != Story.Status.WIRE
                 ):
                     publish_promotion(best_match)
@@ -905,34 +1002,71 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                 slug = f"{base_slug}-{counter}"
                 counter += 1
 
-            has_primary = getattr(article.source, 'source_type', 'news') == 'primary'
-            status = compute_tier(1, 0.0, has_primary)
+            from core.lifecycle import record_story_transition
+            from core.models import Source, StoryStatusEvent
+            from core.services.epistemics import evaluate_story_epistemics
+            from core.syndication import detect_wire_credit
 
+            has_primary = (
+                getattr(article.source, 'source_type', 'news') == Source.SourceType.PRIMARY
+                or getattr(article.source, 'source_role', '') == Source.SourceRole.PRIMARY_INSTITUTION
+            )
+            is_retracted = (article.cascade_role or "") == "retracted"
+            orig_init = 0 if is_retracted else 1
+            status = compute_tier(
+                orig_init,
+                0.0,
+                has_primary,
+                original_reporting_count=orig_init,
+            )
+
+            # Avoid triggering a lazy SQL SELECT on deferred Article.content
+            deferred = article.get_deferred_fields() if hasattr(article, "get_deferred_fields") else set()
+            art_body = "" if "content" in deferred else (article.content or "")
+            article.wire_credit = detect_wire_credit(
+                article.title, article.excerpt, art_body,
+            )
+            article.is_syndicated = False
+            if not is_retracted:
+                article.cascade_role = "primary_origin" if has_primary else "true_origin"
+
+            epistemic = evaluate_story_epistemics(None, articles=[article], claim_text=article.title)
             story = Story.objects.create(
                 title=article.title,
                 slug=slug,
                 summary=article.excerpt,
                 first_seen_at=article.published_date,
                 source_count=1,
-                independent_count=1,
-                original_reporting_count=1,
+                independent_count=orig_init,
+                original_reporting_count=orig_init,
+                belief=float(epistemic["belief"]),
+                disbelief=float(epistemic["disbelief"]),
+                uncertainty=float(epistemic["uncertainty"]),
+                conflict_k=float(epistemic["conflict_k"]),
+                effective_origins=float(epistemic["effective_origins"]),
                 status=status,
                 velocity_score=0.0,
                 embedding=article.embedding,
             )
-            from core.syndication import detect_wire_credit
 
             article.story = story
-            article.is_primary_source = True
-            article.wire_credit = detect_wire_credit(
-                article.title, article.excerpt, article.content,
-            )
-            article.is_syndicated = False
+            article.is_primary_source = not is_retracted
             article.save(update_fields=[
                 'story', 'embedding', 'content_kind',
-                'is_primary_source', 'wire_credit', 'is_syndicated',
+                'is_primary_source', 'wire_credit', 'is_syndicated', 'cascade_role',
             ])
             refresh_story_topics(story)
+
+            if has_primary and not is_retracted:
+                outlet_label = getattr(article.source, "name", "") or "primary institution"
+                record_story_transition(
+                    story,
+                    StoryStatusEvent.EventType.PRIMARY_ADDED,
+                    from_status=status,
+                    to_status=status,
+                    trigger_article=article,
+                    note=f"Primary institutional source captured ({outlet_label})",
+                )
 
             for entry in borderline_to_log:
                 _log_clustering_decision(

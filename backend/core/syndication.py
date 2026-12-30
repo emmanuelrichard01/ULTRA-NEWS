@@ -50,6 +50,14 @@ _WIRE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         rf"\(\s*AFP\s*\)|\bAgence France-Presse\b|{_BY}AFP\b|\bAFP\s*[—–\-]\s",
         re.IGNORECASE,
     )),
+    ("UPI", re.compile(
+        rf"\(\s*UPI\s*\)|\bUnited Press International\b|{_BY}UPI\b|\bUPI\s*[—–\-]\s",
+        re.IGNORECASE,
+    )),
+    ("Yonhap", re.compile(
+        rf"\(\s*Yonhap\s*\)|{_BY}Yonhap\b|\bYonhap\s*[—–\-]\s",
+        re.IGNORECASE,
+    )),
     ("NAN", re.compile(
         rf"\(\s*NAN\s*\)|\bNews Agency of Nigeria\b|{_BY}NAN\b",
         re.IGNORECASE,
@@ -63,7 +71,11 @@ _WIRE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.IGNORECASE,
     )),
     ("dpa", re.compile(
-        rf"\(\s*dpa\s*\)|{_BY}dpa\b",
+        rf"\(\s*dpa\s*\)|{_BY}dpa\b|\bdpa\s*[—–\-]\s",
+        re.IGNORECASE,
+    )),
+    ("EFE", re.compile(
+        rf"\(\s*EFE\s*\)|{_BY}EFE\b|\bAgencia\s+EFE\b|\bEFE\s*[—–\-]\s",
         re.IGNORECASE,
     )),
     ("Xinhua", re.compile(
@@ -71,7 +83,7 @@ _WIRE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.IGNORECASE,
     )),
     ("Anadolu", re.compile(
-        r"\(\s*AA\s*\)|\bAnadolu Agency\b",
+        rf"\(\s*AA\s*\)|\bAnadolu Agency\b|{_BY}Anadolu\b",
         re.IGNORECASE,
     )),
 )
@@ -82,8 +94,15 @@ _WIRE_ORIGIN_DOMAINS: dict[str, set[str]] = {
     "AP": {"apnews.com"},
     "Reuters": {"reuters.com"},
     "AFP": {"afp.com"},
+    "UPI": {"upi.com"},
+    "Yonhap": {"yna.co.kr"},
+    "Anadolu": {"aa.com.tr"},
+    "PA Media": {"pa.media"},
+    "dpa": {"dpa.com"},
+    "EFE": {"efe.com"},
     "Bloomberg": {"bloomberg.com"},
     "NAN": {"nannews.ng"},
+    "Xinhua": {"xinhuanet.com", "news.cn"},
 }
 
 _TAG_RE = re.compile(r"<[^>]*>")
@@ -212,13 +231,21 @@ def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndica
         all_publishers.add(publisher)
         source_type = getattr(source, "source_type", "news")
 
-        # Prefer full text if present (raw_document or content), falling back to excerpt.
-        raw_doc = getattr(art, "raw_document", None) if hasattr(art, "raw_document") else None
-        body = (
-            (raw_doc.raw_content if raw_doc and getattr(raw_doc, "raw_content", "") else "")
-            or getattr(art, "content", "")
-            or getattr(art, "excerpt", "")
-        )
+        # Prefer full text from prefetched/attached RawDocument; never trigger a
+        # lazy SQL SELECT on a deferred Article.content column.
+        raw_body = ""
+        if hasattr(art, "_state"):
+            cached_raw = art._state.fields_cache.get("raw_document")
+            if cached_raw is not None:
+                raw_body = getattr(cached_raw, "raw_content", "") or ""
+            deferred = art.get_deferred_fields()
+            art_content = "" if "content" in deferred else (getattr(art, "content", "") or "")
+        else:
+            raw_doc = getattr(art, "raw_document", None)
+            raw_body = (getattr(raw_doc, "raw_content", "") or "") if raw_doc is not None else ""
+            art_content = getattr(art, "content", "") or ""
+
+        body = raw_body or art_content or getattr(art, "excerpt", "") or ""
         full_text = f"{art.title or ''} {body}".strip()
         credit = detect_wire_credit(art.title or "", getattr(art, "excerpt", "") or "", body)
 
@@ -280,43 +307,137 @@ def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndica
 
 def refresh_cluster_syndication(story) -> int:
     """
-    Recompute syndication flags and independence groups on a Story's articles
-    and return original_reporting_count.
+    Recompute syndication flags, independence groups, and the V7 directed
+    information cascade DAG (`core.cascade.build_story_cascade`) for a Story,
+    returning exact `original_reporting_count` (independent origins excluding
+    syndicated wire copies, secondary citations, and retracted articles).
 
-    Persists only rows whose `is_syndicated`, `wire_credit`, or
-    `independence_group_id` actually changed, keeping writes narrow and cheap.
+    Defers heavy `Article.content`, `Article.embedding`, and `Article.search_vector`
+    columns, persists only modified `Article` rows via a single minimal
+    `bulk_update`, and stores `Story.cascade_dag` when `len(articles) >= 2`.
     """
-    from core.models import Article
+    from core.cascade import build_story_cascade
+    from core.models import Article, Story
 
     articles = list(
         story.articles
-        .select_related("source")
+        .select_related("source", "raw_document")
+        .defer("content", "embedding", "search_vector")
         .order_by("published_date", "id")
     )
     if not articles:
         return 0
 
-    results, original_count = analyze_cluster_syndication(articles)
+    # Snapshot persisted values before mutating in-memory fields for DAG pass.
+    before_state: dict[int, tuple[bool, str, str, str, int | None]] = {
+        a.pk: (
+            bool(a.is_syndicated),
+            a.wire_credit or "",
+            a.independence_group_id or "",
+            a.cascade_role or "",
+            a.cascade_parent_id,
+        )
+        for a in articles
+    }
+    retracted_ids = {a.pk for a in articles if (a.cascade_role or "") == "retracted"}
+
+    results, _ = analyze_cluster_syndication(articles)
     by_id = {a.pk: a for a in articles}
-    dirty: list[Article] = []
 
     for res in results:
         art = by_id[res.article_id]
-        if (
-            art.is_syndicated != res.is_syndicated
-            or art.wire_credit != res.wire_credit
-            or art.independence_group_id != res.independence_group_id
-        ):
-            art.is_syndicated = res.is_syndicated
-            art.wire_credit = res.wire_credit
-            art.independence_group_id = res.independence_group_id
+        art.is_syndicated = res.is_syndicated
+        art.wire_credit = res.wire_credit
+        art.independence_group_id = res.independence_group_id
+
+    raw_bodies: dict[int, str] = {}
+    for art in articles:
+        cached_raw = art._state.fields_cache.get("raw_document")
+        if cached_raw is not None and getattr(cached_raw, "raw_content", ""):
+            raw_bodies[art.pk] = cached_raw.raw_content
+
+    dag = build_story_cascade(story, articles=articles, raw_bodies=raw_bodies)
+
+    for node in dag.get("nodes", []):
+        art = by_id.get(node.get("article_id"))
+        if art is None:
+            continue
+        if art.pk in retracted_ids:
+            new_role = "retracted"
+        else:
+            new_role = str(node.get("cascade_role") or "")[:28]
+
+        raw_parent = node.get("parent_article_id")
+        new_parent_id = (
+            raw_parent
+            if isinstance(raw_parent, int) and raw_parent in by_id and raw_parent != art.pk
+            else None
+        )
+        art.cascade_role = new_role
+        art.cascade_parent_id = new_parent_id
+
+        # Collapse secondary citations into their cited origin's independence
+        # group so paraphrased pickups never inflate claim/story corroboration.
+        if new_role == "secondary_citation":
+            if new_parent_id is not None and by_id[new_parent_id].independence_group_id:
+                art.independence_group_id = by_id[new_parent_id].independence_group_id[:64]
+            elif node.get("external_parent_id"):
+                art.independence_group_id = str(node["external_parent_id"])[:64]
+
+    dirty: list[Article] = []
+    for art in articles:
+        after = (
+            bool(art.is_syndicated),
+            art.wire_credit or "",
+            art.independence_group_id or "",
+            art.cascade_role or "",
+            art.cascade_parent_id,
+        )
+        if after != before_state[art.pk]:
             dirty.append(art)
 
     if dirty:
         Article.objects.bulk_update(
             dirty,
-            ["is_syndicated", "wire_credit", "independence_group_id"],
+            [
+                "is_syndicated",
+                "wire_credit",
+                "independence_group_id",
+                "cascade_role",
+                "cascade_parent_id",
+            ],
             batch_size=100,
         )
 
+    # Persist compact cascade DAG on multi-article clusters while RawDocument is hot.
+    if len(articles) >= 2:
+        story.cascade_dag = dag
+        Story.objects.filter(pk=story.pk).update(cascade_dag=dag)
+    elif getattr(story, "cascade_dag", None) is not None:
+        story.cascade_dag = None
+        Story.objects.filter(pk=story.pk).update(cascade_dag=None)
+
+    # Exact independent original-reporting origin count (excluding syndicated wire
+    # copies, secondary citations, and retracted reports).
+    origin_domains = {
+        (node.get("domain") or str(node.get("article_id")))
+        for node in dag.get("nodes", [])
+        if node.get("article_id") not in retracted_ids
+        and node.get("cascade_role") in (
+            "primary_origin",
+            "true_origin",
+            "independent_corroborator",
+        )
+    }
+    non_retracted_count = len(articles) - len(retracted_ids)
+    if origin_domains:
+        original_count = len(origin_domains)
+    elif non_retracted_count <= 0:
+        original_count = 0
+    elif dag.get("external_origins"):
+        original_count = len(dag["external_origins"])
+    else:
+        original_count = 1
+
     return original_count
+

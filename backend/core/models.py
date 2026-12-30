@@ -344,6 +344,16 @@ class Story(models.Model):
         related_name='stories',
         help_text="Optional macro developing saga linking distinct atomic stories without fusing their claim ledgers.",
     )
+    # V7: Hierarchical Subjective Logic & Dempster Conflict Calculus
+    belief = models.FloatField(default=0.0)
+    disbelief = models.FloatField(default=0.0)
+    uncertainty = models.FloatField(default=1.0)
+    conflict_k = models.FloatField(default=0.0)
+    effective_origins = models.FloatField(default=0.0)
+    # V7: Cryptographic Verification Receipt, Cascade DAG & Framing Matrix
+    proof_hash = models.CharField(max_length=64, blank=True, default="")
+    cascade_dag = models.JSONField(null=True, blank=True)
+    framing_matrix = models.JSONField(null=True, blank=True)
     embedding = VectorField(dimensions=384, null=True, blank=True)
     # V3 Phase 3: centroid_embedding = VectorField(dimensions=768) — deferred
 
@@ -383,22 +393,64 @@ class Story(models.Model):
 
     def update_primary_source(self):
         """
-        Flag the chronologically first article as the primary source — the outlet
-        that broke the story. Feeds Source.articles_broken_first in the trust graph.
+        Flag the true origin article as the primary source — the outlet that
+        broke the story. Feeds Source.articles_broken_first in the trust graph.
 
-        Ordered by (published_date, id) so ties resolve deterministically; with
-        published_date alone, feeds that publish on the same timestamp could swap
-        the "first to report" credit between runs.
+        Prefers DAG-verified origins (`primary_origin`, `true_origin`) and
+        non-syndicated, non-secondary-citation reports before falling back to
+        the chronologically earliest article if none are tagged yet.
+        Ordered by (published_date, id) so ties resolve deterministically.
         """
-        earliest_article = self.articles.order_by('published_date', 'id').first()
-        if not earliest_article:
+        candidates = list(
+            self.articles.order_by('published_date', 'id').values(
+                'id', 'is_primary_source', 'is_syndicated', 'cascade_role'
+            )
+        )
+        if not candidates:
             return
 
-        # Mark all as not primary, then mark the earliest as primary
-        self.articles.exclude(pk=earliest_article.pk).update(is_primary_source=False)
-        if not earliest_article.is_primary_source:
-            self.articles.filter(pk=earliest_article.pk).update(is_primary_source=True)
-            earliest_article.is_primary_source = True
+        chosen = next(
+            (
+                c for c in candidates
+                if c['cascade_role'] in ('primary_origin', 'true_origin')
+                and not c['is_syndicated']
+            ),
+            None,
+        )
+        if chosen is None:
+            chosen = next(
+                (
+                    c for c in candidates
+                    if c['cascade_role'] in ('primary_origin', 'true_origin')
+                ),
+                None,
+            )
+        if chosen is None:
+            chosen = next(
+                (
+                    c for c in candidates
+                    if not c['is_syndicated']
+                    and c['cascade_role'] not in (
+                        'secondary_citation',
+                        'syndicated_wire_copy',
+                        'retracted',
+                    )
+                ),
+                None,
+            )
+        if chosen is None:
+            chosen = next((c for c in candidates if not c['is_syndicated']), None)
+        if chosen is None:
+            chosen = candidates[0]
+
+        chosen_pk = chosen['id']
+        if any(c['is_primary_source'] and c['id'] != chosen_pk for c in candidates):
+            self.articles.exclude(pk=chosen_pk).filter(is_primary_source=True).update(
+                is_primary_source=False
+            )
+        if not chosen['is_primary_source']:
+            self.articles.filter(pk=chosen_pk).update(is_primary_source=True)
+
 
 
 class Article(models.Model):
@@ -488,6 +540,16 @@ class Article(models.Model):
         default=ContentKind.REPORT,
         db_index=True,
         help_text="Editorial format classification isolating multi-topic digests, live blogs, galleries, and opinion pieces from single-event centroids.",
+    )
+    # V7: Directed Information Cascade DAG attribution
+    cascade_role = models.CharField(max_length=28, blank=True, default="")
+    cascade_parent = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cascade_children",
+        db_index=False,
     )
     # V3: Full-text search with stored vector + GIN index
     search_vector = SearchVectorField(null=True)
@@ -762,6 +824,12 @@ class StoryClaim(models.Model):
         max_length=48, blank=True, default='',
         help_text="High-impact claim category (casualties, military_attribution, election, legal_allegation, public_health, market_moving).",
     )
+    # V7: Hierarchical Subjective Logic & Dempster Conflict Calculus
+    belief = models.FloatField(default=0.0)
+    disbelief = models.FloatField(default=0.0)
+    uncertainty = models.FloatField(default=1.0)
+    conflict_k = models.FloatField(default=0.0)
+    effective_origins = models.FloatField(default=0.0)
     methodology_version = models.CharField(max_length=32, default='evidence-graph-v1')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -844,11 +912,11 @@ class ClusteringDecisionLog(models.Model):
         EDITORIAL_MERGE = 'editorial_merge', 'Editorial Merge (Gold +)'
         EDITORIAL_SPLIT = 'editorial_split', 'Editorial Split (Gold -)'
 
+    # Covered by `clusterlog_source_created_idx` on `(source, -created_at)`.
     source = models.CharField(
         max_length=24,
         choices=DecisionSource.choices,
         default=DecisionSource.AUTO_BORDERLINE,
-        db_index=True,
     )
     title_a = models.CharField(max_length=500)
     title_b = models.CharField(max_length=500)
@@ -873,5 +941,65 @@ class ClusteringDecisionLog(models.Model):
 
     def __str__(self):
         return f"ClusteringDecisionLog({self.source}, matched={self.final_matched}, cos={self.raw_cosine:.3f})"
+
+
+class StoryStatusEvent(models.Model):
+    """
+    V7: Immutable corroboration trajectory & Postgres-backed SSE lifecycle event.
+
+    Records meaningful story transitions (developing, corroborated, primary
+    document added, active cross-desk dispute, editorial correction/retraction,
+    reconciler/editorial merges & splits) with monotonic `BigAutoField` PKs so
+    `GET /api/v1/stream` honours `Last-Event-ID` across `locmem` and process
+    boundaries with zero Redis dependency.
+    """
+    class EventType(models.TextChoices):
+        CREATED = "created", "Created"
+        DEVELOPING = "developing", "Developing"
+        CORROBORATED = "corroborated", "Corroborated"
+        PRIMARY_ADDED = "primary_added", "Primary Added"
+        DISPUTE_DETECTED = "dispute_detected", "Dispute Detected"
+        CORRECTION = "correction", "Correction"
+        MERGED = "merged", "Merged"
+        SPLIT = "split", "Split"
+
+    story = models.ForeignKey(
+        Story,
+        on_delete=models.CASCADE,
+        related_name="status_events",
+    )
+    event_type = models.CharField(
+        max_length=24,
+        choices=EventType.choices,
+        db_index=True,
+    )
+    from_status = models.CharField(max_length=20, blank=True, default="")
+    to_status = models.CharField(max_length=20, blank=True, default="")
+    independent_count = models.PositiveSmallIntegerField(default=0)
+    original_reporting_count = models.PositiveSmallIntegerField(default=0)
+    belief = models.FloatField(default=0.0)
+    conflict_k = models.FloatField(default=0.0)
+    trigger_article = models.ForeignKey(
+        Article,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="triggered_story_events",
+    )
+    trigger_domain = models.CharField(max_length=255, blank=True, default="")
+    trigger_outlet = models.CharField(max_length=120, blank=True, default="")
+    note = models.CharField(max_length=240, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [
+            models.Index(fields=["story", "id"], name="storyevent_story_id_idx"),
+            models.Index(fields=["-id"], name="storyevent_id_desc_idx"),
+        ]
+
+    def __str__(self):
+        return f"StoryStatusEvent({self.story_id}: {self.event_type} #{self.id})"
+
 
 

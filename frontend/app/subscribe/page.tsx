@@ -15,13 +15,13 @@ import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
  * Ultra News never collects email addresses for digests that do not exist.
  * Instead it surfaces the real, open syndication channels that ship today:
  * per-edition RSS feeds, the daily studio audio podcast feed, Streamable HTTP
- * MCP 5.0.0 for AI agents, and the live Daily Briefing desk.
+ * MCP 5.1.0 for AI agents, and the live Daily Briefing desk.
  */
 
 export const metadata: Metadata = {
   title: 'Subscribe — Follow the Wire',
   description:
-    'Follow Ultra News without an account: RSS feeds per edition, daily studio audio podcast feed, MCP 5.0.0 for AI agents, and The Briefing.',
+    'Follow Ultra News without an account: RSS feeds per edition, daily studio audio podcast feed, MCP 5.1.0 for AI agents, and The Briefing.',
   alternates: { canonical: '/subscribe' },
 };
 
@@ -214,7 +214,7 @@ export default function SubscribePage() {
             </EditorialCard>
           </Reveal>
 
-          {/* 3. MCP 5.0.0 for AI Agents */}
+          {/* 3. MCP 5.1.0 for AI Agents */}
           <Reveal immediate index={2}>
             <EditorialCard
               tone="darkroom"
@@ -227,7 +227,7 @@ export default function SubscribePage() {
                     AI Agents
                   </span>
                   <span className="font-data rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
-                    MCP 5.0.0 · 13 tools
+                    MCP 5.1.0 · 17 tools
                   </span>
                 </div>
                 <h2 className="font-display mt-2 text-[28px] leading-tight text-[#f4f1ec]">

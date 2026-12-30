@@ -10,23 +10,29 @@ import { cache } from 'react';
 import type {
   ArticleDetail,
   Briefing,
+  IssuerJwk,
+  IssuerJwks,
+  PaginatedResponse,
+  ReceiptVerificationResult,
+  SourceInfo,
   StoryDetail,
   StoryDetailFull,
-  PaginatedResponse,
-  SourceInfo,
+  StoryTrajectory,
   TopicPulseResponse,
+  TrackRecordResponse,
+  VerificationReceipt,
 } from './types';
 
 /**
  * Base URL for browser-initiated requests.
  *
- * Exported because streaming endpoints (/ask, /stream) are called directly from
- * client components and previously each hardcoded their own base — one of them
- * used a relative '/api/v1/ask', which does not exist on the Next.js origin, so
- * that call 404'd every time.
+ * Exported because streaming endpoints (/ask, /stream), verification receipts,
+ * and client-side widgets are called directly from client components — import
+ * this constant rather than hardcoding a backend host.
  */
-export const BROWSER_API_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+export const BROWSER_API_URL = (
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+).replace(/\/+$/, '');
 
 /**
  * Base URL for server-side (RSC) fetches.
@@ -42,9 +48,11 @@ export const BROWSER_API_URL =
  */
 const API_URL =
   typeof window === 'undefined'
-    ? process.env.API_URL ||
-      process.env.NEXT_PUBLIC_API_URL ||
-      'http://localhost:8000'
+    ? (
+        process.env.API_URL ||
+        process.env.NEXT_PUBLIC_API_URL ||
+        'http://localhost:8000'
+      ).replace(/\/+$/, '')
     : BROWSER_API_URL;
 
 /**
@@ -449,4 +457,212 @@ export const fetchStoryline = cache(async function fetchStoryline(
     return null;
   }
 });
+
+// ==========================================================================
+// V7 Frontier Platform: Trajectory, Track Record & Cryptographic Receipts
+// ==========================================================================
+
+/**
+ * Fetch the longitudinal corroboration trajectory (`StoryStatusEvent` milestones
+ * plus elapsed minutes to confirmation and corroboration) for a story.
+ */
+export async function fetchStoryTrajectory(
+  slug: string
+): Promise<StoryTrajectory | null> {
+  try {
+    const res = await fetch(
+      `${API_URL}/api/v1/stories/${encodeURIComponent(slug)}/trajectory`,
+      {
+        headers: serverHeaders(),
+        next: { revalidate: 180, tags: [`story:${slug}`, 'story'] },
+      }
+    );
+    if (!res.ok) {
+      if (res.status !== 404) {
+        console.error(`[API] fetchStoryTrajectory failed for ${slug}: ${res.status}`);
+      }
+      return null;
+    }
+    return (await res.json()) as StoryTrajectory;
+  } catch (error) {
+    console.error(`[API] fetchStoryTrajectory error for ${slug}:`, error);
+    return null;
+  }
+}
+
+/**
+ * Fetch the rolling public corroboration track record (funnel, latency quantiles,
+ * recent lifecycle transitions, and empirical-Bayes publisher break-first ledger).
+ */
+export async function fetchTrackRecord(
+  days = 30,
+  region = 'global',
+  minSample = 5
+): Promise<TrackRecordResponse | null> {
+  try {
+    const params = new URLSearchParams();
+    const safeDays = Number.isFinite(days)
+      ? Math.max(1, Math.min(365, Math.trunc(days)))
+      : 30;
+    const safeMinSample = Number.isFinite(minSample)
+      ? Math.max(1, Math.min(50, Math.trunc(minSample)))
+      : 5;
+
+    params.set('days', String(safeDays));
+    if (region && region.trim()) {
+      params.set('region', region.trim().toLowerCase());
+    }
+    params.set('min_sample', String(safeMinSample));
+
+    const res = await fetch(`${API_URL}/api/v1/track-record?${params.toString()}`, {
+      headers: serverHeaders(),
+      next: { revalidate: 300, tags: ['track-record'] },
+    });
+    if (!res.ok) {
+      console.error(`[API] fetchTrackRecord failed: ${res.status}`);
+      return null;
+    }
+    return (await res.json()) as TrackRecordResponse;
+  } catch (error) {
+    console.error('[API] fetchTrackRecord error:', error);
+    return null;
+  }
+}
+
+/**
+ * Fetch the Ed25519-signed RFC 9162 Merkle verification receipt for a story.
+ */
+export async function fetchStoryReceipt(
+  slug: string
+): Promise<VerificationReceipt | null> {
+  try {
+    const res = await fetch(
+      `${API_URL}/api/v1/stories/${encodeURIComponent(slug)}/receipt`,
+      {
+        headers: serverHeaders(),
+        next: { revalidate: 300, tags: [`story:${slug}`, 'story'] },
+      }
+    );
+    if (!res.ok) {
+      if (res.status !== 404) {
+        console.error(`[API] fetchStoryReceipt failed for ${slug}: ${res.status}`);
+      }
+      return null;
+    }
+    return (await res.json()) as VerificationReceipt;
+  } catch (error) {
+    console.error(`[API] fetchStoryReceipt error for ${slug}:`, error);
+    return null;
+  }
+}
+
+/**
+ * Submit a `VerificationReceipt` bundle to the stateless server verifier
+ * (`POST /api/v1/receipts/verify`). Never throws on transport/HTTP errors —
+ * returns a structured `ReceiptVerificationResult` with actionable `errors`.
+ */
+export async function verifyReceiptRemote(
+  receipt: VerificationReceipt
+): Promise<ReceiptVerificationResult> {
+  const fallbackBase = {
+    valid: false,
+    merkle_valid: false,
+    proof_hash_valid: false,
+    signature_valid: false,
+    key_id: receipt?.key_id || '',
+    leaf_count: Array.isArray(receipt?.leaves) ? receipt.leaves.length : 0,
+  };
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (typeof window === 'undefined' && process.env.INTERNAL_API_TOKEN) {
+      headers['X-Internal-Token'] = process.env.INTERNAL_API_TOKEN;
+    }
+
+    const res = await fetch(`${API_URL}/api/v1/receipts/verify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(receipt),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      return {
+        ...fallbackBase,
+        errors: [detail || `Remote receipt verification failed (${res.status}).`],
+      };
+    }
+
+    return (await res.json()) as ReceiptVerificationResult;
+  } catch (error) {
+    console.error('[API] verifyReceiptRemote error:', error);
+    return {
+      ...fallbackBase,
+      errors: [
+        error instanceof Error
+          ? error.message
+          : 'Network error contacting remote receipt verifier.',
+      ],
+    };
+  }
+}
+
+function normalizeJwksPayload(raw: unknown): IssuerJwks | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  if (Array.isArray(record.keys)) {
+    return {
+      issuer: typeof record.issuer === 'string' ? record.issuer : undefined,
+      schema_version:
+        typeof record.schema_version === 'string' ? record.schema_version : undefined,
+      keys: record.keys as IssuerJwk[],
+    };
+  }
+  if (
+    typeof record.kid === 'string' &&
+    typeof record.kty === 'string' &&
+    typeof record.x === 'string'
+  ) {
+    return {
+      keys: [record as unknown as IssuerJwk],
+    };
+  }
+  return null;
+}
+
+/**
+ * Fetch Ultra News's RFC 8037 Ed25519 issuer JWKS keyset
+ * (`/.well-known/ultranews-issuer.json`, with `/api/v1/receipts/public-key` fallback).
+ */
+export async function fetchIssuerJwks(): Promise<IssuerJwks | null> {
+  const endpoints = [
+    `${API_URL}/api/v1/.well-known/ultranews-issuer.json`,
+    `${API_URL}/api/v1/receipts/public-key`,
+  ];
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        headers: serverHeaders(),
+        next: { revalidate: 3600, tags: ['issuer-jwks'] },
+      });
+      if (res.status === 404) continue;
+      if (!res.ok) {
+        console.error(`[API] fetchIssuerJwks failed (${url}): ${res.status}`);
+        return null;
+      }
+      const normalized = normalizeJwksPayload(await res.json());
+      if (normalized) return normalized;
+    } catch (error) {
+      console.error(`[API] fetchIssuerJwks error (${url}):`, error);
+    }
+  }
+
+  return null;
+}
+
 

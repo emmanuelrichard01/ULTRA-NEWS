@@ -17,7 +17,6 @@ import {
 } from '@/components/BriefingControls';
 import BriefingVisualSummary from '@/components/BriefingVisualSummary';
 import { EditorialCard, Reveal, RevealLine } from '@/components/EditorialMotion';
-import { BRIEFING_REGIONS } from '@/lib/briefing-regions';
 import ShareMenu from '@/components/ShareMenu';
 import { RankedList } from '@/components/cards';
 import { fetchBriefing } from '@/lib/api';
@@ -34,7 +33,11 @@ export const metadata: Metadata = {
   alternates: { canonical: '/briefing' },
 };
 
-export const revalidate = 300;
+/**
+ * Pure Static ISR (`revalidate = 120`, zero `searchParams` dynamic bailout).
+ * Regional editions live at `/briefing/[region]`.
+ */
+export const revalidate = 120;
 
 function readingMinutes(texts: string[]): number {
   const words = texts.join(' ').split(/\s+/).filter(Boolean).length;
@@ -63,20 +66,11 @@ function asStory(item: BriefingItem): StoryDetail {
   };
 }
 
-interface BriefingPageProps {
-  searchParams?: Promise<{ region?: string; topic?: string }>;
-}
+export default async function BriefingPage() {
+  const validRegion = 'global';
+  const regionLabel = 'Global';
 
-export default async function BriefingPage({ searchParams }: BriefingPageProps) {
-  const resolved = searchParams ? await searchParams : {};
-  const rawRegion = (resolved.region || 'global').toLowerCase();
-  const validRegion = BRIEFING_REGIONS.some((r) => r.id === rawRegion) ? rawRegion : 'global';
-  const regionLabel = BRIEFING_REGIONS.find((r) => r.id === validRegion)?.label ?? 'Global';
-
-  const briefing = await fetchBriefing({
-    region: validRegion,
-    topic: resolved.topic || undefined,
-  });
+  const briefing = await fetchBriefing({ region: validRegion });
 
   if (!briefing || briefing.items.length === 0) {
     return (
@@ -85,9 +79,8 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
           <RevealLine immediate>Nothing confirmed yet</RevealLine>
         </h1>
         <p className="text-body-lg mx-auto mt-4 max-w-md text-[var(--foreground-muted)]">
-          {validRegion === 'global'
-            ? 'The Briefing only includes stories a second independent newsroom has filed on. Check The Wire for everything as it lands.'
-            : `No stories reached two independent reporting outlets for the ${regionLabel} edition in the current window.`}
+          The Briefing only includes stories a second independent newsroom has filed on. Check The
+          Wire for everything as it lands.
         </p>
         <BriefingRegionBar activeRegion={validRegion} align="center" className="mt-6" />
         <Link href="/" className="pill pill-solid group mt-8">
@@ -157,9 +150,8 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
       <div className="mx-auto max-w-6xl pb-24">
         {IS_INDEXABLE && <JsonLd data={structuredData} />}
 
-        {/* ========================================= Opening svh Broadcast Stage */}
+        {/* Opening svh Broadcast Stage */}
         <div className="svh-stage flex flex-col">
-          {/* Asymmetric Executive Top Row: dateline + region lens + headline + actions */}
           <header className="border-b border-[var(--border)] pb-5">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
               <div className="font-data flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
@@ -197,7 +189,7 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
 
               <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
                 <ShareMenu
-                  path={validRegion === 'global' ? '/briefing' : `/briefing?region=${validRegion}`}
+                  path="/briefing"
                   title={`The Briefing (${regionLabel}) — today, confirmed`}
                   evidence={`${briefing.items.length} stories confirmed by independent newsrooms`}
                   cardPath="/briefing/opengraph-image"
@@ -209,7 +201,6 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
             </div>
           </header>
 
-          {/* Incomplete-source disclosure banner (Blueprint §12.4 gate #6) */}
           {health?.sources_incomplete && health.coverage_note && (
             <div
               role="status"
@@ -222,9 +213,7 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
             </div>
           )}
 
-          {/* Immediately above the fold: Liquid Glass Studio Audio Deck + 2-Min Overview | Lead #01 */}
           <div className="mt-6 grid flex-1 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.96fr)_minmax(0,1.08fr)] lg:items-start lg:gap-8">
-            {/* Left column: Studio Broadcast Audio Deck + 2-Minute Executive Overview */}
             <div className="min-w-0 space-y-6">
               <Reveal immediate>
                 <BriefingAudioDeck storyCount={briefing.items.length} />
@@ -252,7 +241,7 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
               </Reveal>
             </div>
 
-            {/* Right column: Lead Dispatch #01 inside the opening viewport */}
+            {/* Right column: Lead Dispatch */}
             <Reveal immediate delayMs={75} as="article" className="min-w-0">
               <div
                 id={`b-${lead.n}`}
@@ -277,9 +266,6 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
 
                   <div className="p-5 sm:p-6">
                     <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                      <span className="rank-numeral !text-[1.45rem]" aria-hidden="true">
-                        01
-                      </span>
                       <span className="text-label text-[var(--wire-red)]">Lead dispatch</span>
                       {lead.categories[0] && (
                         <span className="text-label text-[var(--foreground-subtle)]">
@@ -327,111 +313,95 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
           </div>
         </div>
 
-        {/* ========================================= Below the fold: Dispatches 02..N */}
+        {/* Below the fold: Confirmed Dispatches */}
         {rest.length > 0 && (
           <section aria-labelledby="dispatches-heading" className="mt-12 border-t border-[var(--border)] pt-8">
-            <div className="section-rule mb-6">
-              <h2 id="dispatches-heading" className="eyebrow">
-                Confirmed dispatches · 02–{String(briefing.items.length).padStart(2, '0')}
+            <div className="mb-6">
+              <h2 id="dispatches-heading" className="text-display-md font-display text-[var(--foreground)]">
+                Confirmed dispatches
               </h2>
             </div>
 
             <ol className="space-y-3.5">
-              {rest.map((item, idx) => {
-                const dispatchNum = String(idx + 2).padStart(2, '0');
-                return (
-                  <li
-                    key={item.slug}
-                    id={`b-${item.n}`}
-                    className="scroll-mt-[calc(var(--header-h)+2rem)] rounded-[var(--radius-card)] transition-[box-shadow,background-color] duration-300 ease-[var(--ease-out)] target:ring-2 target:ring-[var(--accent)]/40 data-[audio-active=true]:ring-2 data-[audio-active=true]:ring-[var(--accent)]/60"
-                  >
-                    <Reveal index={idx % 6}>
-                      <EditorialCard
-                        cursor="read"
-                        tone="elevated"
-                        surfaceClassName="p-4 sm:p-6"
-                      >
-                        <div className="grid gap-4 sm:grid-cols-[3.25rem_minmax(0,1fr)_12rem] sm:gap-6">
-                          <span
-                            className="rank-numeral hidden !text-[2.45rem] sm:block"
-                            aria-hidden="true"
-                          >
-                            {dispatchNum}
-                          </span>
-
-                          <div className="min-w-0">
-                            <div className="mb-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                              <span
-                                className="rank-numeral !text-[1.25rem] sm:hidden"
-                                aria-hidden="true"
-                              >
-                                {dispatchNum}
+              {rest.map((item, idx) => (
+                <li
+                  key={item.slug}
+                  id={`b-${item.n}`}
+                  className="scroll-mt-[calc(var(--header-h)+2rem)] rounded-[var(--radius-card)] transition-[box-shadow,background-color] duration-300 ease-[var(--ease-out)] target:ring-2 target:ring-[var(--accent)]/40 data-[audio-active=true]:ring-2 data-[audio-active=true]:ring-[var(--accent)]/60"
+                >
+                  <Reveal index={idx % 6}>
+                    <EditorialCard
+                      cursor="read"
+                      tone="elevated"
+                      surfaceClassName="p-4 sm:p-6"
+                    >
+                      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem] sm:gap-6">
+                        <div className="min-w-0">
+                          <div className="mb-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                            {item.categories[0] && (
+                              <span className="text-label text-[var(--foreground-subtle)]">
+                                {CATEGORY_MAP[item.categories[0]]?.displayName ?? item.categories[0]}
                               </span>
-                              {item.categories[0] && (
-                                <span className="text-label text-[var(--foreground-subtle)]">
-                                  {CATEGORY_MAP[item.categories[0]]?.displayName ?? item.categories[0]}
-                                </span>
-                              )}
-                              <CorroborationMeter outlets={item.independent_count} size="sm" />
-                              <BriefingChapterButton storyNumber={item.n} />
-                            </div>
-
-                            <h3 className="font-display text-display-md text-balance text-[var(--foreground)]">
-                              <Link
-                                href={`/story/${item.slug}`}
-                                className="headline-link after:absolute after:inset-0 after:content-['']"
-                              >
-                                {item.title}
-                              </Link>
-                            </h3>
-
-                            {item.line && (
-                              <p className="text-body-md measure mt-2.5 text-[var(--foreground-muted)]">
-                                <CitedText text={item.line} hrefFor={hrefFor} titleFor={titleFor} />
-                              </p>
                             )}
-
-                            <div className="mt-3 flex min-w-0 items-center gap-2">
-                              {item.sources.length > 0 && (
-                                <SourceLogoStack
-                                  sources={item.sources}
-                                  totalCount={item.independent_count}
-                                  max={4}
-                                  size="xs"
-                                  showOverflow={false}
-                                />
-                              )}
-                              <p className="font-data min-w-0 truncate text-[11.5px] text-[var(--foreground-subtle)]">
-                                {item.sources.slice(0, 4).join(' · ')}
-                                {item.independent_count > 4 &&
-                                  ` · +${item.independent_count - 4} more`}
-                              </p>
-                            </div>
+                            <CorroborationMeter outlets={item.independent_count} size="sm" />
+                            <BriefingChapterButton storyNumber={item.n} />
                           </div>
 
-                          <div className="media-frame hidden aspect-[4/3] self-start sm:block">
-                            <NewsImage
-                              src={item.image_url}
-                              fallbackUrls={item.image_candidates}
-                              alt=""
-                              category={item.categories[0]}
-                              fallbackSources={item.sources}
-                              variant="compact"
-                              showFallbackText={false}
-                              className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
-                            />
+                          <h3 className="font-display text-display-md text-balance text-[var(--foreground)]">
+                            <Link
+                              href={`/story/${item.slug}`}
+                              className="headline-link after:absolute after:inset-0 after:content-['']"
+                            >
+                              {item.title}
+                            </Link>
+                          </h3>
+
+                          {item.line && (
+                            <p className="text-body-md measure mt-2.5 text-[var(--foreground-muted)]">
+                              <CitedText text={item.line} hrefFor={hrefFor} titleFor={titleFor} />
+                            </p>
+                          )}
+
+                          <div className="mt-3 flex min-w-0 items-center gap-2">
+                            {item.sources.length > 0 && (
+                              <SourceLogoStack
+                                sources={item.sources}
+                                totalCount={item.independent_count}
+                                max={4}
+                                size="xs"
+                                showOverflow={false}
+                              />
+                            )}
+                            <p className="font-data min-w-0 truncate text-[11.5px] text-[var(--foreground-subtle)]">
+                              {item.sources.slice(0, 4).join(' · ')}
+                              {item.independent_count > 4 &&
+                                ` · +${item.independent_count - 4} more`}
+                            </p>
                           </div>
                         </div>
-                      </EditorialCard>
-                    </Reveal>
-                  </li>
-                );
-              })}
+
+                        <div className="media-frame hidden aspect-[4/3] self-start sm:block">
+                          <NewsImage
+                            src={item.image_url}
+                            fallbackUrls={item.image_candidates}
+                            alt=""
+                            category={item.categories[0]}
+                            fallbackSources={item.sources}
+                            variant="compact"
+                            showFallbackText={false}
+                            className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
+                          />
+                        </div>
+                      </div>
+                    </EditorialCard>
+                  </Reveal>
+                </li>
+              ))}
             </ol>
           </section>
         )}
 
-        {/* "What changed since previous briefing" delta strip (Blueprint §15) */}
+        {/* "What changed since previous briefing" delta strip */}
         {hasDiffChanges && diff && (
           <Reveal as="section" className="mt-10">
             <div
@@ -513,10 +483,9 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
           </Reveal>
         )}
 
-        {/* Editorial intelligence ledger: beat & corroboration breakdown + chapter index */}
         <BriefingVisualSummary briefing={briefing} />
 
-        {/* Watch list */}
+        {/* Watch list (no H2 eyebrow kicker) */}
         {briefing.watch.length > 0 && (
           <Reveal as="section" className="mt-10">
             <div
@@ -524,12 +493,12 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
               className="grid gap-8 border-t-2 border-[var(--foreground)] bg-[var(--surface)]/75 p-6 sm:p-8 md:grid-cols-[16rem_minmax(0,1fr)]"
             >
               <div>
-                <p className="eyebrow mb-3">
-                  <span className="live-dot" aria-hidden="true" />
-                  What to watch
-                </p>
-                <h2 id="watch-heading" className="text-display-md font-display text-[var(--foreground)]">
-                  Gaining outlets right now
+                <h2
+                  id="watch-heading"
+                  className="text-display-md font-display flex items-center gap-2.5 text-[var(--foreground)]"
+                >
+                  <span className="live-dot shrink-0" aria-hidden="true" />
+                  <span>Gaining outlets right now</span>
                 </h2>
                 <p className="text-body-sm mt-2 text-[var(--foreground-muted)]">
                   Not yet in the briefing. Ranked by independent newsrooms that
@@ -546,7 +515,7 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
           still be wrong. It includes only stories at least two independent
           newsrooms have filed on, ordered by how many.{' '}
           <Link
-            href="/about"
+            href="/methodology"
             className="underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"
           >
             How it works
@@ -556,4 +525,3 @@ export default async function BriefingPage({ searchParams }: BriefingPageProps) 
     </BriefingAudioProvider>
   );
 }
-

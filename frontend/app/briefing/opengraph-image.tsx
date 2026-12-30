@@ -22,8 +22,7 @@ export default async function Image() {
     (
       <ListCard
         kicker={`The Briefing · ${date}`}
-        title="Today,"
-        italic="confirmed."
+        title="Today, confirmed."
         stories={(briefing?.items ?? []).map((i) => ({ title: i.title, outlets: i.independent_count }))}
       />
     ),

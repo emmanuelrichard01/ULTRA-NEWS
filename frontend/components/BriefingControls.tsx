@@ -8,9 +8,15 @@ import { BRIEFING_REGIONS } from '@/lib/briefing-regions';
 import type { Briefing } from '@/lib/types';
 
 /**
- * BriefingControls — regional edition pills and one-click sourced Markdown/JSON
- * export for `/briefing` (Blueprint §10.3 & §15).
+ * BriefingControls — Static-ISR regional edition links (`/briefing` and
+ * `/briefing/[region]`) plus one-click sourced Markdown/JSON export.
  */
+
+const REGIONAL_EDITIONS: ReadonlyArray<{ id: string; label: string }> = BRIEFING_REGIONS.some(
+  (r) => (r.id as string) === 'oceania'
+)
+  ? BRIEFING_REGIONS
+  : [...BRIEFING_REGIONS, { id: 'oceania', label: 'Oceania' }];
 
 function briefingToMarkdown(briefing: Briefing): string {
   const lines = [
@@ -77,9 +83,9 @@ export function BriefingRegionBar({
         className="glass-track pb-scrollbar relative inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[var(--radius-pill)] p-[3px]"
       >
         <GlassSlidingLens containerRef={trackRef} activeKey={activeRegion} variant="nav" />
-        {BRIEFING_REGIONS.map((reg) => {
+        {REGIONAL_EDITIONS.map((reg) => {
           const active = reg.id === activeRegion;
-          const href = reg.id === 'global' ? '/briefing' : `/briefing?region=${reg.id}`;
+          const href = reg.id === 'global' ? '/briefing' : `/briefing/${reg.id}`;
           return (
             <Link
               key={reg.id}
@@ -134,7 +140,7 @@ export function BriefingExportButtons({
         data-cursor="copy"
         data-cursor-label={copied ? 'Copied' : 'Copy MD'}
         {...copyPointer}
-        className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-pill)] px-3 text-[11px] font-medium text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+        className="glass-control font-data inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-3 text-[11px] font-medium text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
       >
         {copied && <CheckIcon size={11} className="text-[var(--verified-teal)]" />}
         <span>{copied ? 'Copied MD' : 'Copy MD'}</span>
@@ -149,7 +155,7 @@ export function BriefingExportButtons({
           )
         }
         {...jsonPointer}
-        className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-pill)] px-3 text-[11px] font-medium text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+        className="glass-control font-data inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-3 text-[11px] font-medium text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
       >
         <DownloadIcon size={11} />
         <span>JSON</span>
@@ -157,4 +163,3 @@ export function BriefingExportButtons({
     </span>
   );
 }
-

@@ -4,26 +4,30 @@ import Link from 'next/link';
 import { EditorialCard, Reveal, RevealLine } from '@/components/EditorialMotion';
 import EvalScorecard, { McpIntegrationPanel } from '@/components/EvalScorecard';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
+import MethodologyBlueprint from '@/components/MethodologyBlueprint';
 import { ArrowRight } from '@/components/icons';
 import { BROWSER_API_URL, fetchMethodology } from '@/lib/api';
 import { fetchEvalScorecard } from '@/lib/evals-api';
 import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: 'Methodology & Evidence Policy',
+  title: 'Methodology, Epistemic Calculus & Verification Policy',
   description:
-    'How Ultra News collapses syndicated wire copies, separates primary assertions from independent confirmation, handles sensitive claims, and exposes its read-only MCP v5.0.0 contract.',
+    'How Ultra News V7 reconstructs causal reporting cascades across 103 live feeds (95 independent desks in 34 jurisdictions), fuses evidence via Hierarchical Subjective Logic (b, d, u, K), guards framing JSD against paywall asymmetry, signs RFC 9162 Merkle receipts, and exposes MCP v5.1.0.',
   alternates: { canonical: '/methodology' },
 };
 
 export const revalidate = 900;
 
 const QUICK_JUMP = [
+  { id: 'blueprint', label: 'V7 Blueprint' },
   { id: 'principles', label: 'Principles' },
+  { id: 'epistemics-v7', label: 'Subjective Logic' },
   { id: 'statuses', label: 'Statuses' },
   { id: 'eval-scorecard', label: 'Live Evals' },
-  { id: 'wire-collapse', label: 'Wire Collapse' },
-  { id: 'mcp', label: 'MCP 5.0.0' },
+  { id: 'wire-collapse', label: 'Cascade & Framing' },
+  { id: 'receipts', label: 'Receipts & Track Record' },
+  { id: 'mcp', label: 'MCP 5.1.0' },
   { id: 'limits', label: 'Limits' },
 ] as const;
 
@@ -45,6 +49,7 @@ export default async function MethodologyPage() {
   ]);
   const apiBase = BROWSER_API_URL.replace(/\/+$/, '');
   const mcpUrl = `${apiBase}/api/v1/mcp`;
+  const jwksUrl = `${apiBase}/api/v1/.well-known/ultranews-issuer.json`;
 
   const structuredData = {
     '@context': 'https://schema.org',
@@ -53,7 +58,7 @@ export default async function MethodologyPage() {
         '@type': 'TechArticle',
         '@id': absoluteUrl('/methodology#page'),
         url: absoluteUrl('/methodology'),
-        name: 'Methodology & Evidence Policy — Ultra News',
+        name: 'Methodology, Epistemic Calculus & Evidence Policy — Ultra News',
         description: metadata.description,
         isPartOf: { '@id': absoluteUrl('/#website') },
       },
@@ -76,14 +81,19 @@ export default async function MethodologyPage() {
               <RevealLine immediate>How evidence is weighed.</RevealLine>
             </h1>
             <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
-              Ultra News never assigns opaque truth percentages. Every status badge, corroboration
-              count, and briefing line follows deterministic, inspectable rules published openly
-              below ({method?.methodology_version ?? 'evidence-graph-v1'}).
+              Ultra News never assigns opaque truth percentages. Across 103 live feeds and 95
+              independent desks in 34 jurisdictions, every corroboration count, Subjective Logic
+              opinion <code className="font-data text-[14px]">(b, d, u, K)</code>, framing diff, and
+              signed verification receipt follows deterministic rules published openly below (
+              {method?.methodology_version ?? 'evidence-graph-v7'}).
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               <Link href="/verify" className="pill pill-solid group">
                 Verify a claim
                 <ArrowRight size={13} className="nudge-arrow" />
+              </Link>
+              <Link href="/track-record" className="pill pill-outline">
+                Public track record
               </Link>
               <Link href="/sources" className="pill pill-outline">
                 Source transparency
@@ -109,32 +119,32 @@ export default async function MethodologyPage() {
 
             <EditorialCard tone="elevated" surfaceClassName="p-3.5 sm:p-4">
               <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                Dimensions
+                Active Corpus
               </dt>
               <dd className="font-display mt-1 text-[28px] leading-none tabular-nums text-[var(--foreground)] sm:text-[32px]">
-                3
+                95
               </dd>
               <dd className="font-data mt-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
-                never collapsed
+                desks · 103 feeds
               </dd>
             </EditorialCard>
 
             <EditorialCard tone="elevated" surfaceClassName="p-3.5 sm:p-4">
               <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                MCP Tools
+                MCP 5.1.0
               </dt>
               <dd className="font-display mt-1 text-[28px] leading-none tabular-nums text-[var(--foreground)] sm:text-[32px]">
-                13
+                17
               </dd>
               <dd className="font-data mt-1.5 text-[10.5px] text-[var(--foreground-subtle)]">
-                read-only v5
+                tools · 7R · 5P
               </dd>
             </EditorialCard>
           </dl>
         </div>
       </header>
 
-      {/* Flush Sticky Section Index — anchored directly below sticky header with solid backing */}
+      {/* Flush Sticky Section Index */}
       <nav
         aria-label="Methodology sections"
         className="sticky top-[var(--header-h)] z-30 -mx-4 border-b border-[var(--border)] bg-[var(--background)]/95 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6"
@@ -155,7 +165,10 @@ export default async function MethodologyPage() {
         </div>
       </nav>
 
-      {/* 1. Core Principles */}
+      {/* 0. Monochrome Dimensional Architecture Specification Sheet */}
+      <MethodologyBlueprint />
+
+      {/* 1. Core Principles (Zero Decorative 01..05 Numerals) */}
       {method?.editorial_principles && (
         <section
           id="principles"
@@ -163,28 +176,102 @@ export default async function MethodologyPage() {
           className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
         >
           <h2 id="principles-heading" className="text-display-lg font-display text-[var(--foreground)]">
-            Five epistemic commitments
+            Epistemic commitments
           </h2>
-          <ol className="mt-6 grid gap-3.5 sm:grid-cols-2">
+          <ul className="mt-6 grid gap-3.5 sm:grid-cols-2">
             {method.editorial_principles.map((rule, idx) => (
               <Reveal key={idx} as="div" index={Math.min(idx, 5)}>
                 <li className="h-full">
                   <EditorialCard tone="elevated" className="h-full" surfaceClassName="p-5">
-                    <span className="font-data text-[11px] font-semibold text-[var(--accent)]">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <p className="measure mt-2 text-[14.5px] leading-relaxed text-[var(--foreground)]">
+                    <p className="measure border-l-2 border-[var(--verified-teal)] pl-3.5 text-[14.5px] leading-relaxed text-[var(--foreground)]">
                       {rule}
                     </p>
                   </EditorialCard>
                 </li>
               </Reveal>
             ))}
-          </ol>
+          </ul>
         </section>
       )}
 
-      {/* 2. Status Taxonomy & Three Separated Dimensions */}
+      {/* 2. Hierarchical Subjective Logic & Conflict Calculus (b, d, u, K) */}
+      <section
+        id="epistemics-v7"
+        aria-labelledby="epistemics-v7-heading"
+        className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
+      >
+        <h2
+          id="epistemics-v7-heading"
+          className="text-display-lg font-display text-[var(--foreground)]"
+        >
+          Hierarchical Subjective Logic &amp; Dempster conflict calculus
+        </h2>
+        <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
+          Scalar 0–100 &ldquo;truth scores&rdquo; erase the difference between early unconfirmed
+          reporting (high ignorance <code className="font-data text-[12px]">u</code>) and active
+          cross-newsroom contradiction (high conflict mass{' '}
+          <code className="font-data text-[12px]">K</code>). Ultra News models every story and
+          atomic claim on a formal Subjective Logic simplex{' '}
+          <code className="font-data text-[12px]">b + d + u = 1.0</code> with non-informative prior
+          weight <code className="font-data text-[12px]">W = 2.0</code> and base rate{' '}
+          <code className="font-data text-[12px]">a₀ = 0.5</code>.
+        </p>
+
+        <div className="mt-6 grid gap-4 lg:grid-cols-2">
+          <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
+            <h3 className="font-display text-[22px] leading-tight text-[var(--foreground)]">
+              Shafer provenance discounting &amp; ABF/CBF fusion
+            </h3>
+            <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+              Each article link is discounted by{' '}
+              <code className="font-data text-[12px]">
+                α = α_class · α_cascade · α_org · α_rel
+              </code>{' '}
+              before fusion: primary documents (<code className="font-data text-[12px]">0.90</code>)
+              and firsthand reporting (<code className="font-data text-[12px]">0.85</code>) outweigh
+              interested-party official statements (
+              <code className="font-data text-[12px]">0.32</code>); shared parent-organization
+              siblings decay geometrically (<code className="font-data text-[12px]">0.25 / 2^(k−2)</code>
+              ); and syndicated wire reprints receive{' '}
+              <code className="font-data text-[12px]">α_cascade = 0.0</code>.
+            </p>
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+              Dependent sources inside the same origin group fuse via idempotent{' '}
+              <strong>Averaging Belief Fusion (ABF)</strong> — so 50 reprints of one wire dispatch
+              never shrink uncertainty <code className="font-data text-[12px]">u</code>. Distinct
+              independent groups fuse via associative <strong>Cumulative Belief Fusion (CBF)</strong>
+              , subject to a single-non-primary ceiling of{' '}
+              <code className="font-data text-[12px]">b ≤ 0.55</code> (
+              <code className="font-data text-[12px]">u ≥ 0.45</code>).
+            </p>
+          </EditorialCard>
+
+          <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
+            <h3 className="font-display text-[22px] leading-tight text-[var(--foreground)]">
+              Unnormalized conflict mass K &amp; scoped contradiction
+            </h3>
+            <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+              Classical Dempster normalization divides by{' '}
+              <code className="font-data text-[12px]">1 − K</code>, producing Zadeh&rsquo;s paradox
+              when credible desks clash. Ultra News computes exact binary-frame conflict mass{' '}
+              <code className="font-data text-[12px]">
+                K = 1 − [∏(b_g + u_g) + ∏(d_g + u_g) − ∏ u_g]
+              </code>{' '}
+              without normalizing it away: whenever{' '}
+              <code className="font-data text-[12px]">K ≥ 0.25</code>, the dossier surfaces an
+              explicit <strong>Disputed</strong> callout.
+            </p>
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+              Contradiction triggers are strictly subject-scoped: negation cues must align with the
+              claim&rsquo;s subject/predicate or exhibit disjoint unit-normalized numeric intervals,
+              preventing reports like &ldquo;suspect arrested after denying charges&rdquo; from
+              falsely contradicting &ldquo;suspect arrested.&rdquo;
+            </p>
+          </EditorialCard>
+        </div>
+      </section>
+
+      {/* 3. Status Taxonomy & Three Separated Dimensions */}
       {method && (
         <section
           id="statuses"
@@ -198,7 +285,7 @@ export default async function MethodologyPage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
               <h3 className="font-data mb-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                Core Wire Tiers (v4/v5 compatible)
+                Core Wire Tiers (v4–v7 compatible)
               </h3>
               <dl className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
                 {Object.entries(method.legacy_claim_statuses).map(([key, desc]) => (
@@ -221,7 +308,7 @@ export default async function MethodologyPage() {
 
             <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
               <h3 className="font-data mb-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                Expanded Evidence Statuses (v5)
+                Expanded Evidence Statuses
               </h3>
               <dl className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
                 {Object.entries(method.expanded_claim_statuses).map(([key, desc]) => (
@@ -278,7 +365,7 @@ export default async function MethodologyPage() {
         </section>
       )}
 
-      {/* 3. Live Continuous Evaluation Scorecard */}
+      {/* 4. Live Continuous Evaluation Scorecard */}
       <EvalScorecard scorecard={scorecard} apiBase={apiBase} />
 
       {scorecard?.clustering_benchmark && (
@@ -296,9 +383,9 @@ export default async function MethodologyPage() {
           <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
             Articles pass through content-class hygiene (isolating daily recaps and commentary),
             dual-channel hybrid recall (pgvector HNSW with Article Max-Sim + Postgres GIN FTS),
-            batched ONNX cross-encoder reranking, narrow-band LLM adjudication, and complete-linkage
-            graph reconciliation—keeping atomic claim ledgers pure while linking broader developing
-            sagas as Storylines.
+            batched ONNX cross-encoder reranking, narrow-band adjudication, and complete-linkage
+            graph reconciliation — keeping atomic claim ledgers pure while linking broader
+            developing sagas as Storylines.
           </p>
 
           <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -355,104 +442,216 @@ export default async function MethodologyPage() {
         </section>
       )}
 
-      {/* 4. Wire Syndication Collapse & Sensitive Claims */}
-      {method && (
-        <section
-          id="wire-collapse"
-          aria-labelledby="independence-heading"
-          className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
-        >
-          <h2 id="independence-heading" className="text-display-lg font-display text-[var(--foreground)]">
-            Wire syndication collapse &amp; sensitive claims
-          </h2>
+      {/* 5. Directed Cascade DAG, Wire Collapse & Length-Guarded Framing JSD */}
+      <section
+        id="wire-collapse"
+        aria-labelledby="independence-heading"
+        className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
+      >
+        <h2 id="independence-heading" className="text-display-lg font-display text-[var(--foreground)]">
+          Directed cascade DAG, wire collapse &amp; framing JSD
+        </h2>
+        <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
+          Rather than treating co-clustered articles as flat independent votes, Ultra News
+          reconstructs causal reporting lineage and measures auditable entity-salience divergence
+          across independent desks.
+        </p>
 
-          {/* Wire Collapse Diagram Card */}
-          <EditorialCard tone="elevated" className="mt-6" surfaceClassName="p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                How wire syndication collapses
+        {/* Single-Elevation Cascade & Framing Specification Card */}
+        <EditorialCard tone="elevated" className="mt-6" surfaceClassName="p-5 sm:p-6">
+          <div className="grid gap-6 md:grid-cols-2 md:divide-x md:divide-[var(--border)]">
+            <div className="min-w-0">
+              <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--verified-teal)]">
+                Causal cascade &amp; wire collapse
               </span>
-              <span className="font-data text-[11px] text-[var(--verified-teal)]">
-                4 reprints → 1 reporting origin
-              </span>
+              <h3 className="font-display mt-1.5 text-[22px] leading-snug text-[var(--foreground)]">
+                4 wire reprints + 1 cited pickup → 1 origin
+              </h3>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                Using a <code className="font-data text-[12px]">δ = 15 min</code> clock-jitter
+                window, explicit attribution regex + outbound link matching (including{' '}
+                <code className="font-data text-[12px]">ext:&lt;slug&gt;</code> virtual nodes for
+                unmonitored scoops), and quote-stripped asymmetric 5-gram shingle containment (
+                <code className="font-data text-[12px]">C ≥ 0.55</code> wire copy;{' '}
+                <code className="font-data text-[12px]">0.25 ≤ C &lt; 0.55</code> secondary
+                citation), downstream copies collapse to their true upstream origin.
+              </p>
             </div>
 
-            <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center">
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-                <span className="font-data text-[10.5px] uppercase tracking-wider text-[var(--signal-amber)]">
-                  Raw article matches
-                </span>
-                <p className="mt-1 text-[13.5px] font-medium text-[var(--foreground)]">
-                  4 outlets publish identical AP / Reuters / AFP dateline copy
-                </p>
+            <div className="min-w-0 border-t border-[var(--border)] pt-4 md:border-t-0 md:pl-6 md:pt-0">
+              <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+                Framing &amp; omission JSD (zero partisan labels)
+              </span>
+              <h3 className="font-display mt-1.5 text-[22px] leading-snug text-[var(--foreground)]">
+                Length-matched 80-word universal window
+              </h3>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                Entity salience is weighted by inverted-pyramid position and compared via base-2
+                Jensen-Shannon Divergence <code className="font-data text-[12px]">JSD₂(P_a ‖ M)</code>
+                . Universal comparisons run strictly on <code className="font-data text-[12px]">headline + first 80 words</code>{' '}
+                while deep-body omission runs only across articles with{' '}
+                <code className="font-data text-[12px]">≥ 200 words</code> — tagging snippet-only
+                feeds <code className="font-data text-[12px]">not_comparable</code> so paywalls
+                never look like editorial omissions. Disjoint numeric intervals with{' '}
+                <code className="font-data text-[12px]">&gt;15%</code> spread and hedging spread{' '}
+                <code className="font-data text-[12px]">η ∈ [−1, 1]</code> are surfaced verbatim.
+              </p>
+            </div>
+          </div>
+        </EditorialCard>
+
+        {method && (
+          <>
+            <dl className="mt-6 grid gap-4 sm:grid-cols-2">
+              {Object.entries(method.independence_policy).map(([k, v]) => (
+                <EditorialCard key={k} tone="elevated" surfaceClassName="p-4 sm:p-5">
+                  <dt className="font-data text-[11.5px] font-semibold uppercase tracking-wider text-[var(--foreground)]">
+                    {k.replace(/_/g, ' ')}
+                  </dt>
+                  <dd className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                    {v}
+                  </dd>
+                </EditorialCard>
+              ))}
+            </dl>
+
+            <div className="mt-6 rounded-[var(--radius-card)] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber)]/[0.06] p-5 sm:p-6">
+              <p className="font-data text-[11px] font-semibold uppercase tracking-wider text-[var(--signal-amber)]">
+                Sensitive-claim restraint ({method.sensitive_claim_policy.categories.length}{' '}
+                categories)
+              </p>
+              <p className="measure mt-2 text-[14.5px] leading-relaxed text-[var(--foreground)]">
+                {method.sensitive_claim_policy.rule}
+              </p>
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
+                {method.sensitive_claim_policy.categories.map((cat) => (
+                  <span
+                    key={cat}
+                    className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--background)] px-2.5 py-0.5 text-[11px] text-[var(--foreground-muted)]"
+                  >
+                    {cat.replace(/_/g, ' ')}
+                  </span>
+                ))}
               </div>
-              <div className="font-data hidden text-[var(--foreground-subtle)] md:block" aria-hidden="true">
-                →
-              </div>
-              <div className="rounded-xl border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/[0.07] p-3.5">
-                <span className="font-data text-[10.5px] uppercase tracking-wider text-[var(--verified-teal)]">
-                  Grouped independence result
-                </span>
-                <p className="mt-1 text-[13.5px] font-medium text-[var(--foreground)]">
-                  1 reporting origin (wire group) · never promoted to Corroborated
-                </p>
-              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 6. Cryptographic Verification Receipts & Rolling Public Track Record */}
+      <section
+        id="receipts"
+        aria-labelledby="receipts-heading"
+        className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
+      >
+        <h2 id="receipts-heading" className="text-display-lg font-display text-[var(--foreground)]">
+          Ed25519 Merkle receipts &amp; public track record
+        </h2>
+        <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
+          Every story dossier and claim check produces an offline-verifiable cryptographic bundle
+          and contributes to Ultra News&rsquo;s continuously audited public corroboration ledger.
+        </p>
+
+        <div className="mt-6 grid gap-4 lg:grid-cols-2">
+          <EditorialCard tone="elevated" surfaceClassName="flex h-full flex-col justify-between p-5 sm:p-6">
+            <div>
+              <h3 className="font-display text-[22px] leading-tight text-[var(--foreground)]">
+                Offline-verifiable Ed25519 + RFC 9162 receipts
+              </h3>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                Evidence items (canonical article URLs, content SHA-256 hashes, claim stances, and{' '}
+                <code className="font-data text-[12px]">coverage_health.degraded_sources</code>{' '}
+                negative-coverage attestations) serialize via RFC 8785 Canonical JSON (JCS) into
+                domain-separated SHA-256 Merkle leaves (
+                <code className="font-data text-[12px]">0x00 || UTF8(JCS(leaf))</code>) and internal
+                split-promote tree nodes (<code className="font-data text-[12px]">0x01 || L || R</code>
+                ).
+              </p>
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                The resulting payload digest (<code className="font-data text-[12px]">proof_hash</code>
+                ) is signed with Ed25519 and pinned to Ultra News&rsquo;s public RFC 8037 OKP keyset
+                at <code className="font-data text-[11.5px]">/.well-known/ultranews-issuer.json</code>
+                . Readers and agents can verify receipts 100% offline in the browser via WebCrypto,
+                or via the <code className="font-data text-[12px]">ultranews-proof</code> (Rust),{' '}
+                <code className="font-data text-[12px]">wirectl</code> (Go), Python, and TypeScript
+                verifiers.
+              </p>
+            </div>
+
+            <div className="mt-4 border-t border-[var(--border)] pt-3">
+              <a
+                href={jwksUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-cursor="external"
+                className="font-data group inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+              >
+                Inspect public Ed25519 JWKS keyset
+                <ArrowRight size={12} className="nudge-arrow" />
+              </a>
             </div>
           </EditorialCard>
 
-          <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-            {Object.entries(method.independence_policy).map(([k, v]) => (
-              <EditorialCard key={k} tone="elevated" surfaceClassName="p-4 sm:p-5">
-                <dt className="font-data text-[11.5px] font-semibold uppercase tracking-wider text-[var(--foreground)]">
-                  {k.replace(/_/g, ' ')}
-                </dt>
-                <dd className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
-                  {v}
-                </dd>
-              </EditorialCard>
-            ))}
-          </dl>
-
-          <div className="mt-6 rounded-[var(--radius-card)] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber)]/[0.06] p-5 sm:p-6">
-            <p className="font-data text-[11px] font-semibold uppercase tracking-wider text-[var(--signal-amber)]">
-              Sensitive-claim restraint ({method.sensitive_claim_policy.categories.length} categories)
-            </p>
-            <p className="measure mt-2 text-[14.5px] leading-relaxed text-[var(--foreground)]">
-              {method.sensitive_claim_policy.rule}
-            </p>
-            <div className="mt-3.5 flex flex-wrap gap-1.5">
-              {method.sensitive_claim_policy.categories.map((cat) => (
-                <span
-                  key={cat}
-                  className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--background)] px-2.5 py-0.5 text-[11px] text-[var(--foreground-muted)]"
-                >
-                  {cat.replace(/_/g, ' ')}
-                </span>
-              ))}
+          <EditorialCard tone="elevated" surfaceClassName="flex h-full flex-col justify-between p-5 sm:p-6">
+            <div>
+              <h3 className="font-display text-[22px] leading-tight text-[var(--foreground)]">
+                Rolling public track record (/track-record)
+              </h3>
+              <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                Instead of asking readers to trust static reliability tiers,{' '}
+                <Link href="/track-record" className="text-[var(--accent)] hover:underline">
+                  /track-record
+                </Link>{' '}
+                publishes rolling 7-, 30-, and 90-day empirical telemetry across all 95 independent
+                desks: the full corroboration funnel (
+                <code className="font-data text-[12px]">Wire → 2+ Confirmed → 3+ Corroborated</code>
+                ), wire-reprint collapse percentage, post-corroboration stability rate, and{' '}
+                <code className="font-data text-[12px]">p25 / p50 / p75 / p90</code> confirmation
+                latency quantiles.
+              </p>
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-[var(--foreground-muted)]">
+                Break-first scoop credit excludes wire reprints and secondary citations, reports
+                Empirical-Bayes shrunken confirmation rates (<code className="font-data text-[12px]">τ = 15</code>
+                ) alongside Wilson 95% confidence intervals, and enforces a strict{' '}
+                <code className="font-data text-[12px]">n &lt; 5</code> low-sample guard so tiny
+                denominators never distort rankings.
+              </p>
             </div>
-          </div>
-        </section>
-      )}
 
-      {/* 5. MCP v5.0.0 Public Endpoint */}
+            <div className="mt-4 border-t border-[var(--border)] pt-3">
+              <Link
+                href="/track-record"
+                className="font-data group inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+              >
+                Open Public Track Record
+                <ArrowRight size={12} className="nudge-arrow" />
+              </Link>
+            </div>
+          </EditorialCard>
+        </div>
+      </section>
+
+      {/* 7. MCP v5.1.0 Public Endpoint */}
       <section
         id="mcp"
         aria-labelledby="mcp-heading"
         className="scroll-mt-[calc(var(--header-h)+4rem)] border-b border-[var(--border)] py-10"
       >
         <h2 id="mcp-heading" className="text-display-lg font-display text-[var(--foreground)]">
-          Connect Ultra News MCP v5.0.0
+          Connect Ultra News MCP v5.1.0
         </h2>
         <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
-          Expose all 13 read-only evidence tools (atomic claim verification, newsroom comparison,
-          dual event/publication timelines, regional briefings, source profiles, and corrections)
-          to Claude Desktop, Cursor, Windsurf, or any MCP-compatible agent with zero API keys.
+          Expose all 17 read-only evidence tools, 7 resources, and 5 workflow prompts (atomic claim
+          verification, Subjective Logic opinions, causal cascade &amp; framing JSD, corroboration
+          trajectories, Ed25519 receipts, rolling track record, source dossiers, and immutable
+          corrections) to Claude Desktop, Cursor, Windsurf, or any MCP-compatible agent with zero
+          API keys.
         </p>
 
         <McpIntegrationPanel mcpUrl={mcpUrl} />
       </section>
 
-      {/* 6. Known Limitations */}
+      {/* 8. Known Limitations (Zero Decorative 01..05 Numerals) */}
       {method?.known_limitations && (
         <section
           id="limits"
@@ -466,16 +665,17 @@ export default async function MethodologyPage() {
             <ul className="measure space-y-3 text-[14.5px] leading-relaxed text-[var(--foreground-muted)]">
               {method.known_limitations.map((item, idx) => (
                 <li key={idx} className="flex gap-3">
-                  <span className="font-data shrink-0 text-[12px] font-semibold text-[var(--foreground-subtle)]">
-                    {String(idx + 1).padStart(2, '0')}
-                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="mt-[0.62em] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--foreground-subtle)]"
+                  />
                   <span>{item}</span>
                 </li>
               ))}
             </ul>
             <div className="mt-6 flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
-              <Link href="/about" className="pill pill-outline">
-                How Ultra News works
+              <Link href="/track-record" className="pill pill-outline">
+                Public track record
               </Link>
               <Link href="/sources" className="pill pill-outline">
                 Source transparency registry

@@ -282,17 +282,14 @@ export function TopicRssPicker({ apiBase }: { apiBase: string }) {
   return (
     <div className="flex h-full flex-col justify-between gap-4">
       <div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            Edition 04 · Per-Beat
-          </span>
-          <span className="font-data rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="font-display text-[25px] leading-tight text-[var(--foreground)]">
+            Beat RSS Feeds
+          </h2>
+          <span className="font-data mt-1 shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
             2+ outlets
           </span>
         </div>
-        <h3 className="font-display mt-2 text-[25px] leading-tight text-[var(--foreground)]">
-          Beat RSS Feeds
-        </h3>
         <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
           Follow a single beat ({activeBeat.displayName}) filtered to stories confirmed by two or more newsrooms.
         </p>

@@ -125,13 +125,6 @@ _ATTRIBUTION_RE = re.compile(
     re.IGNORECASE,
 )
 
-_CONTRADICTION_RE = re.compile(
-    r"\b(?:denied|denies|refuted|refutes|rejected|rejects|disputed|disputes|"
-    r"contradicts?|false|untrue|did\s+not\s+(?:occur|happen|strike|confirm|agree)|"
-    r"no\s+evidence\s+(?:of|that)|dismissed\s+(?:reports|claims)|retracted|withdrawn)\b",
-    re.IGNORECASE,
-)
-
 _FIRSTHAND_RE = re.compile(
     r"\b(?:eyewitness(?:es)?|witnesses\s+told|on\s+the\s+ground|correspondent|"
     r"reporters?\s+(?:saw|observed|visited|verified)|exclusive|documents?\s+(?:seen|reviewed|obtained)\s+by|"
@@ -345,14 +338,30 @@ def resolve_independence_group(art: Any) -> str:
     Deterministic reporting-origin group key for an article.
     Wire reprints and same-wire articles share one `wire:<credit>` group;
     shared parent media groups collapse cleanly when known; otherwise
-    `pub:<publisher_domain>`.
+    explicit `independence_group_id` or `pub:<publisher_domain>`.
     """
-    explicit = _article_field(art, "independence_group_id", "")
-    if explicit:
-        return str(explicit)
+    from core.services.epistemics import normalize_parent_org
+
+    explicit = str(_article_field(art, "independence_group_id", "") or "").strip()
     src = _article_source_info(art)
     wire_credit = (_article_field(art, "wire_credit", "") or "").strip()
     is_syndicated = bool(_article_field(art, "is_syndicated", False))
+
+    # Explicit wire/external syndication groups always take priority so an
+    # upstream wire origin and all of its reprints stay in the same group.
+    if explicit and (is_syndicated or explicit.startswith(("wire:", "ext:"))):
+        return explicit
+
+    # Collapse distinct non-syndicated outlets sharing a non-empty normalized
+    # parent organization (e.g. Wired + Ars Technica under "Condé Nast").
+    parent_org = normalize_parent_org(src.get("parent_organization", ""))
+    if parent_org and not wire_credit and not is_syndicated:
+        slug = re.sub(r"[^a-z0-9]+", "-", parent_org).strip("-")
+        if slug:
+            return f"org:{slug[:58]}"
+
+    if explicit:
+        return explicit
     if wire_credit:
         slug = re.sub(r"[^a-z0-9]+", "-", wire_credit.lower()).strip("-")
         if slug:
@@ -375,6 +384,8 @@ def classify_article_evidence(
     `stance`, `directness`, `evidence_class`, `independence_group_id`,
     `span_excerpt`, and human-readable `rationale`.
     """
+    from core.services.epistemics import analyze_scoped_contradiction
+
     src = _article_source_info(art)
     title = str(_article_field(art, "title", "") or "")
     excerpt = str(_article_field(art, "excerpt", "") or "")
@@ -382,6 +393,9 @@ def classify_article_evidence(
     is_syndicated = bool(_article_field(art, "is_syndicated", False))
     wire_credit = str(_article_field(art, "wire_credit", "") or "")
     author = str(_article_field(art, "author", "") or "")
+    cascade_role = str(_article_field(art, "cascade_role", "") or "").strip().lower()
+    cascade_parent_id = _article_field(art, "cascade_parent_id", None)
+    is_retracted = bool(_article_field(art, "is_retracted", False)) or cascade_role == "retracted"
 
     # 1. Evidence class
     if src["source_type"] == "primary":
@@ -395,33 +409,26 @@ def classify_article_evidence(
     else:
         evidence_class = "secondary_reporting"
 
-    # 2. Token overlap and stance
+    # 2. Token overlap and stance (using V7 scoped contradiction detection so
+    #    narrative idioms like "denied charges" or "rejected proposal" never
+    #    falsely trigger `contradicts`).
     claim_tokens = _tokenize(claim_text)
     art_tokens = _tokenize(combined)
     overlap = len(claim_tokens & art_tokens)
     overlap_ratio = overlap / max(len(claim_tokens), 1)
 
     has_attribution = bool(_ATTRIBUTION_RE.search(combined))
-    has_contradiction = bool(_CONTRADICTION_RE.search(combined))
-    claim_has_negation = bool(_CONTRADICTION_RE.search(claim_text))
+    scoped_conflict = analyze_scoped_contradiction(claim_text, title, excerpt)
 
-    # Numeric discrepancy check: if claim and article both quote prominent numbers
-    # on a sensitive/quantitative topic and diverge sharply while mentioning same entity.
-    claim_nums = set(_NUMBER_RE.findall(claim_text))
-    art_nums = set(_NUMBER_RE.findall(combined))
-    numeric_conflict = bool(
-        claim_nums and art_nums and overlap >= 2 and not (claim_nums & art_nums)
-        and classify_sensitive_claim(claim_text) in ("casualties", "election", "market_moving")
-    )
-
-    if is_contradicted or (has_contradiction and not claim_has_negation and overlap >= 2):
-        stance = "contradicts"
-        rationale = "Article disputes, denies, or contradicts elements of the claim."
-    elif numeric_conflict:
+    if is_retracted:
+        stance = "unclear"
+        rationale = "Article was retracted by the publisher and carries zero corroboration weight."
+    elif is_contradicted or scoped_conflict.is_contradiction:
         stance = "contradicts"
         rationale = (
-            f"Reported figure ({', '.join(sorted(art_nums)[:2])}) differs from claim figure "
-            f"({', '.join(sorted(claim_nums)[:2])})."
+            scoped_conflict.reason
+            if scoped_conflict.is_contradiction
+            else "Article disputes, denies, or contradicts elements of the claim."
         )
     elif evidence_class == "official_statement":
         stance = "attributes"
@@ -474,6 +481,8 @@ def classify_article_evidence(
         "outlet": src["name"],
         "publisher_domain": src["publisher_domain"] or src["name"],
         "parent_organization": src["parent_organization"],
+        "source_role": src["source_role"],
+        "source_type": src["source_type"],
         "region": src["region"],
         "url": _article_field(art, "url", ""),
         "canonical_url": _article_field(art, "canonical_url", "") or _article_field(art, "url", ""),
@@ -482,6 +491,9 @@ def classify_article_evidence(
         "stance": stance,
         "directness": directness,
         "evidence_class": evidence_class,
+        "cascade_role": cascade_role,
+        "cascade_parent_id": cascade_parent_id,
+        "is_retracted": is_retracted,
         "origin": "wire_reprint" if is_syndicated else (
             "primary_source" if src["source_type"] == "primary" else "original_reporting"
         ),
@@ -501,16 +513,20 @@ def evaluate_claim_evidence(
 ) -> dict[str, Any]:
     """
     Pure, deterministic evaluator computing both backward-compatible legacy
-    `status` and additive `expanded_status` + `evidence_strength` from
-    classified evidence items.
+    `status`, additive `expanded_status` + `evidence_strength`, and V7
+    Hierarchical Subjective Logic `(belief, disbelief, uncertainty, conflict_k,
+    effective_origins)` from classified evidence items.
 
     Enforces:
       - Syndicated wire reprints share one `independence_group_id` -> count as 1.
       - Official/attributed-only assertions (`primary_source_only=True`) never
         reach `corroborated`.
+      - Retracted articles contribute zero corroboration weight.
       - Sensitive claims require >=3 independent non-attributed origins for
         `high` strength and carry explicit caution notes.
     """
+    from core.services.epistemics import compute_epistemic_opinion
+
     sensitive = classify_sensitive_claim(claim_text)
 
     direct_support_groups: set[str] = set()
@@ -519,6 +535,8 @@ def evaluate_claim_evidence(
     primary_doc_groups: set[str] = set()
 
     for ev in evidence_items:
+        if ev.get("is_retracted") or ev.get("cascade_role") == "retracted":
+            continue
         gid = ev.get("independence_group_id") or ev.get("publisher_domain") or ev.get("outlet") or "unknown"
         stance = ev.get("stance", "mentions")
         ev_class = ev.get("evidence_class", "secondary_reporting")
@@ -541,6 +559,8 @@ def evaluate_claim_evidence(
     independent_support = direct_support_groups | primary_doc_groups
     ind_count = len(independent_support)
     primary_source_only = (ind_count == 0 and len(attributed_groups) > 0)
+
+    epistemic = compute_epistemic_opinion(evidence_items)
 
     limitations: list[str] = []
     if coverage_incomplete:
@@ -609,6 +629,12 @@ def evaluate_claim_evidence(
         "contradicting_group_count": len(contradict_groups),
         "primary_source_only": primary_source_only,
         "sensitive_category": sensitive,
+        "belief": epistemic["belief"],
+        "disbelief": epistemic["disbelief"],
+        "uncertainty": epistemic["uncertainty"],
+        "conflict_k": epistemic["conflict_k"],
+        "effective_origins": epistemic["effective_origins"],
+        "epistemic": epistemic,
         "limitations": limitations,
         "methodology_version": METHODOLOGY_VERSION,
     }
@@ -631,19 +657,69 @@ def compute_freshness(dt: Optional[datetime]) -> str:
     return "stale"
 
 
-def get_coverage_health() -> dict[str, Any]:
+COVERAGE_HEALTH_CACHE_KEY = "coverage_health:v1"
+COVERAGE_HEALTH_CACHE_TTL_SECONDS = 60
+
+_BOILERPLATE_SENT_RE = re.compile(
+    r"\b(?:sign\s+up|subscribe|newsletter|click\s+here|read\s+more|follow\s+us|"
+    r"all\s+rights\s+reserved|copyright\s+\d{4}|javascript\s+is\s+disabled|"
+    r"cookies?\s+policy|privacy\s+policy|terms\s+of\s+service)\b",
+    re.IGNORECASE,
+)
+
+
+def get_coverage_health(*, use_cache: bool = True) -> dict[str, Any]:
     """
     Summarise current connector health so incomplete ingestion is ALWAYS
     disclosed alongside briefings and claim checks (Blueprint §12.4 gate #6).
+
+    Collapsed into 1 single conditional `aggregate()` SQL query and cached for
+    60 seconds to keep Neon egress near zero on hot read endpoints.
     """
+    import contextlib
+
+    from django.core.cache import cache
+    from django.db import connection
+    from django.db.models import Count, Q
+
     from core.models import Source
 
-    active_qs = Source.objects.filter(is_active=True)
-    active_count = active_qs.count()
-    failing_qs = active_qs.filter(consecutive_failures__gt=0)
-    failing_count = failing_qs.count()
-    disabled_count = Source.objects.filter(is_active=False).exclude(deactivated_reason="").count()
+    if use_cache:
+        with contextlib.suppress(Exception):
+            cached = cache.get(COVERAGE_HEALTH_CACHE_KEY)
+            if cached is not None:
+                return cached
+
+    agg_kwargs: dict[str, Any] = {
+        "active_count": Count("id", filter=Q(is_active=True)),
+        "failing_count": Count("id", filter=Q(is_active=True, consecutive_failures__gt=0)),
+        "disabled_count": Count("id", filter=Q(is_active=False) & ~Q(deactivated_reason="")),
+    }
+    if connection.vendor == "postgresql":
+        from django.contrib.postgres.aggregates import ArrayAgg
+
+        agg_kwargs["degraded_names"] = ArrayAgg(
+            "name",
+            filter=Q(is_active=True, consecutive_failures__gt=0),
+            order_by=("-consecutive_failures", "name"),
+        )
+
+    stats = Source.objects.aggregate(**agg_kwargs)
+    active_count = int(stats.get("active_count") or 0)
+    failing_count = int(stats.get("failing_count") or 0)
+    disabled_count = int(stats.get("disabled_count") or 0)
     healthy_count = max(active_count - failing_count, 0)
+
+    if connection.vendor == "postgresql":
+        degraded_names = list(stats.get("degraded_names") or [])[:5]
+    elif failing_count > 0:
+        degraded_names = list(
+            Source.objects.filter(is_active=True, consecutive_failures__gt=0)
+            .order_by("-consecutive_failures", "name")
+            .values_list("name", flat=True)[:5]
+        )
+    else:
+        degraded_names = []
 
     ratio = (healthy_count / active_count) if active_count else 1.0
     if active_count == 0:
@@ -655,7 +731,6 @@ def get_coverage_health() -> dict[str, Any]:
     else:
         completeness = "limited"
 
-    degraded_names = list(failing_qs.order_by("-consecutive_failures").values_list("name", flat=True)[:5])
     sources_incomplete = failing_count > 0 or disabled_count > 0
 
     note = ""
@@ -667,7 +742,7 @@ def get_coverage_health() -> dict[str, Any]:
             parts.append(f"{disabled_count} feed(s) circuit-broken")
         note = "Partial source coverage: " + "; ".join(parts) + "."
 
-    return {
+    payload = {
         "active_sources": active_count,
         "healthy_sources": healthy_count,
         "failing_sources": failing_count,
@@ -678,24 +753,47 @@ def get_coverage_health() -> dict[str, Any]:
         "coverage_note": note,
     }
 
+    if use_cache:
+        with contextlib.suppress(Exception):
+            cache.set(COVERAGE_HEALTH_CACHE_KEY, payload, timeout=COVERAGE_HEALTH_CACHE_TTL_SECONDS)
+
+    return payload
+
 
 def _extract_story_claim_candidates(story, articles: list) -> list[dict[str, Any]]:
     """
     Extract normalized atomic claims from a story's structured `ai_summary`
-    (with deterministic fallback to the story headline/lead when unsynthesised).
+    with deterministic extractive sentence-claim fallback when `key_facts=[]`
+    or the story is unsynthesised so claim ledgers are never starved to a
+    single headline row.
     """
     ai = story.ai_summary if isinstance(story.ai_summary, dict) else {}
     candidates: list[dict[str, Any]] = []
     seen_hashes: set[str] = set()
+    seen_token_sets: list[set[str]] = []
 
-    def add_candidate(text: str, claim_type: str, named_sources: Optional[list[str]] = None, is_disputed: bool = False):
+    def add_candidate(
+        text: str,
+        claim_type: str,
+        named_sources: Optional[list[str]] = None,
+        is_disputed: bool = False,
+        dedup_similar: bool = False,
+    ) -> bool:
         cleaned = " ".join((text or "").split()).strip()
         if len(cleaned) < 12:
-            return
+            return False
         h = _claim_hash(cleaned)
         if h in seen_hashes:
-            return
+            return False
+        toks = _tokenize(cleaned)
+        if dedup_similar and toks:
+            for existing in seen_token_sets:
+                union = toks | existing
+                if union and (len(toks & existing) / len(union)) >= 0.65:
+                    return False
         seen_hashes.add(h)
+        if toks:
+            seen_token_sets.append(toks)
         candidates.append({
             "claim_hash": h,
             "claim_text": cleaned[:500],
@@ -703,8 +801,10 @@ def _extract_story_claim_candidates(story, articles: list) -> list[dict[str, Any
             "named_sources": [s.casefold() for s in (named_sources or []) if s],
             "is_disputed": is_disputed,
         })
+        return True
 
-    for kf in ai.get("key_facts") or []:
+    key_facts = ai.get("key_facts") or []
+    for kf in key_facts:
         if isinstance(kf, dict) and kf.get("fact"):
             fact_text = str(kf["fact"])
             ctype = "figure" if _NUMBER_RE.search(fact_text) else "fact"
@@ -719,12 +819,79 @@ def _extract_story_claim_candidates(story, articles: list) -> list[dict[str, Any
             src_name = str(oc.get("source") or "")
             add_candidate(str(oc["claim"]), "attribution", [src_name] if src_name else [])
 
-    if not candidates:
-        # Extractive fallback: primary event statement from story title + lead
+    # Deterministic extractive sentence-claim fallback whenever `key_facts` is
+    # absent/empty (unsynthesised or extractive-only stories).
+    if not key_facts:
         lead = (story.summary or "").split(".")[0].strip()
-        base = story.title if len(story.title) >= 15 else lead
+        base = story.title if len(story.title or "") >= 15 else lead
         if base:
-            add_candidate(base, "fact", [a.source.name for a in articles[:6]])
+            add_candidate(
+                base,
+                "figure" if _NUMBER_RE.search(base) else "fact",
+                [a.source.name for a in articles[:6] if getattr(a, "source", None)],
+                dedup_similar=True,
+            )
+
+        # Build per-outlet token bags to score cross-outlet sentence support.
+        non_wire = [a for a in articles if not getattr(a, "is_syndicated", False)]
+        pool = non_wire if non_wire else articles
+        outlet_bags: list[tuple[str, set[str]]] = []
+        for art in pool[:10]:
+            src_name = getattr(getattr(art, "source", None), "name", "") or ""
+            bag = _tokenize(f"{art.title or ''} {getattr(art, 'excerpt', '') or ''}")
+            if bag:
+                outlet_bags.append((src_name, bag))
+
+        scored_sentences: list[tuple[int, int, int, str, str, list[str]]] = []
+        # Candidate text sources: story summary first, then non-syndicated article excerpts/titles
+        raw_sources: list[tuple[str, str]] = []
+        if story.summary:
+            raw_sources.append(("", str(story.summary)))
+        for art in pool[:8]:
+            src_name = getattr(getattr(art, "source", None), "name", "") or ""
+            if getattr(art, "excerpt", ""):
+                raw_sources.append((src_name, str(art.excerpt)))
+            if getattr(art, "title", "") and art.title != story.title:
+                raw_sources.append((src_name, str(art.title)))
+
+        for src_name, blob in raw_sources:
+            cleaned_blob = " ".join(blob.split()).strip()
+            for sent in re.split(r"(?<=[.!?])\s+", cleaned_blob):
+                s = sent.strip(" -—–|")
+                words = s.split()
+                if len(s) < 30 or len(s) > 320 or len(words) < 6:
+                    continue
+                if _BOILERPLATE_SENT_RE.search(s):
+                    continue
+                s_toks = _tokenize(s)
+                if len(s_toks) < 4:
+                    continue
+                has_num = 1 if _NUMBER_RE.search(s) else 0
+                supporting_outlets = [
+                    oname for oname, obag in outlet_bags if len(s_toks & obag) >= 2 and oname
+                ]
+                if src_name and src_name not in supporting_outlets:
+                    supporting_outlets.insert(0, src_name)
+                ctype = (
+                    "figure"
+                    if has_num
+                    else ("attribution" if _ATTRIBUTION_RE.search(s) else "fact")
+                )
+                scored_sentences.append((
+                    len(set(supporting_outlets)),
+                    has_num,
+                    min(len(s_toks), 18),
+                    s,
+                    ctype,
+                    list(dict.fromkeys(supporting_outlets))[:6],
+                ))
+
+        scored_sentences.sort(key=lambda item: (-item[0], -item[1], -item[2], item[3]))
+        extractive_target = 4
+        for _, _, _, sent_text, ctype, supp_names in scored_sentences:
+            if len(candidates) >= extractive_target:
+                break
+            add_candidate(sent_text, ctype, supp_names, dedup_similar=True)
 
     return candidates[:10]
 
@@ -785,6 +952,12 @@ def build_story_claims_data(story, articles: list, *, coverage_incomplete: bool 
             "independence_group_count": assessment["independence_group_count"],
             "primary_source_only": assessment["primary_source_only"],
             "sensitive_category": assessment["sensitive_category"] or None,
+            "belief": assessment["belief"],
+            "disbelief": assessment["disbelief"],
+            "uncertainty": assessment["uncertainty"],
+            "conflict_k": assessment["conflict_k"],
+            "effective_origins": assessment["effective_origins"],
+            "epistemic": assessment["epistemic"],
             "limitations": assessment["limitations"],
             "methodology_version": METHODOLOGY_VERSION,
             "evidence": evidence_items[:12],
@@ -795,24 +968,43 @@ def build_story_claims_data(story, articles: list, *, coverage_incomplete: bool 
 
 def sync_story_claims(story) -> list[dict[str, Any]]:
     """
-    Persist normalized `StoryClaim` and `ClaimEvidence` rows for a story.
-    Idempotent: replaces stale links cleanly inside an atomic transaction.
+    Persist normalized `StoryClaim` and `ClaimEvidence` rows along with V7
+    Subjective Logic `(belief, disbelief, uncertainty, conflict_k,
+    effective_origins)`, `Story.framing_matrix` (when `independent_count >= 2`,
+    while `RawDocument` is hot), `Story.proof_hash`, and `DISPUTE_DETECTED`
+    lifecycle transitions.
+
+    Idempotent and zero-TOAST-egress: defers `Article.content`, `embedding`,
+    and `search_vector` and batches `ClaimEvidence` writes.
     """
-    from core.models import ClaimEvidence, Source, StoryClaim
+    from core.lifecycle import record_story_transition
+    from core.models import ClaimEvidence, Source, Story, StoryClaim, StoryStatusEvent
+    from core.services.crypto_receipt import build_story_receipt
+    from core.services.epistemics import evaluate_story_epistemics
+    from core.services.framing import build_story_framing_matrix
 
     articles = list(
         story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
-        .select_related("source")
+        .select_related("source", "raw_document")
+        .defer("content", "embedding", "search_vector")
         .order_by("published_date", "id")
     )
     if not articles:
         return []
 
-    computed = build_story_claims_data(story, articles)
+    coverage_health = get_coverage_health()
+    computed = build_story_claims_data(
+        story,
+        articles,
+        coverage_incomplete=bool(coverage_health.get("sources_incomplete")),
+    )
     by_art_id = {a.id: a for a in articles}
 
     with transaction.atomic():
         kept_hashes = set()
+        claim_objs: list[StoryClaim] = []
+        links_by_claim: list[tuple[StoryClaim, list[dict[str, Any]]]] = []
+
         for item in computed:
             kept_hashes.add(item["claim_hash"])
             claim_obj, _ = StoryClaim.objects.update_or_create(
@@ -827,33 +1019,113 @@ def sync_story_claims(story) -> list[dict[str, Any]]:
                     "independence_group_count": item["independence_group_count"],
                     "primary_source_only": item["primary_source_only"],
                     "sensitive_category": item["sensitive_category"] or "",
+                    "belief": float(item.get("belief", 0.0) or 0.0),
+                    "disbelief": float(item.get("disbelief", 0.0) or 0.0),
+                    "uncertainty": float(item.get("uncertainty", 1.0) or 0.0),
+                    "conflict_k": float(item.get("conflict_k", 0.0) or 0.0),
+                    "effective_origins": float(item.get("effective_origins", 0.0) or 0.0),
                     "methodology_version": METHODOLOGY_VERSION,
                 },
             )
-            ClaimEvidence.objects.filter(claim=claim_obj).delete()
-            links = []
-            seen_art_ids = set()
-            for ev in item["evidence"]:
-                aid = ev.get("article_id")
-                if not aid or aid in seen_art_ids or aid not in by_art_id:
-                    continue
-                seen_art_ids.add(aid)
-                links.append(
-                    ClaimEvidence(
-                        claim=claim_obj,
-                        article=by_art_id[aid],
-                        stance=ev["stance"],
-                        directness=ev["directness"],
-                        evidence_class=ev["evidence_class"],
-                        independence_group_id=ev["independence_group_id"][:64],
-                        span_excerpt=ev["span_excerpt"][:400],
-                        rationale=ev["rationale"][:260],
+            claim_objs.append(claim_obj)
+            links_by_claim.append((claim_obj, item["evidence"]))
+
+        if claim_objs:
+            ClaimEvidence.objects.filter(claim_id__in=[c.id for c in claim_objs]).delete()
+            all_links: list[ClaimEvidence] = []
+            for claim_obj, ev_list in links_by_claim:
+                seen_art_ids: set[int] = set()
+                for ev in ev_list:
+                    aid = ev.get("article_id")
+                    if not aid or aid in seen_art_ids or aid not in by_art_id:
+                        continue
+                    seen_art_ids.add(aid)
+                    all_links.append(
+                        ClaimEvidence(
+                            claim=claim_obj,
+                            article=by_art_id[aid],
+                            stance=ev["stance"],
+                            directness=ev["directness"],
+                            evidence_class=ev["evidence_class"],
+                            independence_group_id=ev["independence_group_id"][:64],
+                            span_excerpt=ev["span_excerpt"][:400],
+                            rationale=ev["rationale"][:260],
+                        )
                     )
-                )
-            if links:
-                ClaimEvidence.objects.bulk_create(links, ignore_conflicts=True)
+            if all_links:
+                ClaimEvidence.objects.bulk_create(all_links, ignore_conflicts=True)
 
         StoryClaim.objects.filter(story=story).exclude(claim_hash__in=kept_hashes).delete()
+
+    # Compute & persist story-level Subjective Logic, Framing Matrix (while
+    # RawDocument is hot), and Ed25519/Merkle proof_hash.
+    story_ep = evaluate_story_epistemics(story, articles=articles)
+    max_claim_k = max((float(c.get("conflict_k", 0.0) or 0.0) for c in computed), default=0.0)
+    story_conflict_k = round(max(float(story_ep.get("conflict_k", 0.0) or 0.0), max_claim_k), 4)
+    story_ep_summary = {**story_ep, "conflict_k": story_conflict_k}
+
+    story_updates: dict[str, Any] = {
+        "belief": float(story_ep["belief"]),
+        "disbelief": float(story_ep["disbelief"]),
+        "uncertainty": float(story_ep["uncertainty"]),
+        "conflict_k": story_conflict_k,
+        "effective_origins": float(story_ep["effective_origins"]),
+    }
+
+    distinct_domains = {
+        (a.source.publisher_domain or a.source.independence_key or a.source.name)
+        for a in articles
+        if getattr(a, "source", None)
+    }
+    if int(getattr(story, "independent_count", 0) or 0) >= 2 or len(distinct_domains) >= 2:
+        raw_bodies = {
+            a.id: a._state.fields_cache["raw_document"].raw_content
+            for a in articles
+            if a._state.fields_cache.get("raw_document") is not None
+            and getattr(a._state.fields_cache["raw_document"], "raw_content", "")
+        }
+        framing_matrix = build_story_framing_matrix(story, articles=articles, raw_bodies=raw_bodies)
+        story_updates["framing_matrix"] = framing_matrix
+
+    receipt = build_story_receipt(
+        story,
+        articles=articles,
+        claims=computed,
+        coverage_health=coverage_health,
+        epistemic=story_ep_summary,
+    )
+    story_updates["proof_hash"] = str(receipt.get("proof_hash") or "")[:64]
+
+    for field_name, val in story_updates.items():
+        setattr(story, field_name, val)
+    Story.objects.filter(pk=story.pk).update(**story_updates)
+
+    disputed_claim = next(
+        (
+            c
+            for c in computed
+            if c.get("expanded_status") in ("disputed", "contradicted")
+            or float(c.get("conflict_k", 0.0) or 0.0) >= 0.25
+        ),
+        None,
+    )
+    if story_conflict_k >= 0.25 or disputed_claim is not None:
+        if disputed_claim is not None:
+            note = (
+                f"Disputed claim ({disputed_claim['expanded_status']}): "
+                f"{str(disputed_claim['claim_text'])[:140]}"
+            )
+        else:
+            note = f"Cross-desk conflict detected (K={story_conflict_k:.2f})"
+        record_story_transition(
+            story,
+            StoryStatusEvent.EventType.DISPUTE_DETECTED,
+            from_status=story.status,
+            to_status=story.status,
+            belief=story.belief,
+            conflict_k=story_conflict_k,
+            note=note[:240],
+        )
 
     return computed
 
@@ -864,11 +1136,22 @@ def get_story_claims_payload(story, articles: Optional[list] = None) -> list[dic
     compute on-the-fly for legacy/unsynced stories so every dossier has a
     populated claim ledger without requiring a backfill downtime.
     """
-    from core.models import Source, StoryClaim
+    from django.db.models import Prefetch
+
+    from core.models import ClaimEvidence, Source, StoryClaim
 
     persisted = list(
         StoryClaim.objects.filter(story=story)
-        .prefetch_related("evidence_links__article__source")
+        .prefetch_related(
+            Prefetch(
+                "evidence_links",
+                queryset=ClaimEvidence.objects.select_related("article__source").defer(
+                    "article__content",
+                    "article__embedding",
+                    "article__search_vector",
+                ),
+            )
+        )
         .order_by("-independence_group_count", "id")
     )
     if persisted:
@@ -911,6 +1194,11 @@ def get_story_claims_payload(story, articles: Optional[list] = None) -> list[dic
                 "independence_group_count": claim.independence_group_count,
                 "primary_source_only": claim.primary_source_only,
                 "sensitive_category": claim.sensitive_category or None,
+                "belief": round(float(getattr(claim, "belief", 0.0) or 0.0), 4),
+                "disbelief": round(float(getattr(claim, "disbelief", 0.0) or 0.0), 4),
+                "uncertainty": round(float(getattr(claim, "uncertainty", 1.0) or 0.0), 4),
+                "conflict_k": round(float(getattr(claim, "conflict_k", 0.0) or 0.0), 4),
+                "effective_origins": round(float(getattr(claim, "effective_origins", 0.0) or 0.0), 4),
                 "limitations": (
                     ["Evidence rests on attributed/official assertions without independent verification."]
                     if claim.primary_source_only else []
@@ -924,6 +1212,7 @@ def get_story_claims_payload(story, articles: Optional[list] = None) -> list[dic
         articles = list(
             story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
             .select_related("source")
+            .defer("content", "embedding", "search_vector")
             .order_by("published_date", "id")
         )
     return build_story_claims_data(story, articles)
@@ -967,16 +1256,59 @@ def verify_claim_atomic(
         counting syndicated reprints as independent confirmation.
       - Never renders `not_seen_on_wire` as false.
       - Exposes atomic `sub_claims`, `expanded_status`, `evidence_strength`,
-        `coverage_completeness`, `freshness`, `sensitive_category`, and
-        `limitations`.
+        `coverage_completeness`, `freshness`, `sensitive_category`,
+        `epistemic` Subjective Logic `(b, d, u, K)`, signed
+        `verification_receipt`, and `limitations`.
     """
+    from core.services.crypto_receipt import build_verification_receipt
+    from core.services.epistemics import EvidenceInput, compute_epistemic_opinion
+
     health = coverage_health or {"coverage_completeness": "broad", "sources_incomplete": False, "coverage_note": ""}
     verified = [m for m in matched_stories if m.get("verified_event_match")]
     lead = verified[0] if verified else (matched_stories[0] if matched_stories else None)
     sub_texts = decompose_claim(claim_text)
     sensitive = classify_sensitive_claim(claim_text)
+    claim_id = _claim_hash(claim_text)
 
     if not lead or not verified:
+        vacuous_epistemic = compute_epistemic_opinion([])
+        sub_claims_unseen = [
+            {
+                "text": sc,
+                "status": "not_seen_on_wire",
+                "expanded_status": "not_seen_on_wire",
+                "evidence_strength": "insufficient",
+                "independence_group_count": 0,
+                "belief": 0.0,
+                "disbelief": 0.0,
+                "uncertainty": 1.0,
+                "conflict_k": 0.0,
+                "effective_origins": 0.0,
+            }
+            for sc in sub_texts
+        ]
+        receipt = build_verification_receipt(
+            subject_type="claim",
+            subject_id=claim_id,
+            title=claim_text[:240],
+            story_slug=None,
+            epistemic=vacuous_epistemic,
+            articles=[],
+            claims=[
+                {
+                    "claim_hash": _claim_hash(sc["text"]),
+                    "claim_text": sc["text"],
+                    "status": sc["status"],
+                    "expanded_status": sc["expanded_status"],
+                    "belief": 0.0,
+                    "disbelief": 0.0,
+                    "uncertainty": 1.0,
+                    "conflict_k": 0.0,
+                }
+                for sc in sub_claims_unseen
+            ],
+            coverage_health=health,
+        )
         limitations = [
             "No verified matching story cluster found in Ultra News's monitored feeds.",
             "not_seen_on_wire indicates absence from the monitored corpus, NOT that the claim is false.",
@@ -996,16 +1328,9 @@ def verify_claim_atomic(
                 "This reflects absence from monitored sources, not proof that the claim is false."
             ),
             "syndication_warning": None,
-            "sub_claims": [
-                {
-                    "text": sc,
-                    "status": "not_seen_on_wire",
-                    "expanded_status": "not_seen_on_wire",
-                    "evidence_strength": "insufficient",
-                    "independence_group_count": 0,
-                }
-                for sc in sub_texts
-            ],
+            "sub_claims": sub_claims_unseen,
+            "epistemic": vacuous_epistemic,
+            "verification_receipt": receipt,
             "limitations": limitations,
             "methodology_version": METHODOLOGY_VERSION,
         }
@@ -1016,6 +1341,7 @@ def verify_claim_atomic(
 
     # Evaluate each atomic sub-claim against matched articles when available.
     sub_results: list[dict[str, Any]] = []
+    sub_epistemics: list[dict[str, Any]] = []
     if matched_articles:
         for sc in sub_texts:
             evs = [classify_article_evidence(art, sc) for art in matched_articles]
@@ -1023,6 +1349,7 @@ def verify_claim_atomic(
             assessed = evaluate_claim_evidence(
                 sc, relevant, coverage_incomplete=bool(health.get("sources_incomplete"))
             )
+            sub_epistemics.append(assessed["epistemic"])
             sub_results.append({
                 "text": sc,
                 "status": assessed["status"],
@@ -1030,6 +1357,11 @@ def verify_claim_atomic(
                 "evidence_strength": assessed["evidence_strength"],
                 "independence_group_count": assessed["independence_group_count"],
                 "primary_source_only": assessed["primary_source_only"],
+                "belief": assessed["belief"],
+                "disbelief": assessed["disbelief"],
+                "uncertainty": assessed["uncertainty"],
+                "conflict_k": assessed["conflict_k"],
+                "effective_origins": assessed["effective_origins"],
                 "evidence_sample": relevant[:4],
             })
     else:
@@ -1038,7 +1370,19 @@ def verify_claim_atomic(
             "corroborated" if orig >= 3 else ("developing" if orig == 2 else "single_source_unconfirmed")
         )
         base_strength = "high" if orig >= 3 and not sensitive else ("moderate" if orig >= 2 else "limited")
+        synth_ep = compute_epistemic_opinion([
+            EvidenceInput(
+                article_id=i + 1,
+                domain=f"origin-{i + 1}.wire",
+                outlet_name=f"Origin {i + 1}",
+                evidence_class="secondary_reporting",
+                stance="supports",
+                cascade_role="true_origin" if i == 0 else "independent_corroborator",
+            )
+            for i in range(max(0, orig))
+        ])
         for sc in sub_texts:
+            sub_epistemics.append(synth_ep)
             sub_results.append({
                 "text": sc,
                 "status": base_status,
@@ -1046,7 +1390,28 @@ def verify_claim_atomic(
                 "evidence_strength": base_strength,
                 "independence_group_count": orig,
                 "primary_source_only": False,
+                "belief": synth_ep["belief"],
+                "disbelief": synth_ep["disbelief"],
+                "uncertainty": synth_ep["uncertainty"],
+                "conflict_k": synth_ep["conflict_k"],
+                "effective_origins": synth_ep["effective_origins"],
             })
+
+    # Compute overall Subjective Logic epistemic summary for this claim check.
+    if matched_articles:
+        if len(sub_epistemics) == 1:
+            overall_epistemic = sub_epistemics[0]
+        else:
+            full_evs = [classify_article_evidence(art, claim_text) for art in matched_articles]
+            full_rel = [e for e in full_evs if e["stance"] in ("supports", "contradicts", "attributes")]
+            overall_epistemic = compute_epistemic_opinion(full_rel)
+            max_sub_k = max((float(ep.get("conflict_k", 0.0) or 0.0) for ep in sub_epistemics), default=0.0)
+            if max_sub_k > float(overall_epistemic.get("conflict_k", 0.0) or 0.0):
+                overall_epistemic = {**overall_epistemic, "conflict_k": round(max_sub_k, 4)}
+    elif isinstance(lead.get("epistemic"), dict):
+        overall_epistemic = lead["epistemic"]
+    else:
+        overall_epistemic = sub_epistemics[0] if sub_epistemics else compute_epistemic_opinion([])
 
     # Compute overall legacy verdict strictly respecting reporting-origin independence!
     effective_origins = orig
@@ -1129,6 +1494,46 @@ def verify_claim_atomic(
         "Corroboration measures independent newsroom agreement, not absolute truth."
     )
 
+    # Build offline-verifiable Ed25519 + RFC 9162 Merkle receipt for this claim check.
+    receipt_articles: list[dict[str, Any]] = []
+    for idx, art in enumerate(matched_articles or ()):
+        src = _article_source_info(art)
+        pub_dt = _article_field(art, "published_date", None) or _article_field(art, "published_at", None)
+        receipt_articles.append({
+            "article_id": _article_field(art, "id", None) if _article_field(art, "id", None) is not None else idx,
+            "canonical_url": str(_article_field(art, "canonical_url", "") or _article_field(art, "url", "") or ""),
+            "content_hash": str(_article_field(art, "content_hash", "") or ""),
+            "domain": (src["publisher_domain"] or src["name"]).lower(),
+            "outlet_name": src["name"],
+            "published_at": pub_dt.isoformat() if hasattr(pub_dt, "isoformat") else str(pub_dt or ""),
+            "is_syndicated": bool(_article_field(art, "is_syndicated", False)),
+            "independence_group_id": resolve_independence_group(art),
+            "cascade_role": str(_article_field(art, "cascade_role", "") or ""),
+        })
+
+    receipt = build_verification_receipt(
+        subject_type="claim",
+        subject_id=claim_id,
+        title=claim_text[:240],
+        story_slug=lead.get("slug"),
+        epistemic=overall_epistemic,
+        articles=receipt_articles,
+        claims=[
+            {
+                "claim_hash": _claim_hash(sc["text"]),
+                "claim_text": sc["text"],
+                "status": sc["status"],
+                "expanded_status": sc["expanded_status"],
+                "belief": sc["belief"],
+                "disbelief": sc["disbelief"],
+                "uncertainty": sc["uncertainty"],
+                "conflict_k": sc["conflict_k"],
+            }
+            for sc in sub_results
+        ],
+        coverage_health=health,
+    )
+
     return {
         "verdict": verdict_label,
         "expanded_status": expanded_status,
@@ -1140,6 +1545,8 @@ def verify_claim_atomic(
         "note": note,
         "syndication_warning": syndication_warning,
         "sub_claims": sub_results,
+        "epistemic": overall_epistemic,
+        "verification_receipt": receipt,
         "limitations": limitations,
         "methodology_version": METHODOLOGY_VERSION,
     }
@@ -1162,13 +1569,16 @@ def compare_newsroom_coverage(
       4. Primary sources / official documents separated from journalism
       5. Syndication / reporting-origin summary
       6. Open questions and unknowns
+      7. Deterministic V7 Cross-Newsroom Framing, Omission & Quantitative Matrix
     """
     from core.models import Source
+    from core.services.framing import compute_framing_matrix
 
     if articles is None:
         articles = list(
             story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
             .select_related("source")
+            .defer("content", "embedding", "search_vector")
             .order_by("published_date", "id")
         )
 
@@ -1183,6 +1593,7 @@ def compare_newsroom_coverage(
     }
 
     by_pub: dict[str, list] = defaultdict(list)
+    filtered_articles: list = []
     for art in articles:
         pub = art.source.publisher_domain or art.source.independence_key
         if filter_norm:
@@ -1194,6 +1605,7 @@ def compare_newsroom_coverage(
             if not matches_filter:
                 continue
         by_pub[pub].append(art)
+        filtered_articles.append(art)
 
     # Compute document frequency of headline/excerpt terms across newsrooms to
     # surface each newsroom's distinctive editorial emphasis honestly.
@@ -1277,7 +1689,11 @@ def compare_newsroom_coverage(
         {
             "independence_group_id": gid,
             "outlets": names,
-            "origin_type": "wire_syndication" if gid.startswith("wire:") else "shared_origin",
+            "origin_type": (
+                "wire_syndication"
+                if gid.startswith("wire:")
+                else ("shared_parent_organization" if gid.startswith("org:") else "shared_origin")
+            ),
         }
         for gid, names in origin_groups.items()
         if len(names) > 1
@@ -1286,6 +1702,33 @@ def compare_newsroom_coverage(
     total_publishers = len(newsrooms) + len(primary_sources)
     independent_origins = len(origin_groups)
     wire_reprints = sum(1 for n in newsrooms if n["is_syndicated"])
+
+    # Reuse persisted full-body `Story.framing_matrix` when unfiltered; otherwise
+    # derive on-the-fly from lightweight scalar dicts (0 extra DB / RawDocument queries).
+    persisted_framing = getattr(story, "framing_matrix", None)
+    if (
+        not filter_norm
+        and isinstance(persisted_framing, dict)
+        and persisted_framing.get("schema_version")
+    ):
+        framing_matrix = persisted_framing
+    else:
+        framing_inputs = [
+            {
+                "article_id": a.id,
+                "domain": (a.source.publisher_domain or a.source.independence_key or "").lower(),
+                "outlet_name": a.source.name,
+                "region": a.source.region or "global",
+                "title": a.title or "",
+                "excerpt": a.excerpt or "",
+                "body_text": "",
+                "is_syndicated": bool(a.is_syndicated),
+                "cascade_role": str(getattr(a, "cascade_role", "") or ""),
+                "skip_deep_fetch": bool(getattr(a.source, "skip_deep_fetch", False)),
+            }
+            for a in filtered_articles
+        ]
+        framing_matrix = compute_framing_matrix(framing_inputs)
 
     return {
         "story_slug": story.slug,
@@ -1301,6 +1744,7 @@ def compare_newsroom_coverage(
         "newsrooms": newsrooms,
         "primary_sources": primary_sources,
         "primary_alignment": ai.get("primary_alignment") or "",
+        "framing_matrix": framing_matrix,
         "syndication_summary": {
             "total_publishers": total_publishers,
             "independent_reporting_origins": independent_origins,
@@ -1337,6 +1781,7 @@ def build_dual_timeline(story, articles: Optional[list] = None) -> dict[str, Any
         articles = list(
             story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
             .select_related("source")
+            .defer("content", "embedding", "search_vector")
             .order_by("published_date", "id")
         )
 
@@ -1376,6 +1821,7 @@ def build_dual_timeline(story, articles: Optional[list] = None) -> dict[str, Any
         ArticleVersion.objects.filter(article_id__in=art_ids)
         .exclude(version_reason=ArticleVersion.VersionReason.INITIAL)
         .select_related("article__source")
+        .defer("article__content", "article__embedding", "article__search_vector")
         .order_by("-captured_at")[:25]
     )
     corrections = [
@@ -1421,6 +1867,7 @@ def compute_story_updates(story, since: Optional[datetime] = None) -> dict[str, 
             created_at__gte=cutoff,
         )
         .select_related("source")
+        .defer("content", "embedding", "search_vector")
         .order_by("-published_date")[:20]
     )
     revisions = list(
@@ -1430,6 +1877,7 @@ def compute_story_updates(story, since: Optional[datetime] = None) -> dict[str, 
         )
         .exclude(version_reason=ArticleVersion.VersionReason.INITIAL)
         .select_related("article__source")
+        .defer("article__content", "article__embedding", "article__search_vector")
         .order_by("-captured_at")[:20]
     )
 
@@ -1578,12 +2026,14 @@ def compute_briefing_diff(
 def build_source_profile(source) -> dict[str, Any]:
     """
     Build a transparent, multidimensional profile for a publisher/source.
-    Strictly separates reporting-history metrics from ingestion health and
+    Strictly separates reporting-history metrics from ingestion health,
+    enriches with the rolling 90-day Empirical-Bayes track record, and
     never publishes an opaque universal 'truth score'.
     """
-    from django.db.models import Count
+    from django.db.models import Count, Q
 
     from core.models import Article, ArticleVersion, Source
+    from core.services.track_record import get_publisher_track_record
 
     # Aggregate across all feeds belonging to the same publisher_domain so a
     # newsroom with 3 RSS feeds gets one cohesive publisher profile.
@@ -1591,30 +2041,36 @@ def build_source_profile(source) -> dict[str, Any]:
     sibling_sources = list(Source.objects.filter(publisher_domain=pub)) if source.publisher_domain else [source]
     sibling_ids = [s.id for s in sibling_sources]
 
-    total_articles = Article.objects.filter(source_id__in=sibling_ids).count()
-    clustered_articles = Article.objects.filter(source_id__in=sibling_ids, story__isnull=False).count()
-    syndicated_articles = Article.objects.filter(
-        source_id__in=sibling_ids, story__isnull=False, is_syndicated=True
-    ).count()
+    art_stats = Article.objects.filter(source_id__in=sibling_ids).aggregate(
+        total_articles=Count("id"),
+        clustered_articles=Count("id", filter=Q(story__isnull=False)),
+        syndicated_articles=Count("id", filter=Q(story__isnull=False, is_syndicated=True)),
+    )
+    total_articles = int(art_stats.get("total_articles") or 0)
+    clustered_articles = int(art_stats.get("clustered_articles") or 0)
+    syndicated_articles = int(art_stats.get("syndicated_articles") or 0)
     original_rate = (
         round(((clustered_articles - syndicated_articles) / clustered_articles) * 100.0, 1)
         if clustered_articles else round(float(getattr(source, "original_reporting_rate", 100.0)), 1)
     )
 
-    correction_count = (
-        ArticleVersion.objects.filter(
-            article__source_id__in=sibling_ids,
-            version_reason__in=[
-                ArticleVersion.VersionReason.CORRECTION,
-                ArticleVersion.VersionReason.RETRACTION,
-            ],
-        ).count()
+    ver_stats = ArticleVersion.objects.filter(article__source_id__in=sibling_ids).aggregate(
+        correction_count=Count(
+            "id",
+            filter=Q(
+                version_reason__in=[
+                    ArticleVersion.VersionReason.CORRECTION,
+                    ArticleVersion.VersionReason.RETRACTION,
+                ]
+            ),
+        ),
+        revision_count=Count(
+            "id",
+            filter=~Q(version_reason=ArticleVersion.VersionReason.INITIAL),
+        ),
     )
-    revision_count = (
-        ArticleVersion.objects.filter(article__source_id__in=sibling_ids)
-        .exclude(version_reason=ArticleVersion.VersionReason.INITIAL)
-        .count()
-    )
+    correction_count = int(ver_stats.get("correction_count") or 0)
+    revision_count = int(ver_stats.get("revision_count") or 0)
 
     top_topics = list(
         Article.objects.filter(source_id__in=sibling_ids, categories__isnull=False)
@@ -1622,6 +2078,8 @@ def build_source_profile(source) -> dict[str, Any]:
         .annotate(n=Count("id"))
         .order_by("-n")[:5]
     )
+
+    track_record = get_publisher_track_record(pub, days=90)
 
     return {
         "generated_at": timezone.now().isoformat(),
@@ -1660,6 +2118,7 @@ def build_source_profile(source) -> dict[str, Any]:
                 "captured revisions within Ultra News's archive — not a universal truth ranking."
             ),
         },
+        "track_record": track_record,
         "ingestion_health": {
             "is_healthy": all(s.is_healthy for s in sibling_sources),
             "active_feeds": sum(1 for s in sibling_sources if s.is_active),
@@ -1688,6 +2147,15 @@ def get_recent_corrections(
     qs = (
         ArticleVersion.objects.exclude(version_reason=ArticleVersion.VersionReason.INITIAL)
         .select_related("article__source", "article__story")
+        .defer(
+            "article__content",
+            "article__embedding",
+            "article__search_vector",
+            "article__story__embedding",
+            "article__story__ai_summary",
+            "article__story__cascade_dag",
+            "article__story__framing_matrix",
+        )
         .order_by("-captured_at")
     )
     if story_slug:

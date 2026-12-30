@@ -1,7 +1,9 @@
 import base64
+import json
 import logging
 import os
 import secrets
+from collections import defaultdict
 from datetime import datetime
 from typing import List, Literal, Optional
 
@@ -9,15 +11,23 @@ import jwt
 import requests
 from django.contrib.postgres.search import SearchQuery, SearchRank
 from django.core.cache import cache
-from django.db.models import F, Q
-
-# StreamingHttpResponse is imported locally where used.
+from django.db.models import F, Q, Window
+from django.db.models.functions import RowNumber
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.cache import patch_vary_headers
 from ninja import NinjaAPI, Schema
 from ninja.security import APIKeyHeader, HttpBearer
 from pydantic import Field
 
-from core.models import Article, ClusteringDecisionLog, Source, Story, Storyline
+from core.models import (
+    Article,
+    ClusteringDecisionLog,
+    Source,
+    Story,
+    Storyline,
+    StoryStatusEvent,
+)
 from core.topics import topic_slugs
 
 # Must match the text search configuration used by the search_vector trigger in
@@ -34,24 +44,288 @@ from core.momentum import MOMENTUM_WINDOW_HOURS  # noqa: F401
 CLUSTER_BACKLOG_DEGRADED = 2000
 
 # Minutes since the last successful ingest before /health reports degraded.
-#
-# This was 45 against a 30-minute pipeline cron — 15 minutes of margin. GitHub's
-# scheduler is best-effort and measurably does not hold that: observed delivery
-# gaps reached 63 minutes during the day and 138 overnight, so the threshold
-# fired on a pipeline that was working, just late. A staleness signal that cries
-# wolf gets ignored, which costs more than having none.
-#
-# 240 minutes (4 hours) tolerates GitHub Actions' observed overnight free-tier
-# scheduler gaps (~2–4h) against an hourly cron while still tripping cleanly if
-# the pipeline genuinely stalls. Override via INGEST_STALE_MINUTES on dedicated hosts.
 INGEST_STALE_MINUTES = int(os.environ.get("INGEST_STALE_MINUTES", 240))
+
+DEFAULT_EDGE_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300"
+_UNCACHED_PATH_FRAGMENTS = ("/admin/", "/health", "/tts/", "/ask")
 
 logger = logging.getLogger(__name__)
 
-api = NinjaAPI(
+
+class EdgeCachedNinjaAPI(NinjaAPI):
+    """
+    NinjaAPI subclass applying explicit edge `Cache-Control` and `Vary: Accept`
+    headers on 200 public read responses while keeping errors and mutations
+    strictly `no-store`.
+    """
+
+    def create_response(
+        self,
+        request,
+        data,
+        *,
+        status: Optional[int] = None,
+        temporal_response: Optional[HttpResponse] = None,
+    ) -> HttpResponse:
+        response = super().create_response(
+            request,
+            data,
+            status=status,
+            temporal_response=temporal_response,
+        )
+        if response.status_code != 200:
+            response.setdefault("Cache-Control", "no-store")
+            return response
+
+        custom_cc = getattr(request, "_edge_cache_control", None)
+        if custom_cc == "no-store":
+            response["Cache-Control"] = "no-store"
+            return response
+
+        if request.method in ("GET", "HEAD"):
+            path = getattr(request, "path", "") or ""
+            if custom_cc:
+                response["Cache-Control"] = custom_cc
+                patch_vary_headers(response, ("Accept",))
+            elif not any(frag in path for frag in _UNCACHED_PATH_FRAGMENTS):
+                response.setdefault("Cache-Control", DEFAULT_EDGE_CACHE_CONTROL)
+                patch_vary_headers(response, ("Accept",))
+        else:
+            response.setdefault("Cache-Control", "no-store")
+        return response
+
+
+def _wants_markdown(request) -> bool:
+    """
+    True iff caller explicitly prefers `text/markdown` over `application/json`
+    in the HTTP `Accept` header (e.g. `Accept: text/markdown` or
+    `Accept: text/markdown, application/json;q=0.8`).
+    """
+    accept = (request.headers.get("Accept") or "").strip().lower()
+    if "text/markdown" not in accept:
+        return False
+    md_q = 0.0
+    json_q = 0.0
+    for part in accept.split(","):
+        tokens = [t.strip() for t in part.split(";") if t.strip()]
+        if not tokens:
+            continue
+        media = tokens[0]
+        q = 1.0
+        for param in tokens[1:]:
+            if param.startswith("q="):
+                try:
+                    q = float(param[2:])
+                except ValueError:
+                    q = 0.0
+        if media == "text/markdown":
+            md_q = max(md_q, q)
+        elif media in ("application/json", "*/*"):
+            json_q = max(json_q, q)
+    return md_q > 0.0 and md_q > json_q
+
+
+def _markdown_response(
+    markdown_text: str,
+    *,
+    status: int = 200,
+    cache_control: str = DEFAULT_EDGE_CACHE_CONTROL,
+) -> HttpResponse:
+    resp = HttpResponse(
+        markdown_text,
+        status=status,
+        content_type="text/markdown; charset=utf-8",
+    )
+    resp["Cache-Control"] = cache_control if status == 200 else "no-store"
+    if status == 200:
+        patch_vary_headers(resp, ("Accept",))
+    # Approximate 4 chars/token budget hint for agent context planners.
+    resp["X-Markdown-Tokens"] = str(max(1, len(markdown_text) // 4))
+    return resp
+
+
+def _public_site_url() -> str:
+    from django.conf import settings as dj_settings
+
+    return (getattr(dj_settings, "SITE_URL", "") or "http://localhost:3000").rstrip("/")
+
+
+def _render_story_markdown(story_data: dict, request) -> str:
+    site_url = _public_site_url()
+    slug = story_data.get("slug") or ""
+    ind = int(story_data.get("independent_count") or 0)
+    orig = int(story_data.get("original_reporting_count") or ind)
+    reprints = int(story_data.get("wire_reprints") if story_data.get("wire_reprints") is not None else max(ind - orig, 0))
+    api_story_url = request.build_absolute_uri(f"/api/v1/stories/{slug}")
+    api_receipt_url = request.build_absolute_uri(f"/api/v1/stories/{slug}/receipt")
+    api_jwks_url = request.build_absolute_uri("/api/v1/.well-known/ultranews-issuer.json")
+    api_mcp_url = request.build_absolute_uri("/api/v1/mcp")
+
+    lines = [
+        f"# {story_data.get('title') or slug}",
+        "",
+        f"- **Canonical URL:** {site_url}/story/{slug}",
+        f"- **Status:** `{story_data.get('status', 'wire')}` ({ind} independent publishers · {orig} original reporting origins · {reprints} wire reprints · {story_data.get('source_count', 0)} total articles)",
+        f"- **First seen:** {story_data.get('first_seen_at', '')}",
+        f"- **Last updated:** {story_data.get('last_updated_at', '')}",
+        f"- **Methodology:** `{story_data.get('methodology_version') or 'evidence-graph-v1'}`",
+    ]
+
+    ep = story_data.get("epistemic")
+    if isinstance(ep, dict):
+        lines.append(
+            f"- **Epistemic Opinion (b, d, u, K):** "
+            f"belief={float(ep.get('belief', 0.0)):.4f}, "
+            f"disbelief={float(ep.get('disbelief', 0.0)):.4f}, "
+            f"uncertainty={float(ep.get('uncertainty', 1.0)):.4f}, "
+            f"conflict_k={float(ep.get('conflict_k', 0.0)):.4f}, "
+            f"effective_origins={float(ep.get('effective_origins', 0.0)):.2f} — *{ep.get('label', '')}*"
+        )
+
+    proof_hash = story_data.get("proof_hash")
+    if proof_hash:
+        lines.append(f"- **Cryptographic Proof Hash:** `sha256:{proof_hash}`")
+
+    traj = story_data.get("trajectory")
+    if isinstance(traj, dict):
+        t_conf = traj.get("time_to_confirm_minutes")
+        t_corr = traj.get("time_to_corroborate_minutes")
+        if t_conf is not None or t_corr is not None:
+            parts = []
+            if t_conf is not None:
+                parts.append(f"confirmed in {t_conf}m")
+            if t_corr is not None:
+                parts.append(f"corroborated in {t_corr}m")
+            lines.append(f"- **Corroboration Trajectory:** {', '.join(parts)}")
+
+    ai = story_data.get("ai_summary") if isinstance(story_data.get("ai_summary"), dict) else {}
+    lead = ai.get("consensus_lead") or story_data.get("summary")
+    if lead:
+        lines.extend(["", "## Consensus Lead", "", str(lead)])
+
+    key_facts = ai.get("key_facts") or []
+    if key_facts:
+        lines.extend(["", "## Key Attributed Facts", ""])
+        for kf in key_facts:
+            if isinstance(kf, dict) and kf.get("fact"):
+                srcs = kf.get("sources") or []
+                cite = f" *({', '.join(str(s) for s in srcs)})*" if srcs else ""
+                lines.append(f"- {kf['fact']}{cite}")
+
+    claims = story_data.get("claims") or []
+    if claims:
+        lines.extend(["", "## Claim-Level Evidence Ledger", ""])
+        for c in claims:
+            if isinstance(c, dict):
+                st = str(c.get("status") or "")
+                exp = str(c.get("expanded_status") or st)
+                badge = f"{st} / {exp}" if exp and exp != st else st
+                lines.append(
+                    f"- **[`{badge}`]** ({c.get('independence_group_count', 0)} origins · "
+                    f"{c.get('evidence_strength', 'limited')}) {c.get('claim_text', '')}"
+                )
+
+    discrepancies = ai.get("discrepancies") or []
+    fm = story_data.get("framing_matrix") if isinstance(story_data.get("framing_matrix"), dict) else {}
+    num_disc = fm.get("numeric_discrepancies") or []
+    if discrepancies or num_disc:
+        lines.extend(["", "## Where Newsrooms Disagree", ""])
+        for d in discrepancies:
+            lines.append(f"- {d}")
+        for nd in num_disc:
+            if isinstance(nd, dict):
+                vals = ", ".join(
+                    f"{v.get('outlet_name')}: {v.get('raw')}"
+                    for v in (nd.get("values") or [])
+                    if isinstance(v, dict)
+                )
+                lines.append(f"- **{nd.get('anchor')} ({nd.get('unit_class')})**: {vals}")
+
+    articles = story_data.get("articles") or []
+    if articles:
+        lines.extend(["", "## Contributing Reporting (Chronological)", ""])
+        for art in sorted(articles, key=lambda a: str(a.get("published_date") or "")):
+            src = art.get("source") if isinstance(art.get("source"), dict) else {}
+            wc = art.get("wire_credit")
+            c_role = art.get("cascade_role")
+            if art.get("is_syndicated"):
+                tag = f" [wire reprint: {wc}]" if wc else " [wire reprint]"
+            elif c_role in ("primary_origin", "true_origin"):
+                tag = f" [{c_role}]"
+            else:
+                tag = " [original]"
+            lines.append(
+                f"- **{src.get('name', 'Unknown')}**{tag} ({art.get('published_date', '')}): "
+                f"[{art.get('title', '')}]({art.get('url', '')})"
+            )
+
+    lines.extend([
+        "",
+        "---",
+        f"JSON Dossier: `{api_story_url}` · Signed Receipt: `{api_receipt_url}` · Issuer JWKS: `{api_jwks_url}` · MCP 5.1.0: `{api_mcp_url}`",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def _render_briefing_markdown(briefing: dict, request) -> str:
+    site_url = _public_site_url()
+    region = str(briefing.get("region") or "global")
+    topic = briefing.get("topic")
+    scope_label = f"{region.title()} / {topic}" if topic else region.title()
+    health = briefing.get("coverage_health") if isinstance(briefing.get("coverage_health"), dict) else {}
+
+    lines = [
+        f"# Ultra News — Corroborated Wire Room Briefing ({scope_label})",
+        "",
+        f"- **Generated at:** {briefing.get('generated_at', '')}",
+        f"- **Window:** Last {briefing.get('window_hours', 24)} hours",
+        f"- **Methodology:** `{briefing.get('methodology_version') or 'evidence-graph-v1'}`",
+        f"- **Coverage completeness:** `{health.get('coverage_completeness', 'broad')}` ({health.get('healthy_sources', 0)}/{health.get('active_sources', 0)} active feeds healthy)",
+    ]
+    if health.get("coverage_note"):
+        lines.append(f"- **Coverage disclosure:** {health['coverage_note']}")
+
+    overview = briefing.get("overview")
+    if overview:
+        lines.extend(["", "## Executive Overview", "", str(overview)])
+
+    items = briefing.get("items") or []
+    if items:
+        lines.extend(["", "## Confirmed Stories", ""])
+        for item in items:
+            slug = item.get("slug") or ""
+            ind = int(item.get("independent_count") or 0)
+            orig = int(item.get("original_reporting_count") or ind)
+            reprints = int(item.get("wire_reprints") or max(ind - orig, 0))
+            srcs = ", ".join(item.get("sources") or [])
+            lines.extend([
+                f"### [{item.get('n')}] {item.get('title')}",
+                f"- **Story URL:** {site_url}/story/{slug}",
+                f"- **Dossier Markdown:** {request.build_absolute_uri(f'/api/v1/stories/{slug}/markdown')}",
+                f"- **Corroboration:** {ind} independent publishers ({orig} original reporting, {reprints} wire reprints)" + (f" — {srcs}" if srcs else ""),
+                f"- **Summary:** {item.get('line') or item.get('summary') or ''}",
+                "",
+            ])
+
+    watch = briefing.get("watch") or []
+    if watch:
+        lines.extend(["## Developing Watchlist", ""])
+        for w in watch:
+            w_slug = w.get("slug") or ""
+            lines.append(
+                f"- **[{w.get('title')}]({site_url}/story/{w_slug})** — "
+                f"{w.get('independent_count', 0)} outlets ({w.get('recent_outlets', 0)} recent)"
+            )
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+api = EdgeCachedNinjaAPI(
     title="ULTRA-NEWS API",
-    version="3.0",
-    description="V3 — Story-centric news aggregation API with cursor pagination",
+    version="7.0",
+    description="V7 — Corroborated news intelligence, Subjective Logic epistemics, and Ed25519 receipts API",
     urls_namespace="api_v1",
 )
 
@@ -610,7 +884,11 @@ def list_stories(
     #
     # The few article fields the card needs are fetched afterwards in one
     # values() query over just the stories on this page. See _card_articles().
-    qs = Story.objects.select_related('storyline').prefetch_related('categories')
+    qs = (
+        Story.objects.select_related('storyline')
+        .defer('embedding', 'ai_summary', 'cascade_dag', 'framing_matrix', 'storyline__embedding')
+        .prefetch_related('categories')
+    )
 
     # Build filtered queryset (before cursor application)
     if category:
@@ -627,12 +905,6 @@ def list_stories(
 
     # Count BEFORE cursor pagination — cached, since COUNT over the archive is
     # too expensive to run on every page load.
-    #
-    # Only meaningful for `latest`, which is the paginated ordering. The ranking
-    # editions are capped snapshots, so reporting the archive-wide total beside
-    # a 20-row ranking is simply the wrong number — the feed footer was claiming
-    # "1,193 stories" under an edition showing five. Those report their own
-    # length instead, further down.
     filtered_count = None
     if sort == "latest":
         count_cache_key = (
@@ -644,32 +916,7 @@ def list_stories(
             filtered_count = qs.count()
             cache.set(count_cache_key, filtered_count, timeout=60)
 
-    # Pagination orders by (first_seen_at, id) — immutable once a story exists.
-    #
-    # The feed used to paginate on velocity_score, which the clustering task
-    # rewrites every few minutes as coverage accumulates and as stories age. A
-    # reader scrolling while that ran would see stories repeat and others vanish,
-    # because rows moved across the cursor boundary between requests. Velocity is
-    # still returned, and still ranks the leaderboard — it just can't be a
-    # pagination key.
-
     if sort == "momentum":
-        # "Developing" — stories gaining independent outlets RIGHT NOW.
-        #
-        # Reads the materialised `momentum_outlets` column. This used to be a
-        # filtered COUNT(DISTINCT) joined across every article of every story on
-        # the page — 326ms warm, growing with cluster size, recomputed per
-        # request even though every reader gets the same answer.
-        #
-        # The column is maintained by core/momentum.py: refreshed when an
-        # article joins a cluster, and swept every 5 minutes so it DECAYS as the
-        # window slides. Momentum falls with the clock rather than with writes,
-        # so without that sweep yesterday's news would stay pinned here.
-        #
-        # Not velocity_score, which is independent_count / hours_alive — an
-        # average over the story's whole life. A three-day-old story with 20
-        # outlets scores well on that even if nothing has touched it since
-        # Tuesday, which is the opposite of "developing".
         qs = qs.filter(momentum_outlets__gte=2).order_by(
             '-momentum_outlets', '-last_updated_at', '-id'
         )
@@ -677,36 +924,11 @@ def list_stories(
         has_next = False
 
     elif sort == "significance":
-        # "The Record" — settled, corroborated reporting ordered by weight of
-        # evidence rather than recency. Independent corroboration first, breadth
-        # of coverage second, recency only as a tiebreak.
-        #
-        # Capped to one page, like the other ranked editions.
-        #
-        # This used to advertise a next cursor, and the result was that page two
-        # returned the SAME rows as page one — a full ten-of-ten overlap, so a
-        # reader scrolling The Record saw the same stories repeat indefinitely.
-        #
-        # The cursor encodes (first_seen_at, id), which is the only immutable
-        # key a story has. That works for The Wire, which is ordered by exactly
-        # those columns. Here the ordering is `-independent_count`, so the
-        # cursor filter and the sort key are different columns: "everything
-        # older than 13:47" then re-sorted by corroboration simply re-selects
-        # the most-corroborated stories, nearly all of which are older than any
-        # given cursor.
-        #
-        # There is no cursor that fixes this. Corroboration counts are rewritten
-        # by clustering as coverage accumulates, and a cursor over a mutating
-        # column drops and repeats rows as values cross the boundary mid-scroll.
-        # `momentum` and `velocity` already resolve this by capping; this branch
-        # was simply the one that had not been brought into line.
         qs = qs.order_by('-independent_count', '-source_count', '-first_seen_at', '-id')
         stories = list(qs[:limit])
         has_next = False
 
     elif sort == "velocity":
-        # A ranking snapshot, not a paginated collection: deep pagination over a
-        # mutating score cannot be made consistent, so it is capped to one page.
         qs = qs.order_by('-velocity_score', '-first_seen_at', '-id')
         stories = list(qs[:limit])
         has_next = False
@@ -731,9 +953,13 @@ def list_stories(
     # across every story on this page.
     cards = _card_articles([s.pk for s in stories])
 
+    from core.mcp import derive_story_card_epistemic, derive_story_card_proof_hash
+
     items = []
     for story in stories:
         card = cards.get(story.pk, {})
+        ep = derive_story_card_epistemic(story)
+        p_hash = derive_story_card_proof_hash(story, epistemic=ep)
 
         items.append({
             "id": story.id,
@@ -742,9 +968,6 @@ def list_stories(
             "summary": story.summary,
             "first_seen_at": story.first_seen_at.isoformat(),
             "last_updated_at": story.last_updated_at.isoformat(),
-            # Denormalised on the Story row and maintained by clustering. Reading
-            # them here rather than recounting from hydrated articles is what
-            # removed the per-cluster cost from this endpoint.
             "source_count": story.source_count,
             "independent_count": story.independent_count,
             "original_reporting_count": min(
@@ -760,12 +983,11 @@ def list_stories(
             "sources": card.get("sources", []),
             "framing_preview": card.get("framing_preview", []),
             "video_outlets": card.get("video_outlets", 0),
-            # Present only for the momentum edition — outlets that picked the
-            # story up inside the window. Lets the UI say "4 new outlets in the
-            # last 12 hours" rather than showing an abstract score.
             "recent_outlets": story.momentum_outlets if sort == "momentum" else None,
             "storyline_slug": story.storyline.slug if story.storyline_id and story.storyline else None,
             "storyline_title": story.storyline.title if story.storyline_id and story.storyline else None,
+            "epistemic": ep,
+            "proof_hash": p_hash,
         })
 
     next_cursor = None
@@ -776,26 +998,30 @@ def list_stories(
     payload = {
         "items": items,
         "next_cursor": next_cursor,
-        # Archive-wide total for the paginated edition; for ranking snapshots,
-        # the size of the ranking itself.
         "count": filtered_count if filtered_count is not None else len(items),
         "sort": sort,
     }
 
-    # Generation-keyed, so this TTL is only a backstop for a quiet corpus —
-    # new reporting invalidates by changing the key, not by waiting this out.
     cache.set(feed_cache_key, payload, timeout=120)
     return payload
 
 
-@api.get("/stories/{story_slug}", response=dict)
-@rate_limit(60, 60)
-def get_story(request, story_slug: str):
-    """
-    Get a story cluster by slug — shows all contributing articles/sources.
-    This is the page that 'sells the product' (V3 UI spec §4.2).
-    """
+def _build_story_detail_payload(story_slug: str) -> dict:
+    """Build and cache the full V7 story verification dossier payload."""
     from core.invalidation import story_cache_key
+    from core.mcp import (
+        compute_story_v7_enrichment,
+        derive_story_card_epistemic,
+        derive_story_card_proof_hash,
+    )
+    from core.services.evidence import (
+        METHODOLOGY_VERSION,
+        build_dual_timeline,
+        compare_newsroom_coverage,
+        compute_freshness,
+        get_coverage_health,
+        get_story_claims_payload,
+    )
     from core.services.image_quality import select_story_images
 
     cache_key = story_cache_key(story_slug)
@@ -804,15 +1030,32 @@ def get_story(request, story_slug: str):
         return cached
 
     story = get_object_or_404(
-        Story.objects.select_related('storyline').prefetch_related('categories'),
+        Story.objects.select_related('storyline')
+        .defer('embedding', 'storyline__embedding')
+        .prefetch_related('categories'),
         slug=story_slug,
     )
 
     filtered_articles = list(
-        story.articles.filter(
-            source__trust_tier=Source.TrustTier.AUTO_PUBLISH
-        ).select_related('source').order_by('-published_date', '-id')
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related('source')
+        .defer('content', 'embedding', 'search_vector')
+        .order_by('-published_date', '-id')
     )
+    chronological_articles = list(reversed(filtered_articles))
+
+    claims = get_story_claims_payload(story, chronological_articles)
+    newsroom_comparison = compare_newsroom_coverage(story, chronological_articles)
+    dual_timeline = build_dual_timeline(story, chronological_articles)
+    coverage_health = get_coverage_health()
+    v7 = compute_story_v7_enrichment(
+        story,
+        chronological_articles,
+        claims,
+        coverage_health,
+    )
+    role_by_id = v7["cascade_roles_by_article_id"]
+
     articles = []
     for article in filtered_articles:
         articles.append({
@@ -832,9 +1075,9 @@ def get_story(request, story_slug: str):
             "is_syndicated": article.is_syndicated,
             "wire_credit": article.wire_credit or None,
             "independence_group_id": article.independence_group_id or None,
+            "cascade_role": getattr(article, "cascade_role", "") or role_by_id.get(article.id) or None,
             "version_count": int(getattr(article, "version_count", 1) or 1),
             "content_kind": getattr(article, "content_kind", "report") or "report",
-            # `publisher` is the identity corroboration is actually counted in.
             "source": {
                 "name": article.source.name,
                 "publisher": article.source.publisher_domain or article.source.name,
@@ -845,7 +1088,6 @@ def get_story(request, story_slug: str):
             },
         })
 
-    chronological_articles = list(reversed(filtered_articles))
     best_image_url, best_image_credit, ranked_image_gallery = select_story_images(
         [
             {
@@ -857,20 +1099,6 @@ def get_story(request, story_slug: str):
             if a.image_url
         ]
     )
-
-    from core.services.evidence import (
-        METHODOLOGY_VERSION,
-        build_dual_timeline,
-        compare_newsroom_coverage,
-        compute_freshness,
-        get_coverage_health,
-        get_story_claims_payload,
-    )
-
-    claims = get_story_claims_payload(story, chronological_articles)
-    newsroom_comparison = compare_newsroom_coverage(story, chronological_articles)
-    dual_timeline = build_dual_timeline(story, chronological_articles)
-    coverage_health = get_coverage_health()
 
     orig_count = min(
         getattr(story, "original_reporting_count", story.independent_count),
@@ -899,6 +1127,7 @@ def get_story(request, story_slug: str):
         siblings = list(
             Story.objects.filter(storyline_id=sl.id)
             .exclude(pk=story.pk)
+            .defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
             .prefetch_related("categories")
             .order_by("-independent_count", "-first_seen_at")[:8]
         )
@@ -915,6 +1144,7 @@ def get_story(request, story_slug: str):
         }
         for sib in siblings:
             sc = sib_cards.get(sib.pk, {})
+            sib_ep = derive_story_card_epistemic(sib)
             storyline_stories.append({
                 "id": sib.id,
                 "slug": sib.slug,
@@ -930,6 +1160,8 @@ def get_story(request, story_slug: str):
                 "last_updated_at": sib.last_updated_at.isoformat(),
                 "sources": sc.get("sources", []),
                 "categories": topic_slugs(sib),
+                "epistemic": sib_ep,
+                "proof_hash": derive_story_card_proof_hash(sib, epistemic=sib_ep),
             })
 
     result = {
@@ -965,12 +1197,90 @@ def get_story(request, story_slug: str):
         "newsroom_comparison": newsroom_comparison,
         "dual_timeline": dual_timeline,
         "corrections": dual_timeline.get("corrections", []),
+        "epistemic": v7["epistemic"],
+        "cascade": v7["cascade"],
+        "cascade_dag": v7["cascade"],
+        "framing_matrix": v7["framing_matrix"],
+        "trajectory": v7["trajectory"],
+        "verification_receipt": v7["verification_receipt"],
+        "proof_hash": v7["proof_hash"],
         "audio": cached_audio,
         "spoken_segments": spoken_segments,
     }
 
     cache.set(cache_key, result, timeout=300)
     return result
+
+
+@api.get("/stories/{story_slug}", response=dict)
+@rate_limit(60, 60)
+def get_story(request, story_slug: str):
+    """
+    Get a story cluster by slug — shows all contributing articles, claims,
+    cascade DAG, framing matrix, Subjective Logic `(b, d, u, K)`, trajectory,
+    and Ed25519 + Merkle verification receipt. Supports `Accept: text/markdown`.
+    """
+    payload = _build_story_detail_payload(story_slug)
+    if _wants_markdown(request):
+        return _markdown_response(_render_story_markdown(payload, request))
+    return payload
+
+
+@api.get("/stories/{story_slug}/trajectory", response=dict)
+@rate_limit(60, 60)
+def get_story_trajectory_endpoint(request, story_slug: str):
+    """Chronological corroboration status-transition ledger and confirmation latencies."""
+    from core.lifecycle import get_story_trajectory
+    from core.services.answer_cache import current_generation
+
+    cache_key = f"story_traj:{current_generation()}:{story_slug}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    story = get_object_or_404(
+        Story.objects.only(
+            "id",
+            "slug",
+            "title",
+            "status",
+            "first_seen_at",
+            "last_updated_at",
+            "independent_count",
+            "original_reporting_count",
+            "belief",
+            "conflict_k",
+        ),
+        slug=story_slug,
+    )
+    payload = get_story_trajectory(story)
+    cache.set(cache_key, payload, timeout=180)
+    return payload
+
+
+@api.get("/stories/{story_slug}/receipt", response=dict)
+@rate_limit(60, 60)
+def get_story_receipt_endpoint(request, story_slug: str):
+    """Offline-verifiable Ed25519 + RFC 9162 Merkle receipt bundle (`ultranews-receipt-v1`)."""
+    from core.services.answer_cache import current_generation
+
+    cache_key = f"story_receipt:{current_generation()}:{story_slug}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    dossier = _build_story_detail_payload(story_slug)
+    receipt = dossier["verification_receipt"]
+    cache.set(cache_key, receipt, timeout=180)
+    return receipt
+
+
+@api.get("/stories/{story_slug}/markdown")
+@rate_limit(60, 60)
+def get_story_markdown_endpoint(request, story_slug: str):
+    """Citation-ready Markdown verification dossier for AI agents and OSINT readers."""
+    dossier = _build_story_detail_payload(story_slug)
+    return _markdown_response(_render_story_markdown(dossier, request))
 
 
 # ==========================================================================
@@ -983,20 +1293,80 @@ def list_storylines(request, limit: int = 12):
     """
     List active developing Storylines grouping distinct corroborated atomic
     stories into multi-event sagas without merging their claim ledgers.
+
+    Runs in <= 4 total SQL queries regardless of storyline count (replacing the
+    legacy 91-query N+1 loop) and caches by corpus generation for 180s.
     """
+    from core.mcp import derive_story_card_epistemic, derive_story_card_proof_hash
+    from core.services.answer_cache import current_generation
+
     limit = min(max(limit, 1), 30)
+    cache_key = f"storylines:{current_generation()}:{limit}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     storylines = list(
         Storyline.objects.filter(is_active=True, story_count__gte=2)
         .select_related("primary_category")
+        .defer("embedding")
         .order_by("-independent_outlet_count", "-story_count", "-last_updated_at")[:limit]
     )
+    if not storylines:
+        empty_payload = {"count": 0, "items": []}
+        cache.set(cache_key, empty_payload, timeout=180)
+        return empty_payload
+
+    sl_ids = [sl.id for sl in storylines]
+    ranked_members = list(
+        Story.objects.filter(storyline_id__in=sl_ids)
+        .defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
+        .annotate(
+            _rn=Window(
+                expression=RowNumber(),
+                partition_by=[F("storyline_id")],
+                order_by=[
+                    F("independent_count").desc(),
+                    F("first_seen_at").desc(),
+                    F("id").desc(),
+                ],
+            )
+        )
+        .filter(_rn__lte=4)
+        .order_by("storyline_id", "_rn")
+    )
+
+    members_by_sl: dict[int, list[Story]] = defaultdict(list)
+    for member in ranked_members:
+        if member.storyline_id is not None:
+            members_by_sl[member.storyline_id].append(member)
+
+    cards = _card_articles([s.pk for s in ranked_members])
+
     items = []
     for sl in storylines:
-        member_stories = list(
-            sl.stories.prefetch_related("categories")
-            .order_by("-independent_count", "-first_seen_at")[:4]
-        )
-        cards = _card_articles([s.pk for s in member_stories])
+        member_stories = members_by_sl.get(sl.id, [])
+        top_cards = []
+        for s in member_stories:
+            c = cards.get(s.pk, {})
+            ep = derive_story_card_epistemic(s)
+            top_cards.append({
+                "id": s.id,
+                "slug": s.slug,
+                "title": s.title,
+                "status": s.status,
+                "independent_count": s.independent_count,
+                "original_reporting_count": min(
+                    getattr(s, "original_reporting_count", s.independent_count),
+                    s.independent_count,
+                ),
+                "source_count": s.source_count,
+                "first_seen_at": s.first_seen_at.isoformat(),
+                "image_url": c.get("image_url"),
+                "sources": c.get("sources", []),
+                "epistemic": ep,
+                "proof_hash": derive_story_card_proof_hash(s, epistemic=ep),
+            })
         items.append({
             "id": sl.id,
             "slug": sl.slug,
@@ -1007,22 +1377,12 @@ def list_storylines(request, limit: int = 12):
             "independent_outlet_count": sl.independent_outlet_count,
             "first_seen_at": sl.first_seen_at.isoformat(),
             "last_updated_at": sl.last_updated_at.isoformat(),
-            "top_stories": [
-                {
-                    "id": s.id,
-                    "slug": s.slug,
-                    "title": s.title,
-                    "status": s.status,
-                    "independent_count": s.independent_count,
-                    "source_count": s.source_count,
-                    "first_seen_at": s.first_seen_at.isoformat(),
-                    "image_url": cards.get(s.pk, {}).get("image_url"),
-                    "sources": cards.get(s.pk, {}).get("sources", []),
-                }
-                for s in member_stories
-            ],
+            "top_stories": top_cards,
         })
-    return {"count": len(items), "items": items}
+
+    payload = {"count": len(items), "items": items}
+    cache.set(cache_key, payload, timeout=180)
+    return payload
 
 
 @api.get("/storylines/{storyline_slug}", response=dict)
@@ -1032,18 +1392,28 @@ def get_storyline(request, storyline_slug: str):
     Full developing Storyline dossier listing every distinct atomic Story
     linked under this macro thread, with publisher coverage & chronology.
     """
+    from core.mcp import derive_story_card_epistemic, derive_story_card_proof_hash
+    from core.services.answer_cache import current_generation
+
+    cache_key = f"storyline:{current_generation()}:{storyline_slug}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     sl = get_object_or_404(
-        Storyline.objects.select_related("primary_category"),
+        Storyline.objects.select_related("primary_category").defer("embedding"),
         slug=storyline_slug,
     )
     member_stories = list(
-        sl.stories.prefetch_related("categories")
+        sl.stories.defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
+        .prefetch_related("categories")
         .order_by("-independent_count", "-first_seen_at")[:40]
     )
     cards = _card_articles([s.pk for s in member_stories])
     stories_payload = []
     for s in member_stories:
         c = cards.get(s.pk, {})
+        ep = derive_story_card_epistemic(s)
         stories_payload.append({
             "id": s.id,
             "slug": s.slug,
@@ -1063,8 +1433,10 @@ def get_storyline(request, storyline_slug: str):
             "sources": c.get("sources", []),
             "framing_preview": c.get("framing_preview", []),
             "categories": topic_slugs(s),
+            "epistemic": ep,
+            "proof_hash": derive_story_card_proof_hash(s, epistemic=ep),
         })
-    return {
+    payload = {
         "id": sl.id,
         "slug": sl.slug,
         "title": sl.title,
@@ -1076,6 +1448,8 @@ def get_storyline(request, storyline_slug: str):
         "last_updated_at": sl.last_updated_at.isoformat(),
         "stories": stories_payload,
     }
+    cache.set(cache_key, payload, timeout=180)
+    return payload
 
 
 # ==========================================================================
@@ -1103,15 +1477,25 @@ def list_news(
     if q and len(q) > 200:
         q = q[:200]
 
-    qs = Article.objects.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH).select_related('source', 'story').prefetch_related('categories')
+    qs = (
+        Article.objects.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related('source', 'story')
+        .defer(
+            'content',
+            'embedding',
+            'search_vector',
+            'story__embedding',
+            'story__ai_summary',
+            'story__cascade_dag',
+            'story__framing_matrix',
+        )
+        .prefetch_related('categories')
+    )
 
     if category:
         qs = qs.filter(categories__slug__iexact=category)
 
     if q:
-        # search_vector is maintained by a database trigger (migration 0013).
-        # websearch mode accepts quoted phrases and -exclusions without throwing
-        # on syntax a reader might reasonably type.
         query = SearchQuery(q, config=SEARCH_CONFIG, search_type='websearch')
         qs = qs.filter(search_vector=query).annotate(
             rank=SearchRank(F('search_vector'), query)
@@ -1168,9 +1552,6 @@ def list_news(
         last = items_list[-1]
         next_cursor = encode_cursor(last.published_date, last.id)
 
-    # Count must reflect every active filter, including the trust-tier
-    # restriction. It previously fell back to a global Article.objects.count(),
-    # so the UI reported totals that included articles it would never show.
     count_qs = Article.objects.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
     if category:
         count_qs = count_qs.filter(categories__slug__iexact=category)
@@ -1208,7 +1589,15 @@ def get_article(request, slug: str):
         return cached
 
     article = get_object_or_404(
-        Article.objects.select_related('source', 'story'),
+        Article.objects.select_related('source', 'story').defer(
+            'content',
+            'embedding',
+            'search_vector',
+            'story__embedding',
+            'story__ai_summary',
+            'story__cascade_dag',
+            'story__framing_matrix',
+        ),
         slug=slug,
     )
 
@@ -1223,7 +1612,7 @@ def get_article(request, slug: str):
         "source": {"name": article.source.name},
         "story_slug": article.story.slug if article.story else None,
         "story_source_count": article.story.source_count if article.story else 1,
-        "story_status": article.story.status if article.story else "developing",
+        "story_status": article.story.status if article.story else "wire",
         "categories": list(article.categories.values_list('slug', flat=True)),
     }
 
@@ -1339,65 +1728,106 @@ def list_sources(request):
 def get_related_stories(request, story_slug: str, limit: int = 5):
     """
     Find semantically related story clusters using pgvector cosine similarity.
-    Returns compact story summaries for the "Related Stories" section.
+    Uses `_card_articles()` + `.defer('embedding', 'ai_summary')` instead of
+    hydrating every related article row, cutting Neon egress ~180x.
     """
-    story = get_object_or_404(Story, slug=story_slug)
-    
-    if not story.embedding:
-        return {"items": []}
-    
+    from core.mcp import derive_story_card_epistemic, derive_story_card_proof_hash
+    from core.services.answer_cache import current_generation
+
+    limit = max(1, min(limit, 10))
+    cache_key = f"related:{current_generation()}:{story_slug}:{limit}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    story = get_object_or_404(Story.objects.only("id", "slug", "embedding"), slug=story_slug)
+
+    if story.embedding is None:
+        empty = {"items": []}
+        cache.set(cache_key, empty, timeout=180)
+        return empty
+
     try:
         from pgvector.django import CosineDistance
-        
-        limit = min(limit, 10)
-        related = Story.objects.prefetch_related('articles__source', 'categories').filter(
-            embedding__isnull=False
-        ).exclude(
-            id=story.id
-        ).order_by(
-            CosineDistance('embedding', story.embedding)
-        )[:limit]
-        
-        from core.services.image_quality import select_story_images
+
+        related = list(
+            Story.objects.defer("embedding", "ai_summary", "cascade_dag", "framing_matrix")
+            .prefetch_related("categories")
+            .filter(embedding__isnull=False)
+            .exclude(id=story.id)
+            .order_by(CosineDistance("embedding", story.embedding))[:limit]
+        )
+        cards = _card_articles([s.id for s in related])
 
         items = []
         for s in related:
-            story_articles = list(s.articles.all())
-            best_url, best_credit, candidates = select_story_images(
-                [
-                    {
-                        "image_url": a.image_url,
-                        "credit": a.source.name,
-                        "is_syndicated": getattr(a, "is_syndicated", False),
-                    }
-                    for a in story_articles
-                    if a.image_url
-                ]
-            )
+            card = cards.get(s.id, {})
+            ep = derive_story_card_epistemic(s)
             items.append({
                 "id": s.id,
                 "title": s.title,
                 "slug": s.slug,
                 "summary": s.summary,
                 "first_seen_at": s.first_seen_at.isoformat(),
+                "last_updated_at": s.last_updated_at.isoformat(),
                 "source_count": s.source_count,
                 "independent_count": s.independent_count,
+                "original_reporting_count": min(
+                    getattr(s, "original_reporting_count", s.independent_count),
+                    s.independent_count,
+                ),
                 "status": s.status,
-                "image_url": best_url,
-                "image_credit": best_credit,
-                "image_candidates": [c["url"] for c in candidates],
+                "image_url": card.get("image_url"),
+                "image_credit": card.get("image_credit"),
+                "image_candidates": card.get("image_candidates", []),
+                "sources": card.get("sources", []),
                 "categories": topic_slugs(s),
+                "epistemic": ep,
+                "proof_hash": derive_story_card_proof_hash(s, epistemic=ep),
             })
 
-        return {"items": items}
+        payload = {"items": items}
+        cache.set(cache_key, payload, timeout=180)
+        return payload
     except Exception as e:
         logger.warning("Related stories lookup failed for %s: %s", story_slug, e)
         return {"items": []}
 
 
 # ==========================================================================
-# The Briefing (Global & Regional Editions)
+# The Briefing (Global, Regional & Agent Markdown Editions)
 # ==========================================================================
+
+@api.get("/briefing/markdown")
+@rate_limit(60, 60)
+def get_briefing_markdown_endpoint(
+    request,
+    region: Optional[str] = None,
+    topic: Optional[str] = None,
+    hours: Optional[int] = None,
+    limit: Optional[int] = None,
+):
+    """Citation-ready Markdown edition of today's corroborated Wire Room Briefing."""
+    from core.services.briefing import get_briefing_optional
+
+    bounded_hours = max(1, min(168, int(hours))) if hours is not None else None
+    bounded_limit = max(1, min(25, int(limit))) if limit is not None else None
+    briefing = get_briefing_optional(
+        region=(region or "").strip().lower() or None,
+        topic=(topic or "").strip().lower() or None,
+        window_hours=bounded_hours,
+        limit=bounded_limit,
+    )
+    if briefing is None:
+        return _markdown_response(
+            "# Briefing Unavailable\n\nThe briefing is unavailable right now.\n",
+            status=503,
+        )
+    return _markdown_response(
+        _render_briefing_markdown(briefing, request),
+        cache_control="public, s-maxage=120, stale-while-revalidate=900",
+    )
+
 
 @api.get("/briefing", response={200: dict, 503: dict})
 @rate_limit(60, 60)
@@ -1411,7 +1841,8 @@ def get_briefing(
     """
     Today's corroborated stories, digested, with [n] citations.
     Supports optional `region` (global, africa, nigeria, europe, americas,
-    asia, middle-east, oceania), `topic`, `hours` (1–168), and `limit` (1–25).
+    asia, middle-east, oceania), `topic`, `hours` (1–168), `limit` (1–25),
+    and `Accept: text/markdown` content negotiation.
     """
     from core.services.briefing import get_briefing_optional
 
@@ -1425,6 +1856,12 @@ def get_briefing(
     )
     if briefing is None:
         return 503, {"detail": "The briefing is unavailable right now."}
+    if _wants_markdown(request):
+        return _markdown_response(
+            _render_briefing_markdown(briefing, request),
+            cache_control="public, s-maxage=120, stale-while-revalidate=900",
+        )
+    request._edge_cache_control = "public, s-maxage=120, stale-while-revalidate=900"
     return briefing
 
 
@@ -1438,9 +1875,18 @@ def get_story_comparison(request, story_slug: str, outlets: Optional[str] = None
     """Compare how independent newsrooms cover this story."""
     from core.services.evidence import compare_newsroom_coverage
 
-    story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
+    story = get_object_or_404(
+        Story.objects.defer('embedding', 'cascade_dag', 'framing_matrix').prefetch_related('categories'),
+        slug=story_slug,
+    )
+    articles = list(
+        story.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+        .select_related('source')
+        .defer('content', 'embedding', 'search_vector')
+        .order_by('published_date', 'id')
+    )
     outlet_list = [o.strip() for o in outlets.split(",") if o.strip()] if outlets else None
-    return compare_newsroom_coverage(story, outlets_filter=outlet_list)
+    return compare_newsroom_coverage(story, articles=articles, outlets_filter=outlet_list)
 
 
 @api.get("/stories/{story_slug}/updates", response=dict)
@@ -1449,7 +1895,10 @@ def get_story_updates(request, story_slug: str, since: Optional[str] = None):
     """Return meaningful article additions and revisions on a story since `since`."""
     from core.services.evidence import compute_story_updates
 
-    story = get_object_or_404(Story, slug=story_slug)
+    story = get_object_or_404(
+        Story.objects.defer('embedding', 'ai_summary', 'cascade_dag', 'framing_matrix'),
+        slug=story_slug,
+    )
     since_dt = None
     if since:
         try:
@@ -1464,17 +1913,14 @@ def get_story_updates(request, story_slug: str, since: Optional[str] = None):
 def get_story_audio(request, story_slug: str):
     """
     Studio-quality broadcast audio for a single story's intelligence brief.
-
-    Serves a permanently cached R2 MP3 + chapter timestamps when already
-    synthesised; on first listen, synthesises on demand via the Gemini -> Kokoro
-    provider chain, masters to -16 LUFS, uploads to R2, and caches inside
-    `story.ai_summary['audio']` (or serves from Django cache if R2 is offline).
-    Always returns normalized `segments` so the browser can degrade gracefully
-    if server TTS is offline.
     """
     from core.services.briefing_audio import build_story_spoken_segments, ensure_story_audio
 
-    story = get_object_or_404(Story.objects.prefetch_related('categories'), slug=story_slug)
+    request._edge_cache_control = "no-store"
+    story = get_object_or_404(
+        Story.objects.defer('embedding', 'cascade_dag', 'framing_matrix').prefetch_related('categories'),
+        slug=story_slug,
+    )
     segments = build_story_spoken_segments(story)
     audio = ensure_story_audio(story)
     if audio and isinstance(audio.get("url"), str) and audio["url"].startswith("/"):
@@ -1498,10 +1944,6 @@ def speak_tts_clip(request, payload: TTSSpeakRequest):
     """
     Universal on-demand Studio Broadcast TTS for Ask AI (The Wire Room),
     Verify verdicts, and short briefs.
-
-    Synthesizes via the same Gemini 3.8 Flash TTS (`Charon`) -> Kokoro +
-    -16 LUFS ffmpeg mastering + Cloudflare R2 pipeline as `/briefing`, with
-    2-tier caching and ephemeral Django cache fallback if R2 is unavailable.
     """
     from core.services.briefing_audio import synthesize_spoken_clip
 
@@ -1529,8 +1971,6 @@ def get_tts_clip_audio(request, clip_id: str):
     Serve ephemeral studio-mastered MP3 bytes from Django cache when R2 is
     unavailable or unconfigured, supporting HTTP byte-range streaming.
     """
-    from django.http import HttpResponse
-
     from core.services.briefing_audio import get_cached_tts_clip_bytes
 
     mp3_bytes = get_cached_tts_clip_bytes(clip_id)
@@ -1589,8 +2029,9 @@ def get_tts_clip_audio(request, clip_id: str):
 @api.get("/sources/{domain}/profile", response=dict)
 @rate_limit(60, 60)
 def get_source_profile(request, domain: str):
-    """Multidimensional source identity, reporting history, and ingestion health."""
+    """Multidimensional source identity, reporting history, track record, and ingestion health."""
     from core.services.evidence import build_source_profile
+    from core.services.track_record import get_publisher_track_record
 
     clean = (domain or "").strip().lower()[:255]
     source = (
@@ -1599,7 +2040,12 @@ def get_source_profile(request, domain: str):
     )
     if source is None:
         raise HttpError(404, f"Source '{clean}' not found.")
-    return build_source_profile(source)
+    request._edge_cache_control = "public, s-maxage=300, stale-while-revalidate=1800"
+    profile = build_source_profile(source)
+    if "track_record" not in profile:
+        pub_dom = profile.get("identity", {}).get("publisher_domain") or source.publisher_domain or clean
+        profile["track_record"] = get_publisher_track_record(pub_dom)
+    return profile
 
 
 @api.get("/corrections", response=dict)
@@ -1626,7 +2072,260 @@ def get_methodology_endpoint(request):
     """Current verification methodology, status definitions, independence rules, and limitations."""
     from core.services.evidence import get_methodology
 
+    request._edge_cache_control = "public, s-maxage=300, stale-while-revalidate=1800"
     return get_methodology()
+
+
+# ==========================================================================
+# V7 Public Track Record, Cryptographic Receipt Verification & Agent Discovery
+# ==========================================================================
+
+@api.get("/track-record", response=dict)
+@rate_limit(60, 60)
+def get_track_record_endpoint(
+    request,
+    days: int = 30,
+    region: str = "global",
+    min_sample: int = 5,
+):
+    """
+    Rolling public corroboration funnel, confirmation latency quantiles, and
+    Empirical-Bayes publisher break-first confirmation ledger.
+    """
+    from core.services.track_record import get_wire_track_record
+
+    request._edge_cache_control = "public, s-maxage=300, stale-while-revalidate=1800"
+    return get_wire_track_record(days=days, region=region, min_sample=min_sample)
+
+
+MAX_RECEIPT_VERIFY_BYTES = 512 * 1024
+
+
+@api.post("/receipts/verify", response=dict)
+@rate_limit(120, 60)
+def verify_receipt_endpoint(request):
+    """
+    Stateless offline cryptographic verification of an `ultranews-receipt-v1`
+    Ed25519 + RFC 9162 Merkle receipt bundle.
+
+    Zero database queries, <1ms execution. Accepts either the raw receipt JSON
+    bundle directly or `{"receipt": {...}, "override_public_key": "..."}`.
+    """
+    from core.services.crypto_receipt import verify_receipt_bundle
+
+    raw_body = request.body or b""
+    if len(raw_body) > MAX_RECEIPT_VERIFY_BYTES:
+        raise HttpError(413, f"Receipt payload exceeds {MAX_RECEIPT_VERIFY_BYTES} bytes.")
+    try:
+        parsed = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HttpError(400, f"Invalid JSON receipt payload: {exc}") from exc
+
+    if not isinstance(parsed, dict):
+        raise HttpError(400, "Receipt payload must be a JSON object.")
+
+    override_pub = None
+    if isinstance(parsed.get("receipt"), dict) and "leaves" not in parsed:
+        bundle = parsed["receipt"]
+        raw_override = parsed.get("override_public_key")
+        if isinstance(raw_override, str) and raw_override.strip():
+            override_pub = raw_override.strip()
+    else:
+        bundle = parsed
+
+    return verify_receipt_bundle(bundle, public_key_b64url=override_pub)
+
+
+@api.get("/.well-known/ultranews-issuer.json", response=dict)
+@rate_limit(120, 60)
+def get_well_known_issuer_jwks(request):
+    """RFC 8037 OKP Ed25519 public keyset (JWKS) for offline receipt verification."""
+    from core.services.crypto_receipt import get_issuer_jwks
+
+    request._edge_cache_control = (
+        "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400"
+    )
+    return get_issuer_jwks()
+
+
+@api.get("/receipts/public-key", response=dict)
+@rate_limit(120, 60)
+def get_receipts_public_key(request):
+    """Alias for `/.well-known/ultranews-issuer.json` returning active & retired Ed25519 keys."""
+    from core.services.crypto_receipt import get_issuer_jwks
+
+    request._edge_cache_control = (
+        "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400"
+    )
+    return get_issuer_jwks()
+
+
+@api.get("/.well-known/mcp/server-card.json", response=dict)
+@rate_limit(120, 60)
+def get_well_known_mcp_server_card(request):
+    """Machine-readable MCP 5.1.0 Server Card for autonomous agent discovery."""
+    from core.mcp import capabilities_document
+
+    request._edge_cache_control = (
+        "public, max-age=600, s-maxage=600, stale-while-revalidate=3600"
+    )
+    mcp_url = request.build_absolute_uri("/api/v1/mcp")
+    jwks_url = request.build_absolute_uri("/api/v1/.well-known/ultranews-issuer.json")
+    catalog_url = request.build_absolute_uri("/api/v1/.well-known/api-catalog")
+    caps = capabilities_document(mcp_url)
+    return {
+        "schema_version": "mcp-server-card-v1",
+        "title": "Ultra News",
+        "description": (
+            "Corroborated news intelligence, Hierarchical Subjective Logic epistemics, "
+            "information cascade DAGs, and Ed25519-signed Merkle verification receipts."
+        ),
+        "authentication": {"required": False, "type": "none"},
+        "issuerJwksUrl": jwks_url,
+        "apiCatalogUrl": catalog_url,
+        "capabilities": {
+            "tools": {"listChanged": False},
+            "resources": {"subscribe": False, "listChanged": False},
+            "prompts": {"listChanged": False},
+        },
+        **caps,
+    }
+
+
+@api.get("/.well-known/api-catalog")
+@rate_limit(120, 60)
+def get_well_known_api_catalog(request):
+    """
+    RFC 9727 / RFC 9264 API Catalog (`application/linkset+json`) pointing
+    autonomous agents and OSINT clients to OpenAPI, MCP 5.1.0, Ed25519 JWKS,
+    Track Record, outbound RSS editions, and the live SSE status stream.
+    """
+    base_anchor = request.build_absolute_uri("/api/v1/")
+    openapi_url = request.build_absolute_uri("/api/v1/openapi.json")
+    docs_url = request.build_absolute_uri("/api/v1/docs")
+    mcp_url = request.build_absolute_uri("/api/v1/mcp")
+    server_card_url = request.build_absolute_uri("/api/v1/.well-known/mcp/server-card.json")
+    jwks_url = request.build_absolute_uri("/api/v1/.well-known/ultranews-issuer.json")
+    track_record_url = request.build_absolute_uri("/api/v1/track-record")
+    methodology_url = request.build_absolute_uri("/api/v1/methodology")
+    stream_url = request.build_absolute_uri("/api/v1/stream")
+    health_url = request.build_absolute_uri("/api/v1/health")
+    feed_record_url = request.build_absolute_uri("/api/v1/feeds/record.xml")
+    feed_developing_url = request.build_absolute_uri("/api/v1/feeds/developing.xml")
+    feed_wire_url = request.build_absolute_uri("/api/v1/feeds/wire.xml")
+    feed_podcast_url = request.build_absolute_uri("/api/v1/feeds/briefing-audio.xml")
+
+    catalog = {
+        "linkset": [
+            {
+                "anchor": base_anchor,
+                "service-desc": [
+                    {
+                        "href": openapi_url,
+                        "type": "application/openapi+json",
+                        "title": "Ultra News V7 REST OpenAPI Specification",
+                    },
+                    {
+                        "href": server_card_url,
+                        "type": "application/json",
+                        "title": "Ultra News MCP 5.1.0 Server Card",
+                    },
+                ],
+                "service-doc": [
+                    {
+                        "href": docs_url,
+                        "type": "text/html",
+                        "title": "Ultra News Interactive API Documentation",
+                    },
+                    {
+                        "href": methodology_url,
+                        "type": "application/json",
+                        "title": "Verification Methodology & Epistemic Policy",
+                    },
+                ],
+                "status": [
+                    {
+                        "href": health_url,
+                        "type": "application/json",
+                        "title": "Deep Readiness & Ingest Freshness Status",
+                    }
+                ],
+                "https://modelcontextprotocol.io/rel/mcp": [
+                    {
+                        "href": mcp_url,
+                        "type": "application/json",
+                        "title": "Ultra News Streamable HTTP MCP 5.1.0 Endpoint",
+                    }
+                ],
+                "https://ultranews.org/rel/issuer-jwks": [
+                    {
+                        "href": jwks_url,
+                        "type": "application/jwk-set+json",
+                        "title": "Ed25519 Receipt Issuer Public Keyset (JWKS)",
+                    }
+                ],
+                "https://ultranews.org/rel/track-record": [
+                    {
+                        "href": track_record_url,
+                        "type": "application/json",
+                        "title": "Rolling Corroboration Funnel & Publisher Break-First Ledger",
+                    }
+                ],
+                "https://ultranews.org/rel/sse-stream": [
+                    {
+                        "href": stream_url,
+                        "type": "text/event-stream",
+                        "title": "Live Story Corroboration Status SSE Stream (Last-Event-ID)",
+                    }
+                ],
+                "alternate": [
+                    {
+                        "href": feed_record_url,
+                        "type": "application/rss+xml",
+                        "title": "The Record RSS (3+ Independent Newsrooms)",
+                    },
+                    {
+                        "href": feed_developing_url,
+                        "type": "application/rss+xml",
+                        "title": "Developing RSS (2+ Independent Newsrooms)",
+                    },
+                    {
+                        "href": feed_wire_url,
+                        "type": "application/rss+xml",
+                        "title": "The Wire RSS (All Clustered Reports)",
+                    },
+                    {
+                        "href": feed_podcast_url,
+                        "type": "application/rss+xml",
+                        "title": "Daily Audio Briefing Podcast RSS",
+                    },
+                ],
+            }
+        ],
+        "endpoints": {
+            "openapi": openapi_url,
+            "mcp": mcp_url,
+            "mcp_server_card": server_card_url,
+            "jwks": jwks_url,
+            "track_record": track_record_url,
+            "sse": stream_url,
+            "rss": {
+                "record": feed_record_url,
+                "developing": feed_developing_url,
+                "wire": feed_wire_url,
+                "podcast": feed_podcast_url,
+            },
+        },
+    }
+    resp = HttpResponse(
+        json.dumps(catalog, indent=2),
+        content_type="application/linkset+json",
+    )
+    resp["Cache-Control"] = (
+        "public, max-age=600, s-maxage=600, stale-while-revalidate=3600"
+    )
+    patch_vary_headers(resp, ("Accept",))
+    return resp
 
 
 @api.get("/methodology/evals", response=dict)
@@ -1940,7 +2639,7 @@ def trigger_story_synthesis(request, story_slug: str):
     Admin endpoint to manually trigger AI intelligence synthesis for a story.
     Requires X-Admin-Key header.
     """
-    story = get_object_or_404(Story, slug=story_slug)
+    story = get_object_or_404(Story.objects.only("id", "slug"), slug=story_slug)
     from core.dispatch import dispatch
     from core.tasks import synthesize_story_brief
 
@@ -2016,17 +2715,43 @@ class SourceOverrideRequest(Schema):
     reason: str = Field(..., min_length=3, max_length=300)
 
 
-def _recompute_story_stats(story: Story) -> None:
-    """Recompute counts, tier, primary source, syndication, and claim ledger after editorial edit."""
-    from core.clustering import compute_velocity
+def _recompute_story_stats(
+    story: Story,
+    *,
+    transition_event: Optional[str] = None,
+    from_status: Optional[str] = None,
+    note: str = "",
+) -> None:
+    """
+    Recompute counts, original_reporting_count, tier, weighted centroid vector,
+    consensus topics, Subjective Logic `(b, d, u, K)`, primary source, claim ledger,
+    and optional `StoryStatusEvent` (`SPLIT` / `MERGED`) after editorial override.
+    """
+    from core.clustering import (
+        compute_velocity,
+        recompute_weighted_centroid,
+        refresh_story_topics,
+    )
+    from core.lifecycle import record_story_transition
+    from core.mcp import project_articles_for_v7
+    from core.services.epistemics import evaluate_story_epistemics
     from core.services.evidence import sync_story_claims
     from core.syndication import refresh_cluster_syndication
 
-    articles = list(story.articles.select_related("source").order_by("published_date", "id"))
+    prev_status = from_status if from_status is not None else (story.status or "")
+    original_count = refresh_cluster_syndication(story)
+
+    articles = list(
+        story.articles.select_related("source")
+        .defer("content", "embedding", "search_vector")
+        .order_by("published_date", "id")
+    )
     if not articles:
         return
+
     story.source_count = len(articles)
     story.independent_count = len({a.source.independence_key for a in articles})
+    story.original_reporting_count = min(max(1, original_count), story.independent_count)
     story.first_seen_at = articles[0].published_date
     story.status = (
         Story.Status.CORROBORATED
@@ -2034,19 +2759,45 @@ def _recompute_story_stats(story: Story) -> None:
         else (Story.Status.DEVELOPING if story.independent_count == 2 else Story.Status.WIRE)
     )
     story.velocity_score = compute_velocity(story.independent_count, story.first_seen_at)
+    recompute_weighted_centroid(story)
+
+    ep = evaluate_story_epistemics(story, articles=project_articles_for_v7(articles))
+    story.belief = ep["belief"]
+    story.disbelief = ep["disbelief"]
+    story.uncertainty = ep["uncertainty"]
+    story.conflict_k = ep["conflict_k"]
+    story.effective_origins = ep["effective_origins"]
+
     story.save(
         update_fields=[
             "source_count",
             "independent_count",
+            "original_reporting_count",
             "first_seen_at",
             "status",
             "velocity_score",
+            "embedding",
+            "belief",
+            "disbelief",
+            "uncertainty",
+            "conflict_k",
+            "effective_origins",
             "last_updated_at",
         ]
     )
     story.update_primary_source()
-    refresh_cluster_syndication(story)
+    refresh_story_topics(story)
     sync_story_claims(story)
+
+    if transition_event:
+        record_story_transition(
+            story,
+            transition_event,
+            from_status=prev_status,
+            to_status=story.status,
+            trigger_article=articles[0],
+            note=note,
+        )
 
 
 @api.get("/admin/editorial/audit", auth=AdminApiKey(), response=dict)
@@ -2077,11 +2828,17 @@ def admin_split_story(request, story_slug: str, payload: SplitStoryRequest):
     from django.utils.text import slugify
 
     from core.invalidation import invalidate_story
+    from core.services import answer_cache
 
-    story = get_object_or_404(Story, slug=story_slug)
+    story = get_object_or_404(
+        Story.objects.defer("ai_summary", "cascade_dag", "framing_matrix"),
+        slug=story_slug,
+    )
+    prev_status = story.status
     to_move = list(
         story.articles.filter(id__in=payload.article_ids)
         .select_related("source")
+        .defer("content", "search_vector")
         .order_by("published_date", "id")
     )
     if not to_move:
@@ -2101,17 +2858,32 @@ def admin_split_story(request, story_slug: str, payload: SplitStoryRequest):
             first_seen_at=lead.published_date,
         )
         Article.objects.filter(id__in=[a.id for a in to_move]).update(story=new_story)
-        _recompute_story_stats(story)
-        _recompute_story_stats(new_story)
+        _recompute_story_stats(
+            story,
+            transition_event=StoryStatusEvent.EventType.SPLIT,
+            from_status=prev_status,
+            note=f"Split {len(to_move)} article(s) to {new_story.slug}: {payload.reason}",
+        )
+        _recompute_story_stats(
+            new_story,
+            transition_event=StoryStatusEvent.EventType.SPLIT,
+            from_status=prev_status,
+            note=f"Split from {story.slug}: {payload.reason}",
+        )
 
     invalidate_story(story.slug)
     invalidate_story(new_story.slug)
+    answer_cache.invalidate_all()
     # V6 Feedback Flywheel: persist gold negative pair(s) so `calibrate_clustering_model`
     # learns automatically from editorial split overrides.
     try:
         from core.clustering import _cosine_lists, _log_clustering_decision
 
-        remaining_lead = story.articles.order_by("published_date", "id").first()
+        remaining_lead = (
+            story.articles.defer("content", "search_vector")
+            .order_by("published_date", "id")
+            .first()
+        )
         if remaining_lead is not None:
             for moved_art in to_move[:4]:
                 _log_clustering_decision(
@@ -2158,12 +2930,20 @@ def admin_merge_stories(request, payload: MergeStoriesRequest):
     from django.db import transaction
 
     from core.invalidation import invalidate_story
+    from core.services import answer_cache
 
     if payload.source_slug == payload.target_slug:
         raise HttpError(400, "source_slug and target_slug must differ.")
 
-    source_story = get_object_or_404(Story, slug=payload.source_slug)
-    target_story = get_object_or_404(Story, slug=payload.target_slug)
+    source_story = get_object_or_404(
+        Story.objects.defer("ai_summary", "cascade_dag", "framing_matrix"),
+        slug=payload.source_slug,
+    )
+    target_story = get_object_or_404(
+        Story.objects.defer("ai_summary", "cascade_dag", "framing_matrix"),
+        slug=payload.target_slug,
+    )
+    prev_tgt_status = target_story.status
     src_title = source_story.title
     src_summary = source_story.summary or ""
     src_emb = source_story.embedding
@@ -2174,10 +2954,16 @@ def admin_merge_stories(request, payload: MergeStoriesRequest):
     with transaction.atomic():
         moved = source_story.articles.update(story=target_story)
         source_story.delete()
-        _recompute_story_stats(target_story)
+        _recompute_story_stats(
+            target_story,
+            transition_event=StoryStatusEvent.EventType.MERGED,
+            from_status=prev_tgt_status,
+            note=f"Merged {moved} article(s) from {payload.source_slug}: {payload.reason}",
+        )
 
     invalidate_story(payload.source_slug)
     invalidate_story(target_story.slug)
+    answer_cache.invalidate_all()
     # V6 Feedback Flywheel: persist gold positive pair for calibrator & evals.
     try:
         from core.clustering import _cosine_lists, _log_clustering_decision

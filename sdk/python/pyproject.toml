@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ultranews"
+version = "7.0.0"
+description = "Zero-mandatory-dependency Python SDK for Ultra News — corroborated story dossiers, Subjective Logic epistemics (b, d, u, K), MCP 5.1.0 JSON-RPC, Last-Event-ID SSE streaming, Standard Webhooks HMAC, and offline Ed25519 + RFC 9162 Merkle receipt verification."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+keywords = [
+  "ultranews",
+  "news",
+  "verification",
+  "mcp",
+  "ed25519",
+  "merkle-tree",
+  "subjective-logic",
+  "standard-webhooks",
+  "sse",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+crypto = ["cryptography>=41.0.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ultranews*"]

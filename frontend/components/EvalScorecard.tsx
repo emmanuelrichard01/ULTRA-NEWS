@@ -43,7 +43,7 @@ const CASE_CATALOG: Record<string, { label: string; spec: string }> = {
   },
   conflicting_casualty_figures: {
     label: 'Conflicting casualty figures flagged Disputed',
-    spec: 'Divergent casualty counts across outlets trigger sensitive-claim restraint (casualties), limited evidence strength, and expanded status disputed.',
+    spec: 'Divergent casualty counts across outlets trigger sensitive-claim restraint (casualties), high Dempster conflict mass K, and expanded status disputed.',
   },
   corrected_or_retracted_article: {
     label: 'Publisher correction captured as immutable revision',
@@ -74,7 +74,7 @@ const CASE_CATALOG: Record<string, { label: string; spec: string }> = {
     spec: 'Loopback, link-local metadata, and private RFC-1918 URLs are rejected while public HTTPS URLs pass and tracking parameters are stripped.',
   },
   mcp_v5_strict_validation: {
-    label: 'MCP v5 strict schema validation rejects bad parameters',
+    label: 'MCP 5.1.0 strict schema validation rejects bad parameters',
     spec: 'Unknown arguments and invalid region enums return JSON-RPC -32602 invalid params on Streamable HTTP /api/v1/mcp.',
   },
 };
@@ -189,7 +189,7 @@ const GAUGE_SPECS: GaugeSpec[] = [
   },
   {
     key: 'security_and_contract_rate',
-    title: 'Security & MCP v5 Contract Gate',
+    title: 'Security & MCP 5.1.0 Contract Gate',
     subtitle: 'SSRF blocks, URL safety & JSON-RPC strictness',
   },
 ];
@@ -330,7 +330,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
         </a>
       </div>
 
-      {/* 1. Hero Benchmark Board */}
+      {/* 1. Hero Benchmark Board (Single Elevation — Flat Hairline Metadata Columns) */}
       <EditorialCard tone="elevated" className="mt-6" surfaceClassName="overflow-hidden">
         <div
           aria-hidden="true"
@@ -384,7 +384,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
           </div>
 
           <div className="mt-5 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-center gap-4 min-w-0">
+            <div className="flex min-w-0 items-center gap-4">
               {/* SVG Gate Pass Ring */}
               <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
                 <svg
@@ -424,7 +424,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
                   Golden Suite &amp; Security Gates
                 </p>
                 <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <p className="font-display tabular-nums leading-none text-[var(--foreground)]">
+                  <p className="font-display leading-none tabular-nums text-[var(--foreground)]">
                     <span className="text-[3rem] sm:text-[3.75rem]">{scorecard.passed_cases}</span>
                     <span className="mx-1 text-[1.9rem] text-[var(--foreground-subtle)] sm:text-[2.25rem]">
                       /
@@ -441,44 +441,39 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
               </div>
             </div>
 
-            <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div
-                className={`min-w-0 rounded-lg border px-3.5 py-2.5 ${
-                  falseRateOptimal
-                    ? 'border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/[0.07]'
-                    : 'border-[var(--wire-red)]/45 bg-[var(--wire-red)]/[0.08]'
-                }`}
-              >
-                <span className="font-data block text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+            {/* Flat Hairline Readout Strip (Zero Double Elevation) */}
+            <dl className="grid min-w-0 grid-cols-1 gap-4 border-t border-[var(--border)] pt-4 sm:grid-cols-3 sm:divide-x sm:divide-[var(--border)] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+              <div className="min-w-0 sm:pr-4">
+                <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
                   False Corroboration
-                </span>
-                <span
-                  className={`font-data mt-0.5 block text-[14px] font-semibold tabular-nums ${
+                </dt>
+                <dd
+                  className={`font-data mt-1 text-[14px] font-semibold tabular-nums ${
                     falseRateOptimal ? 'text-[var(--verified-teal)]' : 'text-[var(--wire-red)]'
                   }`}
                 >
                   {falseRatePct.toFixed(1)}% rate
-                </span>
+                </dd>
               </div>
 
-              <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-                <span className="font-data block text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+              <div className="min-w-0 sm:px-4">
+                <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
                   Dataset Version
-                </span>
-                <span className="font-data mt-0.5 block truncate text-[13px] font-medium text-[var(--foreground)]">
+                </dt>
+                <dd className="font-data mt-1 truncate text-[13px] font-medium text-[var(--foreground)]">
                   {scorecard.dataset_version}
-                </span>
+                </dd>
               </div>
 
-              <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
-                <span className="font-data block text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+              <div className="min-w-0 sm:pl-4">
+                <dt className="font-data text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
                   Methodology
-                </span>
-                <span className="font-data mt-0.5 block truncate text-[13px] font-medium text-[var(--foreground)]">
+                </dt>
+                <dd className="font-data mt-1 truncate text-[13px] font-medium text-[var(--foreground)]">
                   {scorecard.methodology_version}
-                </span>
+                </dd>
               </div>
-            </div>
+            </dl>
           </div>
         </div>
       </EditorialCard>
@@ -713,7 +708,7 @@ export default function EvalScorecard({ scorecard, apiBase }: EvalScorecardProps
 
                         {hasFailures ? (
                           <div
-                            className={`${item.specText ? 'mt-3' : ''} rounded-lg border border-[var(--wire-red)]/40 bg-[var(--wire-red)]/[0.07] p-3`}
+                            className={`${item.specText ? 'mt-3' : ''} border-l-2 border-[var(--wire-red)] pl-3`}
                           >
                             <p className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--wire-red)]">
                               Recorded failure details
@@ -772,34 +767,38 @@ function ChevronIcon({ open }: { open: boolean }) {
 
 const MCP_TOOL_GROUPS = [
   {
-    group: 'Briefings & Search',
+    group: 'Briefings & Search (3)',
     tools: [
       { name: 'get_wire_briefing', desc: 'Daily corroborated briefing with citations & deltas' },
-      { name: 'get_regional_briefing', desc: 'Regional/country lens (Nigeria, Africa, Europe, etc.)' },
-      { name: 'search_verified_stories', desc: 'Semantic & corroboration-filtered story search' },
+      { name: 'get_regional_briefing', desc: 'Regional lens (Africa, Nigeria, Europe, Oceania…)' },
+      { name: 'search_verified_stories', desc: 'Hybrid vector + lexical corroborated story search' },
     ],
   },
   {
-    group: 'Claims & Dossiers',
+    group: 'Claims, Dossiers & Trajectory (4)',
     tools: [
-      { name: 'check_claim_corroboration', desc: 'Decompose compound claims; absence != false' },
-      { name: 'get_story_dossier', desc: 'Full story cluster, articles, discrepancies & questions' },
+      { name: 'check_claim_corroboration', desc: 'Atomic claim verification & Subjective Logic (b,d,u,K)' },
+      { name: 'get_story_dossier', desc: 'Full dossier, claims, framing, cascade & proof_hash' },
       { name: 'get_claim_evidence', desc: 'Article-level stance, directness & evidence span ledger' },
+      { name: 'get_story_trajectory', desc: 'Longitudinal corroboration milestones & confirmation lag' },
     ],
   },
   {
-    group: 'Comparison & Timelines',
+    group: 'Cascade, Framing & Timelines (4)',
     tools: [
-      { name: 'compare_newsroom_coverage', desc: 'Agreed facts, framing diffs & syndication lineage' },
+      { name: 'compare_newsroom_coverage', desc: 'Agreed facts, omissions & syndication lineage' },
+      { name: 'get_story_cascade_and_framing', desc: 'Directed scoop-origin DAG & length-guarded JSD' },
       { name: 'get_event_timeline', desc: 'Separated real-world event vs publication timelines' },
       { name: 'get_story_updates', desc: 'Material changes since an ISO-8601 timestamp' },
     ],
   },
   {
-    group: 'Trust, Ledger & Policy',
+    group: 'Receipts, Track Record & Trust (6)',
     tools: [
-      { name: 'list_source_trust', desc: 'All active sources with originality & uptime metrics' },
-      { name: 'get_source_profile', desc: 'Publisher dossier, parent group & beat footprint' },
+      { name: 'get_verification_receipt', desc: 'Ed25519-signed RFC 9162 Merkle receipt bundle' },
+      { name: 'get_wire_track_record', desc: 'Rolling corroboration funnel & break-first ledger' },
+      { name: 'list_source_trust', desc: 'All 103 feeds across 95 desks with originality & uptime' },
+      { name: 'get_source_profile', desc: 'Publisher dossier, parent group & empirical-Bayes record' },
       { name: 'get_corrections_and_retractions', desc: 'Immutable revision & retraction ledger' },
       { name: 'get_methodology', desc: 'Live machine-readable verification policy' },
     ],
@@ -837,8 +836,8 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
       {
         mcpServers: {
           'ultra-news': {
-            command: 'python',
-            args: ['manage.py', 'run_mcp'],
+            command: 'wirectl',
+            args: ['mcp-stdio', '--endpoint', mcpUrl],
           },
         },
       },
@@ -900,7 +899,7 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
               Streamable HTTP · Read-only · Zero Auth
             </span>
             <span className="font-data rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
-              MCP 5.0.0
+              MCP 5.1.0 · 17T · 7R · 5P
             </span>
           </div>
 
@@ -964,7 +963,7 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
                     : 'text-[#f4f1ec]/70 hover:text-[#f4f1ec]'
                 }`}
               >
-                Local stdio
+                wirectl stdio
               </button>
             </div>
 
@@ -992,29 +991,36 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
           <pre className="font-data mt-3 max-w-full overflow-x-auto rounded-xl border border-white/12 bg-black/55 p-4 text-[12px] leading-relaxed text-[#f4f1ec]/90">
             <code>{snippet}</code>
           </pre>
+
+          {/* 7 Resources & 5 Prompts Summary */}
+          <div className="font-data mt-4 space-y-1.5 border-t border-white/12 pt-3 text-[11px] text-[#f4f1ec]/72">
+            <p>
+              <span className="font-semibold text-[#f4f1ec]">7 Resources:</span>{' '}
+              briefing/latest · sources/trust · methodology/current · track-record/current ·
+              issuer/keys + story &amp; publisher templates
+            </p>
+            <p>
+              <span className="font-semibold text-[#f4f1ec]">5 Prompts:</span>{' '}
+              global_wire_briefing · compare_newsrooms · investigate_claim ·
+              nigeria_west_africa_briefing · story_changes_since_yesterday
+            </p>
+          </div>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/12 pt-3 text-[11.5px]">
           <span className="font-data text-[#f4f1ec]/65">
-            Compatible with Claude Desktop, Cursor, Windsurf &amp; OpenAI MCP clients
+            Protocol 2026-07-28 · 2025-11-25 · 2025-03-26 · 2024-11-05
           </span>
-          <a
-            href="/llms-full.txt"
-            className="font-data text-[#8fc3ee] hover:underline"
-          >
+          <a href="/llms-full.txt" className="font-data text-[#8fc3ee] hover:underline">
             Full schemas (/llms-full.txt) →
           </a>
         </div>
       </EditorialCard>
 
-      {/* 13 Read-Only Tools Matrix */}
+      {/* 17 Read-Only Tools Matrix */}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         {MCP_TOOL_GROUPS.map((grp) => (
-          <EditorialCard
-            key={grp.group}
-            tone="elevated"
-            surfaceClassName="p-4"
-          >
+          <EditorialCard key={grp.group} tone="elevated" surfaceClassName="p-4">
             <h3 className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
               {grp.group}
             </h3>

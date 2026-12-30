@@ -1,3 +1,4 @@
+import contextlib
 import logging
 
 from celery import group, shared_task
@@ -102,13 +103,16 @@ def scrape_single_source(self, source_id):
 
                     # Slug generation and collision handling live on the model,
                     # so every write path gets a unique slug — not just this one.
+                    # V7 Neon egress/storage discipline: full extracted HTML lives
+                    # solely in `RawDocument.raw_content`; never duplicate it into
+                    # `Article.content`.
                     article = Article.objects.create(
                         source=source,
                         title=data['title'],
                         url=data['url'],
                         canonical_url=canon_url,
                         author=(data.get('author') or '')[:255],
-                        content=data['content'],
+                        content="",
                         excerpt=data.get('excerpt', ''),
                         content_hash=data.get('content_hash', ''),
                         published_date=data['published_date'],
@@ -137,6 +141,9 @@ def scrape_single_source(self, source_id):
                             version_reason=reason,
                             correction_note=note[:400],
                         )
+                        if reason == "retraction":
+                            article.cascade_role = "retracted"
+                            article.save(update_fields=["cascade_role"])
 
                     # Only save RawDocument if deep_fetch succeeded
                     if data.get('deep_fetch_success'):
@@ -201,8 +208,9 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
     - ArticleVersion is created LAZILY: unchanged articles produce 0 version rows.
     - Before the first update lands on an article, v1 is archived preserving the
       prior title/excerpt/content_hash so history is never silently overwritten.
-    - Touches parent story `last_updated_at` and invalidates its cache when a
-      substantive revision or correction lands.
+    - On explicit corrections/retractions, marks retracted articles with
+      `cascade_role='retracted'`, refreshes cluster syndication/epistemics/claims,
+      and records an immutable `StoryStatusEvent(event_type='correction')`.
     """
     from django.db.models import Q
 
@@ -221,7 +229,16 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
 
     existing_qs = (
         Article.objects.filter(Q(url__in=raw_urls) | Q(canonical_url__in=canon_urls))
-        .select_related("story")
+        .select_related("story", "source")
+        .defer(
+            "content",
+            "embedding",
+            "search_vector",
+            "story__embedding",
+            "story__ai_summary",
+            "story__cascade_dag",
+            "story__framing_matrix",
+        )
     )
     by_url: dict[str, Article] = {}
     by_canon: dict[str, Article] = {}
@@ -232,6 +249,7 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
 
     revisions_recorded = 0
     touched_stories: dict[int, Story] = {}
+    correction_events: dict[int, list[tuple[Article, str, str]]] = {}
 
     for entry in existing_entries:
         raw_u = entry.get("url", "")
@@ -299,6 +317,7 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
                     correction_note=note[:400],
                 )
 
+                title_changed = bool(new_title) and new_title[:500] != art.title
                 art.title = new_title[:500] or art.title
                 if new_excerpt:
                     art.excerpt = new_excerpt
@@ -306,26 +325,127 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
                     art.content_hash = new_hash[:64]
                 art.source_updated_at = new_updated_at or timezone.now()
                 art.version_count = next_version
-                art.save(
-                    update_fields=[
-                        "title",
-                        "excerpt",
-                        "content_hash",
-                        "source_updated_at",
-                        "version_count",
-                    ]
-                )
+
+                art_update_fields = [
+                    "title",
+                    "excerpt",
+                    "content_hash",
+                    "source_updated_at",
+                    "version_count",
+                ]
+                if reason == ArticleVersion.VersionReason.RETRACTION:
+                    art.cascade_role = "retracted"
+                    art_update_fields.append("cascade_role")
+
+                # Refresh article vector when title changed and the embedding
+                # model is already warm in memory (never trigger a cold 11s load).
+                if title_changed:
+                    from core import clustering as _clustering_mod
+
+                    if _clustering_mod._embedding_model is not None:
+                        from core.event_verifier import clean_headline_for_embedding
+
+                        vec = _clustering_mod.embed_text(
+                            clean_headline_for_embedding(art.title, art.excerpt or "")
+                        )
+                        if vec is not None:
+                            art.embedding = vec
+                            art_update_fields.append("embedding")
+
+                art.save(update_fields=art_update_fields)
                 revisions_recorded += 1
                 if art.story_id and art.story is not None:
                     touched_stories[art.story_id] = art.story
+                    if reason in (
+                        ArticleVersion.VersionReason.CORRECTION,
+                        ArticleVersion.VersionReason.RETRACTION,
+                    ):
+                        correction_events.setdefault(art.story_id, []).append(
+                            (art, reason, note)
+                        )
         except Exception:  # noqa: BLE001
             logger.exception("Failed to archive article revision for %s", art.url[:80])
 
     if touched_stories:
+        from core.clustering import _recount_cluster, compute_tier
         from core.invalidation import invalidate_story
+        from core.lifecycle import record_story_transition
+        from core.models import StoryStatusEvent
+        from core.services.epistemics import evaluate_story_epistemics
+        from core.services.evidence import sync_story_claims
+        from core.syndication import refresh_cluster_syndication
 
         for story in touched_stories.values():
-            story.save(update_fields=["last_updated_at"])
+            story_corrections = correction_events.get(story.id)
+            if story_corrections:
+                prev_status = story.status
+                try:
+                    source_count, independent_count, primary_found = _recount_cluster(story)
+                    orig_count = refresh_cluster_syndication(story)
+                    epistemic = evaluate_story_epistemics(story)
+                    story.source_count = source_count
+                    story.independent_count = independent_count
+                    story.original_reporting_count = orig_count
+                    story.belief = float(epistemic["belief"])
+                    story.disbelief = float(epistemic["disbelief"])
+                    story.uncertainty = float(epistemic["uncertainty"])
+                    story.conflict_k = float(epistemic["conflict_k"])
+                    story.effective_origins = float(epistemic["effective_origins"])
+                    story.status = compute_tier(
+                        independent_count,
+                        story.velocity_score,
+                        primary_found,
+                        original_reporting_count=orig_count,
+                        effective_origins=story.effective_origins,
+                        conflict_k=story.conflict_k,
+                    )
+                    story.save(
+                        update_fields=[
+                            "source_count",
+                            "independent_count",
+                            "original_reporting_count",
+                            "belief",
+                            "disbelief",
+                            "uncertainty",
+                            "conflict_k",
+                            "effective_origins",
+                            "status",
+                            "last_updated_at",
+                        ]
+                    )
+                    story.update_primary_source()
+                except Exception:  # noqa: BLE001 - never lose revision archive
+                    logger.exception(
+                        "Failed to refresh story epistemics after correction on '%s'",
+                        story.slug,
+                    )
+                    story.save(update_fields=["last_updated_at"])
+
+                try:
+                    sync_story_claims(story)
+                except Exception:  # noqa: BLE001 - claim sync must not abort revision tracking
+                    logger.exception(
+                        "Failed to sync claims after correction on '%s'",
+                        story.slug,
+                    )
+
+                for rev_art, ev_reason, ev_note in story_corrections:
+                    outlet = getattr(rev_art.source, "name", "") or "publisher"
+                    default_note = (
+                        f"Publisher retracted article ({outlet})"
+                        if ev_reason == ArticleVersion.VersionReason.RETRACTION
+                        else f"Publisher issued correction ({outlet})"
+                    )
+                    record_story_transition(
+                        story,
+                        StoryStatusEvent.EventType.CORRECTION,
+                        from_status=prev_status,
+                        to_status=story.status,
+                        trigger_article=rev_art,
+                        note=(ev_note or default_note)[:240],
+                    )
+            else:
+                story.save(update_fields=["last_updated_at"])
             invalidate_story(story.slug)
 
     return revisions_recorded
@@ -333,6 +453,7 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
 
 def _record_source_success(source, etag: str = "", last_modified: str = "") -> None:
     """Mark a fetch as healthy and store the cache validators for next time."""
+    had_failures = bool(source.consecutive_failures)
     now = timezone.now()
     source.last_fetched_at = now
     source.last_success_at = now
@@ -347,6 +468,10 @@ def _record_source_success(source, etag: str = "", last_modified: str = "") -> N
         fields += ['etag', 'last_modified']
 
     source.save(update_fields=fields)
+    if had_failures:
+        from core.services.evidence import COVERAGE_HEALTH_CACHE_KEY
+
+        cache.delete(COVERAGE_HEALTH_CACHE_KEY)
 
 
 def _record_source_failure(source, reason: str) -> None:
@@ -380,6 +505,9 @@ def _record_source_failure(source, reason: str) -> None:
         )
 
     source.save(update_fields=fields)
+    from core.services.evidence import COVERAGE_HEALTH_CACHE_KEY
+
+    cache.delete(COVERAGE_HEALTH_CACHE_KEY)
 
 
 @shared_task(queue='cluster')
@@ -411,6 +539,7 @@ def cluster_pending_articles(fetch_results=None, deadline_seconds=None):
         pending_articles = list(
             Article.objects.filter(story__isnull=True)
             .select_related('source')
+            .defer('content', 'search_vector')
             .order_by('published_date')[:MAX_ARTICLES_PER_CLUSTER_RUN]
         )
 
@@ -471,15 +600,13 @@ def cluster_pending_articles(fetch_results=None, deadline_seconds=None):
         # Backlog depth is the single best health signal here: an article that
         # is never clustered is invisible to every reader, and no request-level
         # metric would show it.
-        articles_pending_clustering.set(
-            Article.objects.filter(story__isnull=True).count()
-        )
+        remaining = Article.objects.filter(story__isnull=True).count()
+        articles_pending_clustering.set(remaining)
 
         # Mark ingest as successful for health checks
         cache.set("last_successful_ingest_at", timezone.now(), timeout=None)
 
         logger.info("Clustered %d pending articles across %d stories.", processed, len(stories_touched))
-        remaining = Article.objects.filter(story__isnull=True).count()
         suffix = f" ({remaining} still queued)" if stopped_early or remaining else ""
         return f"Clustered {processed} articles{suffix}"
     finally:
@@ -564,7 +691,9 @@ def synthesize_story_brief(self, story_id: int):
 
     try:
         try:
-            story = Story.objects.get(id=story_id)
+            story = Story.objects.defer(
+                'embedding', 'cascade_dag', 'framing_matrix'
+            ).get(id=story_id)
         except Story.DoesNotExist:
             return "Story Not Found"
 
@@ -622,12 +751,10 @@ def synthesize_story_brief(self, story_id: int):
         return f"Synthesized story {story_id}"
     except Exception as exc:
         logger.error("Synthesis task failed for story %d: %s", story_id, exc)
-        try:
-            story = Story.objects.get(id=story_id)
-            story.synthesis_status = Story.SynthesisStatus.FAILED
-            story.save(update_fields=['synthesis_status'])
-        except Exception:
-            pass
+        with contextlib.suppress(Exception):
+            Story.objects.filter(id=story_id).update(
+                synthesis_status=Story.SynthesisStatus.FAILED
+            )
         raise self.retry(exc=exc, countdown=10) from exc
     finally:
         cache.delete(lock_id)

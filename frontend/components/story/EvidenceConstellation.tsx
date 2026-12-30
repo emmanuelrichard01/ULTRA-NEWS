@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { GlassSlidingLens } from '@/components/LiquidGlass';
 import SourceLogo from '@/components/SourceLogo';
 import { groupByOutlet } from '@/lib/outlets';
-import { resolveSourceLogo } from '@/lib/sourceLogos';
 import type {
   ClaimEvidenceLink,
   NewsroomComparison,
@@ -15,26 +14,21 @@ import type {
 } from '@/lib/types';
 
 /**
- * EvidenceConstellation — flagship interactive visual audit workbench
- * for the Story Dossier.
+ * EvidenceConstellation — complementary geographic & claim-stance visual
+ * workbench for the Story Dossier.
  *
- * Pure-SVG, zero-dependency, 100% evidence-grounded visual intelligence across
- * three complementary forensic lenses + an executive audit telemetry bar:
- *   1. Coverage Lineage  — Proportional alluvial flow (Origin or Parent Org ->
- *                          Publisher) with filing-delay telemetry, filters, and
- *                          click-to-pin investigative drawer.
- *   2. Global Reach      — Algorithmic geodesic dot-matrix world atlas with
- *                          chronological propagation arcs from the breaking
- *                          region, dual-ring original/wire encoding, echo-
- *                          chamber spread gauge, and silent-region blindspots.
- *   3. Stance Matrix     — Forensic Claim x Newsroom heatmap with status
- *                          filtering, row consensus bars, row/column crosshair
- *                          alignment, semantic glyphs, and a steppable verbatim
- *                          provenance drawer.
+ * Reporting provenance and wire-reprint lineage now live in the dedicated
+ * `CascadeLineageGraph` chronological DAG above; this component focuses cleanly
+ * on two orthogonal pure-SVG forensic lenses:
+ *   1. Global Reach Atlas — Algorithmic geodesic dot-matrix world atlas with
+ *                           chronological propagation arcs from the breaking
+ *                           region, dual-ring original/wire encoding, and
+ *                           explicit silent-region blindspots.
+ *   2. Stance Matrix      — Forensic Claim × Newsroom heatmap with status
+ *                           filtering, row consensus bars, crosshair alignment,
+ *                           semantic glyphs, and a steppable verbatim drawer.
  *
- * Every `[data-cursor="inspect"]` attribute is strictly scoped to genuine
- * interactive controls (clickable SVG nodes, buttons, links) — never dead
- * container whitespace. Zero hover blue glows.
+ * Zero hover blue glows, single elevation, full light & darkroom token parity.
  */
 
 interface EvidenceConstellationProps {
@@ -43,9 +37,7 @@ interface EvidenceConstellationProps {
   comparison?: NewsroomComparison | null;
 }
 
-type LensTab = 'lineage' | 'geography' | 'matrix';
-type LineageFilter = 'all' | 'original' | 'wire' | 'primary';
-type LineageGroupBy = 'origin' | 'parent';
+type LensTab = 'geography' | 'matrix';
 type MatrixFilter = 'all' | 'corroborated' | 'contested' | 'attributed' | 'single';
 
 interface EnrichedPublisher {
@@ -53,35 +45,12 @@ interface EnrichedPublisher {
   name: string;
   domain: string;
   region: string;
-  parentOrg: string | null;
-  originId: string;
   kind: 'original' | 'wire' | 'primary';
   wireCredit: string | null;
-  articleCount: number;
   headline: string;
   articleUrl: string;
-  author: string | null;
-  publishedAt: string;
   publishedMs: number;
   delayMinutes: number;
-  isFirst: boolean;
-}
-
-interface LineageGroupNode {
-  id: string;
-  label: string;
-  sublabel: string;
-  kind: 'original' | 'wire' | 'primary';
-  publishers: string[];
-  totalArticles: number;
-  y: number;
-  h: number;
-}
-
-interface LineagePubNode extends EnrichedPublisher {
-  groupId: string;
-  y: number;
-  h: number;
 }
 
 interface RegionSpec {
@@ -224,7 +193,7 @@ interface AtlasDot {
   regionId: string;
 }
 
-// Precompute once at module load — zero runtime cost per render!
+// Precompute once at module load — zero runtime cost per render
 const ATLAS_DOTS: readonly AtlasDot[] = (() => {
   const dots: AtlasDot[] = [];
   for (let lat = 74; lat >= -56; lat -= 4.4) {
@@ -312,24 +281,23 @@ export default function EvidenceConstellation({
   claims = [],
   comparison,
 }: EvidenceConstellationProps) {
+  const outlets = useMemo(() => groupByOutlet(articles), [articles]);
+  const hasGeo = outlets.length >= 2;
   const hasMatrix = claims.length > 0 && claims.some((c) => c.evidence.length > 0);
-  const [tab, setTab] = useState<LensTab>('lineage');
 
-  // Tab 1 — Coverage Lineage state (hover preview + click-to-pin!)
-  const [lineageFilter, setLineageFilter] = useState<LineageFilter>('all');
-  const [lineageGroupBy, setLineageGroupBy] = useState<LineageGroupBy>('origin');
-  const [showAllPubs, setShowAllPubs] = useState(false);
-  const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
-  const [hoveredPub, setHoveredPub] = useState<string | null>(null);
-  const [pinnedTarget, setPinnedTarget] = useState<
-    { type: 'group'; id: string } | { type: 'pub'; key: string } | null
-  >(null);
+  const [tab, setTab] = useState<LensTab>(hasGeo ? 'geography' : 'matrix');
+  const effectiveTab: LensTab =
+    tab === 'matrix' && !hasMatrix
+      ? 'geography'
+      : tab === 'geography' && !hasGeo && hasMatrix
+        ? 'matrix'
+        : tab;
 
-  // Tab 2 — Global Reach state
+  // Global Reach Atlas state
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [hoveredRegion, setHoveredRegion] = useState<string | null>(null);
 
-  // Tab 3 — Stance Matrix state
+  // Stance Matrix state
   const [matrixFilter, setMatrixFilter] = useState<MatrixFilter>('all');
   const [showAllClaims, setShowAllClaims] = useState(false);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
@@ -340,21 +308,18 @@ export default function EvidenceConstellation({
   } | null>(null);
 
   const tabRef = useRef<HTMLDivElement>(null);
-  const outlets = useMemo(() => groupByOutlet(articles), [articles]);
 
-  // Enrich outlets with comparison metadata, parent org, and exact filing delay
+  // Enrich outlets with comparison metadata and filing delay
   const enrichedPublishers = useMemo<EnrichedPublisher[]>(() => {
     const compMap = new Map<
       string,
       {
         region: string;
-        parentOrg: string | null;
         domain: string;
         wireCredit: string | null;
         originId: string;
         isSyndicated: boolean;
         sourceType: string;
-        author: string | null;
       }
     >();
     const allEntries = [
@@ -364,13 +329,11 @@ export default function EvidenceConstellation({
     for (const e of allEntries) {
       compMap.set(e.publisher_domain.toLowerCase(), {
         region: e.region || 'global',
-        parentOrg: e.parent_organization ?? null,
         domain: e.publisher_domain,
         wireCredit: e.wire_credit ?? null,
         originId: e.independence_group_id,
         isSyndicated: e.is_syndicated,
         sourceType: e.source_type,
-        author: e.author ?? null,
       });
     }
 
@@ -397,15 +360,10 @@ export default function EvidenceConstellation({
         name: o.name,
         domain: meta?.domain || first.source.publisher || o.name,
         region: normalizeRegion(meta?.region || first.source.region),
-        parentOrg: meta?.parentOrg ?? first.source.parent_organization ?? null,
-        originId,
         kind,
         wireCredit,
-        articleCount: o.articles.length,
         headline: first.title,
         articleUrl: first.url,
-        author: meta?.author ?? first.author ?? null,
-        publishedAt: first.published_date,
         publishedMs: Number.isNaN(ms) ? 0 : ms,
       };
     });
@@ -414,174 +372,15 @@ export default function EvidenceConstellation({
     const earliestMs = validTimes.length > 0 ? Math.min(...validTimes) : 0;
 
     return withTimes
-      .map((p) => {
-        const delayMinutes =
-          p.publishedMs > 0 && earliestMs > 0 ? Math.max(0, (p.publishedMs - earliestMs) / 60000) : 0;
-        return {
-          ...p,
-          delayMinutes,
-          isFirst: earliestMs > 0 && p.publishedMs === earliestMs,
-        };
-      })
+      .map((p) => ({
+        ...p,
+        delayMinutes:
+          p.publishedMs > 0 && earliestMs > 0 ? Math.max(0, (p.publishedMs - earliestMs) / 60000) : 0,
+      }))
       .sort((a, b) => a.delayMinutes - b.delayMinutes);
   }, [outlets, comparison]);
 
-  // -------------------------------------------------------------------------
-  // Executive Audit Telemetry (Cross-Lens KPI Strip)
-  // -------------------------------------------------------------------------
-  const auditStats = useMemo(() => {
-    const totalPublishers =
-      comparison?.syndication_summary?.total_publishers ?? enrichedPublishers.length;
-    const totalOrigins =
-      comparison?.syndication_summary?.independent_reporting_origins ??
-      new Set(enrichedPublishers.map((p) => p.originId)).size;
-    const wireReprints =
-      comparison?.syndication_summary?.wire_reprint_count ??
-      enrichedPublishers.filter((p) => p.kind === 'wire').length;
-    const primaryCount = enrichedPublishers.filter((p) => p.kind === 'primary').length;
-    const originalCount = enrichedPublishers.filter((p) => p.kind === 'original').length;
-    const independencePct = Math.round(
-      (Math.min(totalOrigins, totalPublishers) / Math.max(totalPublishers, 1)) * 100
-    );
-
-    // Ownership concentration audit
-    const parentGroups = new Map<string, string[]>();
-    for (const p of enrichedPublishers) {
-      const owner = p.parentOrg || p.name;
-      const list = parentGroups.get(owner) ?? [];
-      list.push(p.name);
-      parentGroups.set(owner, list);
-    }
-    const sharedOwners = [...parentGroups.entries()].filter(([, list]) => list.length > 1);
-
-    // Claim consensus counts
-    const contestedClaims = claims.filter((c) => classifyClaimBucket(c) === 'contested').length;
-    const corroboratedClaims = claims.filter((c) => classifyClaimBucket(c) === 'corroborated').length;
-
-    return {
-      totalPublishers,
-      totalOrigins,
-      wireReprints,
-      primaryCount,
-      originalCount,
-      independencePct,
-      distinctOwners: parentGroups.size,
-      sharedOwners,
-      contestedClaims,
-      corroboratedClaims,
-    };
-  }, [enrichedPublishers, comparison, claims]);
-
-  // -------------------------------------------------------------------------
-  // 1. Coverage Lineage Geometry (Proportional Alluvial Ribbons)
-  // -------------------------------------------------------------------------
-  const lineage = useMemo(() => {
-    const filtered = enrichedPublishers.filter((p) =>
-      lineageFilter === 'all' ? true : p.kind === lineageFilter
-    );
-    const limit = showAllPubs ? filtered.length : 12;
-    const shown = filtered.slice(0, limit);
-
-    const groupMap = new Map<
-      string,
-      { id: string; label: string; sublabel: string; kind: 'original' | 'wire' | 'primary'; publishers: string[]; totalArticles: number }
-    >();
-
-    for (const p of shown) {
-      const gid =
-        lineageGroupBy === 'parent'
-          ? `owner:${(p.parentOrg || p.name).toLowerCase()}`
-          : p.originId;
-
-      const existing = groupMap.get(gid);
-      if (existing) {
-        existing.publishers.push(p.key);
-        existing.totalArticles += p.articleCount;
-        if (lineageGroupBy === 'origin' && p.kind === 'wire') {
-          existing.kind = 'wire';
-          existing.sublabel = 'Shared wire pool';
-          if (p.wireCredit && !existing.label.toLowerCase().includes('wire')) {
-            existing.label = `${p.wireCredit.toUpperCase()} Wire Pool`;
-          }
-        }
-      } else {
-        const isWireOrigin = p.originId.startsWith('wire:') || p.kind === 'wire';
-        const label =
-          lineageGroupBy === 'parent'
-            ? p.parentOrg || p.name
-            : isWireOrigin && p.wireCredit
-              ? `${p.wireCredit.toUpperCase()} Wire Pool`
-              : p.originId.startsWith('wire:')
-                ? `${p.originId.slice(5).toUpperCase()} Wire Pool`
-                : p.name;
-        const sublabel =
-          lineageGroupBy === 'parent'
-            ? p.parentOrg
-              ? 'Parent group'
-              : 'Independent'
-            : isWireOrigin
-              ? 'Syndicated origin'
-              : p.kind === 'primary'
-                ? 'Primary source'
-                : 'Original desk';
-        groupMap.set(gid, {
-          id: gid,
-          label,
-          sublabel,
-          kind: p.kind,
-          publishers: [p.key],
-          totalArticles: p.articleCount,
-        });
-      }
-    }
-
-    // Multi-publisher pools/conglomerates rise to the top so collapse is instantly legible
-    const orderedGroups = [...groupMap.values()].sort(
-      (a, b) => b.publishers.length - a.publishers.length || b.totalArticles - a.totalArticles
-    );
-
-    const pubByKey = new Map(shown.map((p) => [p.key, p]));
-    const orderedPubs = orderedGroups.flatMap((g) =>
-      g.publishers.map((k) => ({ ...pubByKey.get(k)!, groupId: g.id })).filter(Boolean)
-    );
-
-    const rowH = 30;
-    const rowGap = 7;
-    const topPad = 26;
-    const bottomPad = 18;
-    const svgH = Math.max(168, topPad + orderedPubs.length * (rowH + rowGap) + bottomPad);
-
-    const pubNodes: LineagePubNode[] = orderedPubs.map((p, idx) => ({
-      ...p,
-      y: topPad + idx * (rowH + rowGap),
-      h: rowH,
-    }));
-
-    const pubNodeMap = new Map(pubNodes.map((p) => [p.key, p]));
-
-    const groupNodes: LineageGroupNode[] = orderedGroups.map((g) => {
-      const children = g.publishers.map((k) => pubNodeMap.get(k)!).filter(Boolean);
-      const minY = Math.min(...children.map((c) => c.y));
-      const maxY = Math.max(...children.map((c) => c.y + c.h));
-      return {
-        ...g,
-        y: minY,
-        h: Math.max(rowH, maxY - minY),
-      };
-    });
-
-    return {
-      groupNodes,
-      pubNodes,
-      svgH,
-      filteredTotal: filtered.length,
-      truncatedCount: Math.max(0, filtered.length - shown.length),
-    };
-  }, [enrichedPublishers, lineageFilter, lineageGroupBy, showAllPubs]);
-
-  // -------------------------------------------------------------------------
-  // 2. Geographic Reach + Propagation Waves
-  // -------------------------------------------------------------------------
+  // Geographic Reach + Propagation Waves
   const geo = useMemo(() => {
     const byRegion = new Map<string, EnrichedPublisher[]>();
     for (const p of enrichedPublishers) {
@@ -599,7 +398,6 @@ export default function EvidenceConstellation({
     const globalWires = byRegion.get('global') ?? [];
     const maxCount = Math.max(1, ...represented.map((id) => byRegion.get(id)?.length ?? 0));
 
-    // Determine which geographic region broke the story first to draw propagation waves
     let breakingRegionId: string | null = null;
     let earliestDelay = Infinity;
     for (const id of represented) {
@@ -610,16 +408,6 @@ export default function EvidenceConstellation({
       }
     }
 
-    // Echo-chamber / geographic concentration metric
-    const topRegionCount = Math.max(
-      0,
-      ...represented.map((id) => byRegion.get(id)?.length ?? 0)
-    );
-    const regionalTotal = represented.reduce(
-      (sum, id) => sum + (byRegion.get(id)?.length ?? 0),
-      0
-    );
-    const topShare = regionalTotal > 0 ? Math.round((topRegionCount / regionalTotal) * 100) : 0;
     const spreadVerdict =
       represented.length >= 4
         ? 'Broad international corroboration'
@@ -634,14 +422,11 @@ export default function EvidenceConstellation({
       globalWires,
       maxCount,
       breakingRegionId,
-      topShare,
       spreadVerdict,
     };
   }, [enrichedPublishers]);
 
-  // -------------------------------------------------------------------------
-  // 3. Forensic Stance Matrix
-  // -------------------------------------------------------------------------
+  // Forensic Stance Matrix
   const matrix = useMemo(() => {
     if (!hasMatrix) return null;
 
@@ -703,11 +488,10 @@ export default function EvidenceConstellation({
     };
   }, [claims, hasMatrix, matrixFilter, showAllClaims]);
 
-  // Press Escape to unpin Lineage node or close Matrix drawer
+  // Press Escape to close Stance Matrix drawer
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setPinnedTarget(null);
         setSelectedMatrixCell(null);
       }
     };
@@ -715,28 +499,7 @@ export default function EvidenceConstellation({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  if (outlets.length < 2) return null;
-
-  // Resolve active Lineage node (pinned takes precedence over hover!)
-  const focusedPubKey =
-    pinnedTarget?.type === 'pub'
-      ? pinnedTarget.key
-      : pinnedTarget === null
-        ? hoveredPub
-        : null;
-  const focusedGroupId =
-    pinnedTarget?.type === 'group'
-      ? pinnedTarget.id
-      : pinnedTarget === null
-        ? hoveredGroup
-        : null;
-
-  const activePubObj = focusedPubKey
-    ? lineage.pubNodes.find((p) => p.key === focusedPubKey) ?? null
-    : null;
-  const activeGroupObj = focusedGroupId
-    ? lineage.groupNodes.find((g) => g.id === focusedGroupId) ?? null
-    : null;
+  if (!hasGeo && !hasMatrix) return null;
 
   const activeRegionKey =
     selectedRegion && geo.byRegion.has(selectedRegion)
@@ -745,7 +508,6 @@ export default function EvidenceConstellation({
   const activeRegionOutlets = geo.byRegion.get(activeRegionKey) ?? [];
   const activeRegionLabel = REGION_BY_ID.get(activeRegionKey)?.label ?? 'Global wire';
 
-  // Resolve active Matrix evidence drawer entry
   const activeClaimObj = selectedMatrixCell
     ? claims.find((c) => c.claim_id === selectedMatrixCell.claimId) ?? null
     : null;
@@ -755,8 +517,9 @@ export default function EvidenceConstellation({
       : null;
 
   const tabs: { id: LensTab; label: string }[] = [
-    { id: 'lineage', label: 'Coverage lineage' },
-    { id: 'geography', label: `Global reach (${geo.represented.length}/${REGION_SPECS.length})` },
+    ...(hasGeo
+      ? [{ id: 'geography' as const, label: `Global reach (${geo.represented.length}/${REGION_SPECS.length})` }]
+      : []),
     ...(hasMatrix ? [{ id: 'matrix' as const, label: `Stance matrix (${claims.length})` }] : []),
   ];
 
@@ -768,6 +531,8 @@ export default function EvidenceConstellation({
         : 'var(--verified-teal)';
 
   const breakingSpec = geo.breakingRegionId ? REGION_BY_ID.get(geo.breakingRegionId) : null;
+  const contestedClaims = matrix?.counts.contested ?? 0;
+  const corroboratedClaims = matrix?.counts.corroborated ?? 0;
 
   return (
     <section
@@ -775,158 +540,76 @@ export default function EvidenceConstellation({
       aria-labelledby="constellation-heading"
       className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border)] pt-9 pb-2"
     >
-      {/* Header + Lens Switcher */}
-      <div className="mb-5 flex flex-col gap-3.5">
-        <div>
-          <h2
-            id="constellation-heading"
-            className="text-display-lg font-display text-[var(--foreground)]"
-          >
-            {tab === 'lineage'
-              ? 'Reporting lineage & ownership'
-              : tab === 'geography'
-                ? 'Global footprint & propagation'
-                : 'Forensic stance matrix'}
-          </h2>
-        </div>
-
-        <div
-          ref={tabRef}
-          role="tablist"
-          aria-label="Evidence visualization lens"
-          className="glass-track inline-flex max-w-full flex-nowrap items-center gap-1 self-start overflow-x-auto rounded-[var(--radius-pill)] p-1"
+      {/* Header + Peer Lens Switcher (Global Reach Atlas & Stance Matrix) */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2
+          id="constellation-heading"
+          className="text-display-lg font-display text-[var(--foreground)]"
         >
-          <GlassSlidingLens
-            containerRef={tabRef}
-            activeKey={tab}
-            selector='[aria-selected="true"]'
-            variant="pill"
-          />
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              data-glass-active={tab === t.id ? 'true' : undefined}
-              onClick={() => setTab(t.id)}
-              className={`font-data relative z-[1] shrink-0 cursor-pointer whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1.5 text-[11px] transition-colors ${
-                tab === t.id
-                  ? 'font-medium text-[var(--inverse-foreground)]'
-                  : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+          {effectiveTab === 'geography'
+            ? 'Global footprint & propagation'
+            : 'Forensic stance matrix'}
+        </h2>
+
+        {tabs.length > 1 && (
+          <div
+            ref={tabRef}
+            role="tablist"
+            aria-label="Evidence visualization lens"
+            className="glass-track inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-[var(--radius-pill)] p-1"
+          >
+            <GlassSlidingLens
+              containerRef={tabRef}
+              activeKey={effectiveTab}
+              selector='[aria-selected="true"]'
+              variant="pill"
+            />
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === t.id}
+                data-glass-active={effectiveTab === t.id ? 'true' : undefined}
+                onClick={() => setTab(t.id)}
+                className={`font-data relative z-[1] shrink-0 cursor-pointer whitespace-nowrap rounded-[var(--radius-pill)] px-3 py-1.5 text-[11px] transition-colors ${
+                  effectiveTab === t.id
+                    ? 'font-medium text-[var(--inverse-foreground)]'
+                    : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Executive Audit Telemetry Strip — 4 clickable KPI buttons that focus each lens */}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <button
-          type="button"
-          data-cursor="inspect"
-          data-cursor-label="View lineage"
-          onClick={() => {
-            setTab('lineage');
-            setLineageGroupBy('origin');
-          }}
-          className={`group cursor-pointer rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left transition-colors ${
-            tab === 'lineage' && lineageGroupBy === 'origin'
-              ? 'border-[var(--border-strong)] bg-[var(--surface-elevated)]'
-              : 'border-[var(--border)] bg-[var(--surface)]/55 hover:border-[var(--border-hover)] hover:bg-[var(--surface-elevated)]'
-          }`}
-        >
-          <span className="font-data block text-[9.5px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-            Independence
-          </span>
-          <span className="font-data mt-1 flex items-baseline gap-1.5 text-[14px] font-semibold tabular-nums text-[var(--foreground)]">
-            {auditStats.totalOrigins}/{auditStats.totalPublishers}
-            <span className="text-[11px] font-normal text-[var(--verified-teal)]">
-              {auditStats.independencePct}%
+      {/* Compact single-elevation lens summary strip */}
+      <div className="mb-4 grid grid-cols-2 divide-x divide-[var(--border)] border-y border-[var(--border)] bg-[var(--surface)]/40">
+        {hasGeo && (
+          <button
+            type="button"
+            data-cursor="inspect"
+            data-cursor-label="Open world atlas"
+            onClick={() => setTab('geography')}
+            className={`cursor-pointer px-4 py-2.5 text-left transition-colors ${
+              effectiveTab === 'geography'
+                ? 'bg-[var(--surface-elevated)]'
+                : 'hover:bg-[var(--surface-elevated)]/70'
+            }`}
+          >
+            <span className="font-data block text-[9.5px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+              Global reach
             </span>
-          </span>
-          <span className="mt-1.5 flex h-[3px] w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
-            <span
-              className="h-full bg-[var(--verified-teal)]"
-              style={{ width: `${auditStats.independencePct}%` }}
-            />
-            {auditStats.wireReprints > 0 && (
-              <span
-                className="h-full bg-[var(--signal-amber)]"
-                style={{ width: `${Math.max(4, 100 - auditStats.independencePct)}%` }}
-              />
-            )}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-cursor="inspect"
-          data-cursor-label="Group by owner"
-          onClick={() => {
-            setTab('lineage');
-            setLineageGroupBy('parent');
-          }}
-          className={`group cursor-pointer rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left transition-colors ${
-            tab === 'lineage' && lineageGroupBy === 'parent'
-              ? 'border-[var(--border-strong)] bg-[var(--surface-elevated)]'
-              : 'border-[var(--border)] bg-[var(--surface)]/55 hover:border-[var(--border-hover)] hover:bg-[var(--surface-elevated)]'
-          }`}
-        >
-          <span className="font-data block text-[9.5px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-            Ownership
-          </span>
-          <span className="font-data mt-1 block text-[14px] font-semibold tabular-nums text-[var(--foreground)]">
-            {auditStats.distinctOwners}{' '}
-            <span className="text-[11px] font-normal text-[var(--foreground-muted)]">
-              {auditStats.distinctOwners === 1 ? 'group' : 'groups'}
+            <span className="font-data mt-1 block text-[14px] font-semibold tabular-nums text-[var(--foreground)]">
+              {geo.represented.length}/{REGION_SPECS.length}{' '}
+              <span className="text-[11px] font-normal text-[var(--foreground-muted)]">
+                regions · {geo.spreadVerdict.toLowerCase()}
+              </span>
             </span>
-          </span>
-          <span className="font-data mt-0.5 block truncate text-[10px] text-[var(--foreground-subtle)]">
-            {auditStats.sharedOwners.length > 0
-              ? `${auditStats.sharedOwners.length} shared parent ${auditStats.sharedOwners.length === 1 ? 'owner' : 'owners'}`
-              : 'All distinct owners'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-cursor="inspect"
-          data-cursor-label="Open world atlas"
-          onClick={() => setTab('geography')}
-          className={`group cursor-pointer rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left transition-colors ${
-            tab === 'geography'
-              ? 'border-[var(--border-strong)] bg-[var(--surface-elevated)]'
-              : 'border-[var(--border)] bg-[var(--surface)]/55 hover:border-[var(--border-hover)] hover:bg-[var(--surface-elevated)]'
-          }`}
-        >
-          <span className="font-data block text-[9.5px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-            Global reach
-          </span>
-          <span className="font-data mt-1 block text-[14px] font-semibold tabular-nums text-[var(--foreground)]">
-            {geo.represented.length}/{REGION_SPECS.length}{' '}
-            <span className="text-[11px] font-normal text-[var(--foreground-muted)]">
-              regions
-            </span>
-          </span>
-          <span className="mt-1.5 flex items-center gap-1" aria-hidden="true">
-            {REGION_SPECS.map((r) => {
-              const lit = (geo.byRegion.get(r.id)?.length ?? 0) > 0;
-              return (
-                <span
-                  key={r.id}
-                  className="h-[3px] flex-1 rounded-full"
-                  style={{
-                    backgroundColor: lit ? 'var(--verified-teal)' : 'var(--border-strong)',
-                    opacity: lit ? 0.9 : 0.45,
-                  }}
-                />
-              );
-            })}
-          </span>
-        </button>
+          </button>
+        )}
 
         {hasMatrix ? (
           <button
@@ -934,622 +617,45 @@ export default function EvidenceConstellation({
             data-cursor="inspect"
             data-cursor-label="Audit claims"
             onClick={() => setTab('matrix')}
-            className={`group cursor-pointer rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left transition-colors ${
-              tab === 'matrix'
-                ? 'border-[var(--border-strong)] bg-[var(--surface-elevated)]'
-                : 'border-[var(--border)] bg-[var(--surface)]/55 hover:border-[var(--border-hover)] hover:bg-[var(--surface-elevated)]'
+            className={`cursor-pointer px-4 py-2.5 text-left transition-colors ${
+              effectiveTab === 'matrix'
+                ? 'bg-[var(--surface-elevated)]'
+                : 'hover:bg-[var(--surface-elevated)]/70'
             }`}
           >
             <span className="font-data block text-[9.5px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-              Claim audit
+              Stance matrix
             </span>
             <span className="font-data mt-1 block text-[14px] font-semibold tabular-nums text-[var(--foreground)]">
               {claims.length}{' '}
               <span className="text-[11px] font-normal text-[var(--foreground-muted)]">
-                claims
+                claims ·{' '}
+                {contestedClaims > 0 ? (
+                  <span className="text-[var(--wire-red)]">{contestedClaims} contested</span>
+                ) : (
+                  `${corroboratedClaims} corroborated`
+                )}
               </span>
-            </span>
-            <span className="font-data mt-0.5 block truncate text-[10px] text-[var(--foreground-subtle)]">
-              {auditStats.contestedClaims > 0 ? (
-                <span className="text-[var(--wire-red)]">
-                  {auditStats.contestedClaims} contested
-                </span>
-              ) : (
-                `${auditStats.corroboratedClaims} verified · 0 disputed`
-              )}
             </span>
           </button>
         ) : (
-          <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/40 px-3.5 py-2.5">
+          <div className="px-4 py-2.5">
             <span className="font-data block text-[9.5px] uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-              Wire reprints
+              First region
             </span>
-            <span className="font-data mt-1 block text-[14px] font-semibold tabular-nums text-[var(--foreground)]">
-              {auditStats.wireReprints}
-            </span>
-            <span className="font-data mt-0.5 block truncate text-[10px] text-[var(--foreground-subtle)]">
-              {auditStats.wireReprints > 0 ? 'Collapsed to 1 origin' : 'No wire inflation'}
+            <span className="font-data mt-1 block text-[14px] font-semibold text-[var(--foreground)]">
+              {breakingSpec?.label ?? 'Global wire'}
             </span>
           </div>
         )}
       </div>
 
-      {/* ============================================================ TAB 1: COVERAGE LINEAGE */}
-      {tab === 'lineage' && (
-        <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
-          {/* Controls bar: Group-by switcher + Type filters + Legend */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div
-                role="group"
-                aria-label="Group left column by"
-                className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5"
-              >
-                {(
-                  [
-                    { id: 'origin', label: 'Reporting origin' },
-                    { id: 'parent', label: 'Parent owner' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setLineageGroupBy(opt.id);
-                      setPinnedTarget(null);
-                    }}
-                    className={`font-data cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] transition-colors ${
-                      lineageGroupBy === opt.id
-                        ? 'bg-[var(--foreground)] font-medium text-[var(--background)]'
-                        : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              <span className="mx-0.5 hidden h-3.5 w-[1px] bg-[var(--border)] sm:inline-block" aria-hidden="true" />
-
-              {(
-                [
-                  { id: 'all', label: `All (${enrichedPublishers.length})`, show: true },
-                  { id: 'original', label: `Original (${auditStats.originalCount})`, show: auditStats.originalCount > 0 },
-                  { id: 'wire', label: `Wire (${auditStats.wireReprints})`, show: auditStats.wireReprints > 0 },
-                  { id: 'primary', label: `Primary (${auditStats.primaryCount})`, show: auditStats.primaryCount > 0 },
-                ] as const
-              )
-                .filter((f) => f.show)
-                .map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      setLineageFilter(f.id);
-                      setPinnedTarget(null);
-                    }}
-                    className={`font-data cursor-pointer rounded-full border px-2.5 py-1 text-[10.5px] transition-colors ${
-                      lineageFilter === f.id
-                        ? 'border-[var(--foreground)] bg-[var(--surface)] font-medium text-[var(--foreground)]'
-                        : 'border-[var(--border)] text-[var(--foreground-subtle)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-            </div>
-
-            <div className="font-data flex flex-wrap items-center gap-3 text-[10.5px] text-[var(--foreground-subtle)]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[var(--verified-teal)]" />
-                Original
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[var(--signal-amber)]" />
-                Wire copy
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[var(--foreground)]" />
-                Primary doc
-              </span>
-            </div>
-          </div>
-
-          {/* Alluvial Flow SVG */}
-          <div className="overflow-x-auto">
-            <svg
-              viewBox={`0 0 700 ${lineage.svgH}`}
-              className="h-auto w-full min-w-[540px]"
-              role="img"
-              aria-label={`Coverage lineage diagram mapping ${lineage.pubNodes.length} publishers to ${lineage.groupNodes.length} ${lineageGroupBy === 'parent' ? 'parent ownership groups' : 'independent reporting origins'}.`}
-            >
-              {/* Column headers */}
-              <text x="10" y="14" className="font-data" fontSize="10" fill="var(--foreground-subtle)" letterSpacing="0.09em">
-                {lineageGroupBy === 'parent'
-                  ? `PARENT OWNERSHIP (${lineage.groupNodes.length})`
-                  : `REPORTING ORIGINS (${lineage.groupNodes.length})`}
-              </text>
-              <text x="350" y="14" textAnchor="middle" className="font-data" fontSize="9.5" fill="var(--foreground-subtle)" letterSpacing="0.08em">
-                PROVENANCE FLOW
-              </text>
-              <text x="690" y="14" textAnchor="end" className="font-data" fontSize="10" fill="var(--foreground-subtle)" letterSpacing="0.09em">
-                PUBLISHERS &amp; FILING DELAY ({lineage.pubNodes.length}
-                {lineage.truncatedCount > 0 ? `+${lineage.truncatedCount}` : ''})
-              </text>
-
-              {/* Proportional Cubic-Bézier Alluvial Ribbons */}
-              {lineage.pubNodes.map((pub) => {
-                const grp = lineage.groupNodes.find((g) => g.id === pub.groupId);
-                if (!grp) return null;
-                const x1 = 228;
-                const x2 = 456;
-                const midX = (x1 + x2) / 2;
-
-                // Spread attachment points evenly along multi-publisher group edges
-                const siblings = grp.publishers;
-                const sibIdx = Math.max(0, siblings.indexOf(pub.key));
-                const slotH = grp.h / Math.max(siblings.length, 1);
-                const y1 = grp.y + slotH * (sibIdx + 0.5);
-                const y2 = pub.y + pub.h / 2;
-                const halfBand = Math.min(5.5, Math.max(2.2, 2 + pub.articleCount * 0.9));
-
-                const isHighlighted =
-                  (!focusedGroupId && !focusedPubKey) ||
-                  focusedGroupId === grp.id ||
-                  focusedPubKey === pub.key;
-                const isFocused = focusedGroupId === grp.id || focusedPubKey === pub.key;
-                const accent = colorForKind(pub.kind);
-
-                const ribbonD = [
-                  `M ${x1} ${(y1 - halfBand).toFixed(1)}`,
-                  `C ${midX} ${(y1 - halfBand).toFixed(1)}, ${midX} ${(y2 - halfBand).toFixed(1)}, ${x2} ${(y2 - halfBand).toFixed(1)}`,
-                  `L ${x2} ${(y2 + halfBand).toFixed(1)}`,
-                  `C ${midX} ${(y2 + halfBand).toFixed(1)}, ${midX} ${(y1 + halfBand).toFixed(1)}, ${x1} ${(y1 + halfBand).toFixed(1)}`,
-                  'Z',
-                ].join(' ');
-
-                const centerD = `M ${x1} ${y1.toFixed(1)} C ${midX} ${y1.toFixed(1)}, ${midX} ${y2.toFixed(1)}, ${x2} ${y2.toFixed(1)}`;
-
-                return (
-                  <g key={`${grp.id}->${pub.key}`} className="pointer-events-none">
-                    <path
-                      d={ribbonD}
-                      fill={accent}
-                      fillOpacity={isFocused ? 0.24 : isHighlighted ? 0.1 : 0.025}
-                      className="transition-[fill-opacity] duration-200"
-                    />
-                    <path
-                      d={centerD}
-                      fill="none"
-                      stroke={accent}
-                      strokeWidth={isFocused ? 2 : 1.15}
-                      strokeDasharray={pub.kind === 'wire' ? '4 3' : undefined}
-                      strokeOpacity={isFocused ? 0.9 : isHighlighted ? 0.45 : 0.1}
-                      className="transition-[stroke-opacity] duration-200"
-                    />
-                  </g>
-                );
-              })}
-
-              {/* Left column: Origin / Parent Owner nodes (click-to-pin!) */}
-              {lineage.groupNodes.map((grp) => {
-                const isPinned = pinnedTarget?.type === 'group' && pinnedTarget.id === grp.id;
-                const isHighlighted =
-                  (!focusedGroupId && !focusedPubKey) ||
-                  focusedGroupId === grp.id ||
-                  (activePubObj && activePubObj.groupId === grp.id);
-                const isDirect = focusedGroupId === grp.id;
-                const accent = colorForKind(grp.kind);
-                const repPub = lineage.pubNodes.find((p) => p.key === grp.publishers[0]);
-                const grpLogo =
-                  resolveSourceLogo(grp.label) ??
-                  (repPub ? resolveSourceLogo(repPub.domain, repPub.name) : null);
-                const logoY = grp.y + grp.h / 2 - 8;
-
-                return (
-                  <g
-                    key={grp.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={isPinned}
-                    aria-label={`${grp.label}: ${grp.publishers.length} ${grp.publishers.length === 1 ? 'publisher' : 'publishers'}. Click to pin details.`}
-                    data-cursor="inspect"
-                    data-cursor-label={isPinned ? 'Unpin' : 'Pin origin'}
-                    onMouseEnter={() => {
-                      if (!pinnedTarget) {
-                        setHoveredGroup(grp.id);
-                        setHoveredPub(null);
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (!pinnedTarget) setHoveredGroup(null);
-                    }}
-                    onClick={() =>
-                      setPinnedTarget((prev) =>
-                        prev?.type === 'group' && prev.id === grp.id
-                          ? null
-                          : { type: 'group', id: grp.id }
-                      )
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setPinnedTarget((prev) =>
-                          prev?.type === 'group' && prev.id === grp.id
-                            ? null
-                            : { type: 'group', id: grp.id }
-                        );
-                      }
-                    }}
-                    className="cursor-pointer focus-visible:outline-none"
-                    opacity={isHighlighted ? 1 : 0.34}
-                  >
-                    <rect
-                      x="8"
-                      y={grp.y}
-                      width="220"
-                      height={grp.h}
-                      rx="7"
-                      fill={isDirect ? 'var(--background)' : 'var(--surface)'}
-                      stroke={isPinned ? 'var(--foreground)' : isDirect ? accent : 'var(--border)'}
-                      strokeWidth={isPinned ? 1.75 : isDirect ? 1.4 : 1}
-                    />
-                    <rect
-                      x="8"
-                      y={grp.y}
-                      width="4"
-                      height={grp.h}
-                      rx="2"
-                      fill={accent}
-                    />
-                    {grpLogo && (
-                      <g aria-hidden="true">
-                        {grpLogo.frame === 'card' && (
-                          <rect
-                            x="19"
-                            y={logoY}
-                            width="16"
-                            height="16"
-                            rx="3.5"
-                            fill="#ffffff"
-                            stroke="var(--border)"
-                            strokeWidth="0.6"
-                          />
-                        )}
-                        <image
-                          href={grpLogo.src}
-                          x={grpLogo.padded ? 20.5 : 19}
-                          y={grpLogo.padded ? logoY + 1.5 : logoY}
-                          width={grpLogo.padded ? 13 : 16}
-                          height={grpLogo.padded ? 13 : 16}
-                          preserveAspectRatio="xMidYMid meet"
-                        />
-                      </g>
-                    )}
-                    <text
-                      x={grpLogo ? 41 : 22}
-                      y={grp.y + grp.h / 2 + (grp.h > 40 ? -2 : 4)}
-                      fontSize="11.5"
-                      fontWeight="500"
-                      fill="var(--foreground)"
-                    >
-                      {grp.label.length > (grp.publishers.length > 1 ? 18 : 21)
-                        ? grp.label.slice(0, grp.publishers.length > 1 ? 17 : 20) + '…'
-                        : grp.label}
-                    </text>
-                    {grp.h > 40 && (
-                      <text
-                        x={grpLogo ? 41 : 22}
-                        y={grp.y + grp.h / 2 + 12}
-                        className="font-data"
-                        fontSize="9.5"
-                        fill="var(--foreground-subtle)"
-                      >
-                        {grp.sublabel} · {grp.publishers.length} outlets
-                      </text>
-                    )}
-                    {grp.publishers.length > 1 && (
-                      <g>
-                        <rect
-                          x="194"
-                          y={grp.y + grp.h / 2 - 9}
-                          width="26"
-                          height="18"
-                          rx="9"
-                          fill={accent}
-                          fillOpacity="0.16"
-                        />
-                        <text
-                          x="207"
-                          y={grp.y + grp.h / 2 + 3.5}
-                          textAnchor="middle"
-                          className="font-data"
-                          fontSize="9.5"
-                          fontWeight="600"
-                          fill={accent}
-                        >
-                          ×{grp.publishers.length}
-                        </text>
-                      </g>
-                    )}
-                  </g>
-                );
-              })}
-
-              {/* Right column: Publisher nodes with real brand logo + filing-delay telemetry */}
-              {lineage.pubNodes.map((pub) => {
-                const isPinned = pinnedTarget?.type === 'pub' && pinnedTarget.key === pub.key;
-                const isHighlighted =
-                  (!focusedGroupId && !focusedPubKey) ||
-                  focusedPubKey === pub.key ||
-                  focusedGroupId === pub.groupId;
-                const isDirect = focusedPubKey === pub.key;
-                const accent = colorForKind(pub.kind);
-                const delayTag = formatDelay(pub.delayMinutes);
-                const pubLogo = resolveSourceLogo(pub.domain, pub.name);
-                const logoY = pub.y + pub.h / 2 - 8;
-
-                return (
-                  <g
-                    key={pub.key}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={isPinned}
-                    aria-label={`${pub.name}, ${delayTag}, ${pub.kind}. Click to pin dispatch details.`}
-                    data-cursor="inspect"
-                    data-cursor-label={isPinned ? 'Unpin' : 'Pin newsroom'}
-                    onMouseEnter={() => {
-                      if (!pinnedTarget) {
-                        setHoveredPub(pub.key);
-                        setHoveredGroup(null);
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (!pinnedTarget) setHoveredPub(null);
-                    }}
-                    onClick={() =>
-                      setPinnedTarget((prev) =>
-                        prev?.type === 'pub' && prev.key === pub.key
-                          ? null
-                          : { type: 'pub', key: pub.key }
-                      )
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setPinnedTarget((prev) =>
-                          prev?.type === 'pub' && prev.key === pub.key
-                            ? null
-                            : { type: 'pub', key: pub.key }
-                        );
-                      }
-                    }}
-                    className="cursor-pointer focus-visible:outline-none"
-                    opacity={isHighlighted ? 1 : 0.34}
-                  >
-                    <rect
-                      x="456"
-                      y={pub.y}
-                      width="236"
-                      height={pub.h}
-                      rx="7"
-                      fill={isDirect ? 'var(--background)' : 'var(--surface)'}
-                      stroke={isPinned ? 'var(--foreground)' : isDirect ? accent : 'var(--border)'}
-                      strokeWidth={isPinned ? 1.75 : isDirect ? 1.4 : 1}
-                    />
-                    <rect
-                      x="456"
-                      y={pub.y}
-                      width="3.5"
-                      height={pub.h}
-                      rx="1.75"
-                      fill={accent}
-                    />
-                    {pubLogo ? (
-                      <g aria-hidden="true">
-                        {pubLogo.frame === 'card' && (
-                          <rect
-                            x="466"
-                            y={logoY}
-                            width="16"
-                            height="16"
-                            rx="3.5"
-                            fill="#ffffff"
-                            stroke="var(--border)"
-                            strokeWidth="0.6"
-                          />
-                        )}
-                        <image
-                          href={pubLogo.src}
-                          x={pubLogo.padded ? 467.5 : 466}
-                          y={pubLogo.padded ? logoY + 1.5 : logoY}
-                          width={pubLogo.padded ? 13 : 16}
-                          height={pubLogo.padded ? 13 : 16}
-                          preserveAspectRatio="xMidYMid meet"
-                        />
-                      </g>
-                    ) : (
-                      <circle cx="472" cy={pub.y + pub.h / 2} r="3.2" fill={accent} />
-                    )}
-                    <text
-                      x="488"
-                      y={pub.y + pub.h / 2 + 4}
-                      fontSize="11.5"
-                      fontWeight={pub.isFirst ? '600' : '400'}
-                      fill="var(--foreground)"
-                    >
-                      {pub.name.length > 18 ? pub.name.slice(0, 17) + '…' : pub.name}
-                    </text>
-                    <text
-                      x="682"
-                      y={pub.y + pub.h / 2 + 3.5}
-                      textAnchor="end"
-                      className="font-data"
-                      fontSize="9.5"
-                      fill={pub.isFirst ? 'var(--verified-teal)' : 'var(--foreground-subtle)'}
-                    >
-                      {pub.kind === 'wire' ? `${pub.wireCredit || 'WIRE'} · ` : ''}
-                      {delayTag}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-
-          {(lineage.truncatedCount > 0 || (showAllPubs && lineage.filteredTotal > 12)) && (
-            <div className="mt-2.5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowAllPubs((v) => !v)}
-                className="font-data cursor-pointer text-[11px] text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--foreground)]"
-              >
-                {lineage.truncatedCount > 0
-                  ? `Show all ${lineage.filteredTotal} publishers (+${lineage.truncatedCount} more)`
-                  : 'Collapse to top 12 publishers'}
-              </button>
-            </div>
-          )}
-
-          {/* Click-to-Pin Investigative Inspector Drawer */}
-          <div className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-4 py-3.5">
-            {activePubObj ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SourceLogo
-                      domain={activePubObj.domain}
-                      name={activePubObj.name}
-                      size="md"
-                    />
-                    <strong className="font-data text-[12.5px] font-semibold text-[var(--foreground)]">
-                      {activePubObj.name}
-                    </strong>
-                    {activePubObj.parentOrg && (
-                      <span className="font-data text-[11px] text-[var(--foreground-subtle)]">
-                        · {activePubObj.parentOrg}
-                      </span>
-                    )}
-                    <span className="font-data rounded-full border border-[var(--border)] px-2 py-0.5 text-[10px] text-[var(--foreground-muted)]">
-                      {activePubObj.kind === 'wire'
-                        ? `Wire copy${activePubObj.wireCredit ? ` (${activePubObj.wireCredit})` : ''}`
-                        : activePubObj.kind === 'primary'
-                          ? 'Primary document'
-                          : 'Original reporting'}
-                    </span>
-                    <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                      {formatShortTime(activePubObj.publishedAt)} ({formatDelay(activePubObj.delayMinutes)})
-                    </span>
-                  </div>
-                  {pinnedTarget && (
-                    <button
-                      type="button"
-                      onClick={() => setPinnedTarget(null)}
-                      className="font-data cursor-pointer text-[10.5px] text-[var(--foreground-subtle)] hover:text-[var(--foreground)]"
-                    >
-                      Pinned · Unpin ✕
-                    </button>
-                  )}
-                </div>
-
-                <p className="font-display text-[15.5px] leading-snug text-[var(--foreground)]">
-                  “{activePubObj.headline}”
-                </p>
-
-                <div className="font-data flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-[11px]">
-                  <Link
-                    href={`/sources/${encodeURIComponent(activePubObj.domain)}`}
-                    data-cursor="inspect"
-                    data-cursor-label="Publisher"
-                    className="text-[var(--accent)] hover:underline"
-                  >
-                    Publisher trust profile →
-                  </Link>
-                  <a
-                    href={activePubObj.articleUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-cursor="external"
-                    className="text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:underline"
-                  >
-                    Read original dispatch ↗
-                  </a>
-                  <span className="text-[var(--foreground-subtle)]">
-                    Region: {REGION_BY_ID.get(activePubObj.region)?.label ?? 'Global wire'}
-                    {activePubObj.articleCount > 1 ? ` · ${activePubObj.articleCount} articles` : ''}
-                  </span>
-                </div>
-              </div>
-            ) : activeGroupObj ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                    <SourceLogo name={activeGroupObj.label} size="sm" />
-                    <strong className="font-data text-[var(--foreground)]">
-                      {activeGroupObj.label}
-                    </strong>
-                    <span className="text-[var(--foreground-muted)]">
-                      — {activeGroupObj.publishers.length}{' '}
-                      {activeGroupObj.publishers.length === 1 ? 'publisher' : 'publishers'}
-                      {lineageGroupBy === 'origin'
-                        ? ' counted as 1 independent reporting origin.'
-                        : ' sharing this parent organization.'}
-                    </span>
-                  </div>
-                  {pinnedTarget && (
-                    <button
-                      type="button"
-                      onClick={() => setPinnedTarget(null)}
-                      className="font-data cursor-pointer text-[10.5px] text-[var(--foreground-subtle)] hover:text-[var(--foreground)]"
-                    >
-                      Pinned · Unpin ✕
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {activeGroupObj.publishers.map((pubKey) => {
-                    const p = lineage.pubNodes.find((n) => n.key === pubKey);
-                    if (!p) return null;
-                    return (
-                      <button
-                        key={p.key}
-                        type="button"
-                        data-cursor="inspect"
-                        data-cursor-label="Inspect outlet"
-                        onClick={() => setPinnedTarget({ type: 'pub', key: p.key })}
-                        className="font-data inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)] transition-colors hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
-                      >
-                        <SourceLogo domain={p.domain} name={p.name} size="xs" />
-                        <span>
-                          {p.name} · {formatDelay(p.delayMinutes)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                <span className="font-data text-[var(--foreground-subtle)]">
-                  Click any reporting origin or newsroom node to pin its headline, filing timestamp, parent owner, and source links.
-                </span>
-                {auditStats.wireReprints > 0 && (
-                  <span className="font-data text-[10.5px] text-[var(--signal-amber)]">
-                    {auditStats.wireReprints} wire {auditStats.wireReprints === 1 ? 'reprint' : 'reprints'} collapsed
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================ TAB 2: GLOBAL REACH ATLAS */}
-      {tab === 'geography' && (
-        <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
+      {/* ============================================================ TAB 1: GLOBAL REACH ATLAS */}
+      {effectiveTab === 'geography' && hasGeo && (
+        <div className="border-y border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-5 sm:px-6">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
-            {/* Algorithmic Geodesic Dot-Matrix World Atlas */}
-            <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--background)] p-3">
+            {/* Algorithmic Geodesic Dot-Matrix World Atlas (flat inset surface — zero double elevation) */}
+            <div className="overflow-hidden bg-[var(--background)] p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
                 <span className="font-data text-[10px] uppercase tracking-[0.1em] text-[var(--foreground-subtle)]">
                   Coverage propagation atlas · {geo.spreadVerdict}
@@ -1898,9 +1004,9 @@ export default function EvidenceConstellation({
         </div>
       )}
 
-      {/* ============================================================ TAB 3: FORENSIC STANCE MATRIX */}
-      {tab === 'matrix' && matrix && (
-        <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-6">
+      {/* ============================================================ TAB 2: FORENSIC STANCE MATRIX */}
+      {effectiveTab === 'matrix' && matrix && (
+        <div className="border-y border-[var(--border)] bg-[var(--surface-elevated)] px-4 py-5 sm:px-6">
           {/* Filter chips + semantic glyph legend */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -2134,9 +1240,9 @@ export default function EvidenceConstellation({
             </div>
           )}
 
-          {/* Steppable Verbatim Evidence Provenance Drawer */}
+          {/* Steppable Verbatim Evidence Provenance Drawer (flat left-hairline, zero double elevation) */}
           {activeClaimObj && activeEvidence ? (
-            <div className="mt-4 rounded-[10px] border border-[var(--border-strong)] bg-[var(--background)] p-4 sm:p-5">
+            <div className="mt-4 border-l-2 border-[var(--border-strong)] bg-[var(--background)] p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="font-data flex flex-wrap items-center gap-2 text-[11px]">

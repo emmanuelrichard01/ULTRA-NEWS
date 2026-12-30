@@ -7,6 +7,7 @@ import {
   Meter,
   OG_SIZE,
   PAPER,
+  RULE,
   SUBTLE,
   Wordmark,
   corroborationSentence,
@@ -14,6 +15,7 @@ import {
   levelColor,
   loadOgFonts,
   photoDataUri,
+  truncateProofHash,
 } from '@/lib/og';
 import { groupByOutlet } from '@/lib/outlets';
 import { CATEGORY_MAP } from '@/lib/types';
@@ -21,8 +23,9 @@ import { CATEGORY_MAP } from '@/lib/types';
 /**
  * The share card for a story: what a link to it looks like in a feed.
  *
- * It says what the product says — the headline, and how many independent
- * newsrooms stand behind it, and which — so a shared story carries its
+ * It says what the product says — the headline, how many independent
+ * newsrooms stand behind it, original reporting vs collapsed wire reprints,
+ * and the truncated cryptographic proof hash — so a shared story carries its
  * evidence with it instead of a generic logo tile. Regenerated with the page.
  */
 
@@ -38,7 +41,16 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
   if (!story) {
     return new ImageResponse(
       (
-        <div style={{ display: 'flex', width: '100%', height: '100%', background: PAPER, padding: 64, alignItems: 'flex-end' }}>
+        <div
+          style={{
+            display: 'flex',
+            width: '100%',
+            height: '100%',
+            background: PAPER,
+            padding: 64,
+            alignItems: 'flex-end',
+          }}
+        >
           <Wordmark size={40} />
         </div>
       ),
@@ -51,6 +63,18 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
   );
   const outlets = groupByOutlet(articles).map((o) => o.name);
   const count = story.independent_count;
+  const originalCount =
+    typeof story.original_reporting_count === 'number' && story.original_reporting_count >= 0
+      ? story.original_reporting_count
+      : count;
+  const wireReprints =
+    typeof story.wire_reprints === 'number' && story.wire_reprints >= 0
+      ? story.wire_reprints
+      : articles.filter((a) => a.is_syndicated).length;
+  const shortProof = truncateProofHash(
+    story.proof_hash ?? story.verification_receipt?.proof_hash ?? null
+  );
+
   const ogCandidates = [
     story.image_url,
     ...(story.image_candidates ?? []),
@@ -61,15 +85,30 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
     photo = await photoDataUri(candidate);
     if (photo) break;
   }
+
   const category = story.categories?.[0];
   const dateline = [
     category ? CATEGORY_MAP[category]?.displayName ?? category : null,
-    new Date(story.first_seen_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+    new Date(story.first_seen_at).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }),
   ]
     .filter(Boolean)
     .join('  ·  ');
+
   const outletLine =
     outlets.slice(0, 4).join('  ·  ') + (outlets.length > 4 ? `  +${outlets.length - 4} more` : '');
+
+  const provenanceParts = [
+    `${originalCount} original ${originalCount === 1 ? 'desk' : 'desks'}`,
+    wireReprints > 0
+      ? `${wireReprints} wire ${wireReprints === 1 ? 'reprint' : 'reprints'} collapsed`
+      : '0 wire reprints',
+    ...(shortProof ? [shortProof] : []),
+  ];
+  const provenanceLine = provenanceParts.join('  ·  ');
 
   return new ImageResponse(
     (
@@ -80,7 +119,7 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
             flexDirection: 'column',
             justifyContent: 'space-between',
             width: photo ? 740 : 1200,
-            padding: '52px 60px 50px',
+            padding: '48px 58px 44px',
           }}
         >
           <Wordmark size={26} />
@@ -90,7 +129,7 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
               style={{
                 display: 'flex',
                 fontFamily: 'Mono',
-                fontSize: 17,
+                fontSize: 16,
                 letterSpacing: '0.12em',
                 textTransform: 'uppercase',
                 color: SUBTLE,
@@ -101,7 +140,7 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
             <div
               style={{
                 display: 'block',
-                marginTop: 16,
+                marginTop: 14,
                 fontFamily: 'Serif',
                 fontSize: headlineSize(story.title, !photo),
                 lineHeight: 1.02,
@@ -115,25 +154,51 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', borderTop: `2px solid ${INK}`, paddingTop: 20 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', borderTop: `2px solid ${INK}`, paddingTop: 18 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
               <Meter outlets={count} />
-              <div style={{ display: 'flex', fontSize: photo ? 24 : 29, fontWeight: 500, color: levelColor(count), letterSpacing: '-0.01em' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  fontSize: photo ? 23 : 28,
+                  fontWeight: 500,
+                  color: levelColor(count),
+                  letterSpacing: '-0.01em',
+                }}
+              >
                 {corroborationSentence(count)}
               </div>
             </div>
             {outletLine && (
-              <div style={{ display: 'flex', marginTop: 12, fontFamily: 'Mono', fontSize: 18, color: MUTED }}>
+              <div style={{ display: 'flex', marginTop: 10, fontFamily: 'Mono', fontSize: 17, color: MUTED }}>
                 {outletLine}
               </div>
             )}
+            <div
+              style={{
+                display: 'flex',
+                marginTop: 10,
+                paddingTop: 10,
+                borderTop: `1px solid ${RULE}`,
+                fontFamily: 'Mono',
+                fontSize: 15,
+                color: SUBTLE,
+              }}
+            >
+              {provenanceLine}
+            </div>
           </div>
         </div>
 
         {photo && (
           <div style={{ display: 'flex', width: 460, height: '100%', padding: '24px 24px 24px 0' }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- Satori renders <img>, not next/image */}
-            <img src={photo} alt="" width={436} height={582} style={{ width: 436, height: 582, objectFit: 'cover', borderRadius: 22 }} />
+            <img
+              src={photo}
+              alt=""
+              width={436}
+              height={582}
+              style={{ width: 436, height: 582, objectFit: 'cover', borderRadius: 22 }}
+            />
           </div>
         )}
       </div>
@@ -141,3 +206,4 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
     { ...size, fonts }
   );
 }
+

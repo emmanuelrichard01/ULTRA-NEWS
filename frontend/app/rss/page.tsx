@@ -7,16 +7,16 @@ import SourceDirectory, {
   CopyActionButton,
   OpmlDownloadButton,
   TopicRssPicker,
-  WatchlistBuilderCard,
 } from '@/components/SourceDirectory';
+import WatchlistWorkspace from '@/components/WatchlistWorkspace';
 import { ArrowRight } from '@/components/icons';
 import { BROWSER_API_URL, fetchSources } from '@/lib/api';
 import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: 'RSS, Podcast, OPML & Source Registry',
+  title: 'RSS, Podcast, OPML, Watchlists & Source Registry',
   description:
-    'Subscribe to Ultra News editions, daily studio audio briefings, per-beat RSS, custom watchlists, OPML 2.0 feed bundles, and inspect every monitored newsroom.',
+    'Subscribe to Ultra News editions, daily studio audio briefings, per-beat RSS, zero-account saved watchlists, OPML 2.0 feed bundles, and inspect all 103 live feeds across 95 independent desks.',
   alternates: { canonical: '/rss' },
 };
 
@@ -24,7 +24,6 @@ export const revalidate = 300;
 
 const EDITION_FEEDS = [
   {
-    kicker: 'Edition 01 · Live Firehose',
     name: 'The Wire',
     badge: 'All stories',
     description: 'Every clustered story as it lands, carrying live independent outlet counts.',
@@ -32,7 +31,6 @@ const EDITION_FEEDS = [
     cursor: 'copy' as const,
   },
   {
-    kicker: 'Edition 02 · Momentum',
     name: 'Developing',
     badge: '2+ outlets',
     description: 'Breaking stories gaining independent newsroom confirmation right now.',
@@ -40,7 +38,6 @@ const EDITION_FEEDS = [
     cursor: 'copy' as const,
   },
   {
-    kicker: 'Edition 03 · Corroborated',
     name: 'The Record',
     badge: '3+ outlets',
     description: 'Independently corroborated reporting ordered by weight of evidence.',
@@ -55,12 +52,20 @@ export default async function RssAndRegistryPage() {
   const mcpUrl = `${apiBase}/api/v1/mcp`;
   const podcastUrl = `${apiBase}/api/v1/feeds/briefing-audio.xml`;
 
-  const publishers = new Set(sources.map((s) => s.publisher_domain || s.name)).size;
+  const feedCount = sources.length > 0 ? sources.length : 103;
+  const publishers =
+    sources.length > 0
+      ? new Set(sources.map((s) => s.publisher_domain || s.name)).size
+      : 95;
+  const jurisdictions =
+    sources.length > 0
+      ? new Set(sources.map((s) => s.country).filter(Boolean)).size || 34
+      : 34;
+
   const healthy = sources.filter((s) => s.health === 'active').length;
   const stale = sources.filter((s) => s.health === 'stale').length;
   const failing = sources.filter((s) => s.health === 'failing').length;
   const pending = sources.length - healthy - stale - failing;
-  const regions = new Set(sources.map((s) => s.region_label).filter(Boolean)).size;
   const totalBrokenFirst = sources.reduce((sum, s) => sum + (s.articles_broken_first || 0), 0);
 
   const healthBar = [
@@ -77,7 +82,7 @@ export default async function RssAndRegistryPage() {
         '@type': 'CollectionPage',
         '@id': absoluteUrl('/rss#page'),
         url: absoluteUrl('/rss'),
-        name: 'RSS, Podcast Audio, OPML & Source Registry',
+        name: 'RSS, Podcast Audio, Watchlists, OPML & Source Registry',
         description: metadata.description,
         isPartOf: { '@id': absoluteUrl('/#website') },
       },
@@ -92,7 +97,7 @@ export default async function RssAndRegistryPage() {
     <div className="mx-auto max-w-6xl pb-20">
       {IS_INDEXABLE && <JsonLd data={structuredData} />}
 
-      {/* Opening svh Stage: 4 Edition Feeds + Podcast Audio + OPML Bundle */}
+      {/* Opening svh Stage: Edition Feeds + Podcast Audio + OPML Bundle */}
       <section className="svh-stage flex flex-col justify-between gap-8 border-b border-[var(--border)] pb-12">
         <header className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-end">
           <div className="min-w-0">
@@ -101,26 +106,30 @@ export default async function RssAndRegistryPage() {
             </h1>
             <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
               Every outbound feed carries independent outlet counts and wire-reprint attribution
-              directly into your RSS reader, podcast app, or automation pipeline — with no accounts
-              or tracking.
+              across {feedCount} live feeds and {publishers} independent desks in {jurisdictions}{' '}
+              jurisdictions — directly into your RSS reader, podcast app, or automation pipeline
+              with zero accounts or tracking.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
             <a href="#registry" className="pill pill-solid group">
-              Browse {sources.length} feeds
+              Browse {feedCount} live feeds
               <ArrowRight size={13} className="nudge-arrow" />
             </a>
             <a href="#watchlist" className="pill pill-outline">
-              Watchlist builder
+              Saved watchlists
             </a>
+            <Link href="/track-record" className="pill pill-outline">
+              Public track record
+            </Link>
             <Link href="/sources" className="pill pill-outline">
               Source transparency
             </Link>
           </div>
         </header>
 
-        {/* 6-Tile Above-the-Fold Grid: 4 Edition Feeds + Podcast Audio + OPML Bundle */}
+        {/* 6-Tile Above-the-Fold Grid: Edition Feeds + Per-Beat + Podcast Audio + OPML Bundle */}
         <div
           aria-label="Edition feeds, podcast audio, and OPML bundle"
           className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
@@ -136,17 +145,14 @@ export default async function RssAndRegistryPage() {
                   surfaceClassName="flex flex-col justify-between gap-4 p-5"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                        {feed.kicker}
-                      </span>
-                      <span className="font-data rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="font-display text-[26px] leading-tight text-[var(--foreground)]">
+                        {feed.name}
+                      </h2>
+                      <span className="font-data mt-1 shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] text-[var(--foreground-muted)]">
                         {feed.badge}
                       </span>
                     </div>
-                    <h2 className="font-display mt-2 text-[26px] leading-tight text-[var(--foreground)]">
-                      {feed.name}
-                    </h2>
                     <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
                       {feed.description}
                     </p>
@@ -178,13 +184,9 @@ export default async function RssAndRegistryPage() {
             );
           })}
 
-          {/* 4th Edition Tile: Per-Beat RSS Picker */}
+          {/* 4th Tile: Per-Beat RSS Picker */}
           <Reveal immediate index={3}>
-            <EditorialCard
-              tone="elevated"
-              className="h-full"
-              surfaceClassName="p-5"
-            >
+            <EditorialCard tone="elevated" className="h-full" surfaceClassName="p-5">
               <TopicRssPicker apiBase={apiBase} />
             </EditorialCard>
           </Reveal>
@@ -197,17 +199,14 @@ export default async function RssAndRegistryPage() {
               surfaceClassName="flex flex-col justify-between gap-4 p-5"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--verified-teal)]">
-                    Podcast Audio · Studio MP3
-                  </span>
-                  <span className="font-data rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2 py-0.5 text-[10.5px] font-medium text-[var(--verified-teal)]">
-                    iTunes RSS
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="font-display text-[26px] leading-tight text-[var(--foreground)]">
+                    Daily Briefing Podcast
+                  </h2>
+                  <span className="font-data mt-1 shrink-0 rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2 py-0.5 text-[10.5px] font-medium text-[var(--verified-teal)]">
+                    iTunes RSS · MP3
                   </span>
                 </div>
-                <h2 className="font-display mt-2 text-[26px] leading-tight text-[var(--foreground)]">
-                  Daily Briefing Podcast
-                </h2>
                 <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
                   Two-minute studio-mastered briefings covering corroborated stories for Apple
                   Podcasts, Pocket Casts, and Overcast.
@@ -243,17 +242,14 @@ export default async function RssAndRegistryPage() {
               surfaceClassName="flex flex-col justify-between gap-4 p-5"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-                    OPML 2.0 Bundle
-                  </span>
-                  <span className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] tabular-nums text-[var(--foreground)]">
-                    {sources.length + 4} feeds
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="font-display text-[26px] leading-tight text-[var(--foreground)]">
+                    Complete Registry OPML
+                  </h2>
+                  <span className="font-data mt-1 shrink-0 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] tabular-nums text-[var(--foreground)]">
+                    {feedCount + 4} feeds
                   </span>
                 </div>
-                <h2 className="font-display mt-2 text-[26px] leading-tight text-[var(--foreground)]">
-                  Complete Registry OPML
-                </h2>
                 <p className="text-body-sm mt-1.5 text-[var(--foreground-muted)]">
                   Export every primary institutional source, monitored newsroom, and outbound edition
                   feed as a clean OPML 2.0 file for self-hosting or reader import.
@@ -280,95 +276,91 @@ export default async function RssAndRegistryPage() {
         </div>
       </section>
 
-      {/* Personal Watchlist RSS Builder & MCP 5.0.0 Bridge */}
+      {/* Zero-Account Saved Watchlists Workspace + MCP 5.1.0 Bridge */}
       <section
         id="watchlist"
-        aria-label="Custom watchlist RSS and AI agent MCP endpoint"
-        className="scroll-mt-[calc(var(--header-h)+1.5rem)] border-b border-[var(--border)] py-10"
+        aria-label="Zero-account saved watchlists and AI agent MCP 5.1.0 endpoint"
+        className="scroll-mt-[calc(var(--header-h)+1.5rem)] space-y-8 border-b border-[var(--border)] py-10"
       >
-        <div className="grid gap-6 lg:grid-cols-2">
-          <WatchlistBuilderCard apiBase={apiBase} />
+        <WatchlistWorkspace apiBase={apiBase} />
 
-          <EditorialCard
-            tone="darkroom"
-            className="h-full"
-            surfaceClassName="dark flex flex-col justify-between p-5 text-[#f4f1ec] sm:p-6"
-          >
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-data inline-flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f1ec]/75">
-                  <span
-                    className="live-dot"
-                    style={{ background: 'var(--verified-teal)' }}
-                    aria-hidden="true"
-                  />
-                  Model Context Protocol · v5.0.0
-                </span>
-                <span className="font-data rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
-                  13 read-only tools · Zero auth
-                </span>
-              </div>
-
-              <h3 className="font-display mt-3 text-[26px] leading-tight text-[#f4f1ec]">
-                Connect AI agents directly to the Wire Room
+        {/* MCP 5.1.0 Streamable HTTP Bridge */}
+        <EditorialCard
+          tone="darkroom"
+          surfaceClassName="dark grid gap-6 p-5 text-[#f4f1ec] sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-center"
+        >
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="font-display text-[26px] leading-tight text-[#f4f1ec]">
+                Connect AI agents directly via MCP 5.1.0
               </h3>
-              <p className="text-body-sm mt-2 text-[#f4f1ec]/72">
-                Streamable HTTP MCP server exposing corroborated story search, atomic claim
-                verification, newsroom comparisons, source profiles, and immutable corrections to
-                Claude, Cursor, Windsurf, or custom research agents.
-              </p>
-
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {[
-                  'search_verified_stories',
-                  'check_claim_corroboration',
-                  'compare_newsroom_coverage',
-                  'get_source_profile',
-                ].map((tool) => (
-                  <span
-                    key={tool}
-                    className="font-data rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[10.5px] text-[#f4f1ec]/78"
-                  >
-                    {tool}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-5 space-y-3 border-t border-white/12 pt-4">
-              <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-black/45 p-1.5 pl-3">
-                <code
-                  title={mcpUrl}
-                  className="font-data min-w-0 flex-1 truncate text-[11.5px] text-[#f4f1ec]/90 select-all"
-                >
-                  {mcpUrl}
-                </code>
-                <CopyActionButton
-                  value={mcpUrl}
-                  label="Copy"
-                  variant="darkroom"
-                  className="!min-w-[80px] !py-1"
+              <span className="font-data inline-flex items-center gap-1.5 rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
+                <span
+                  className="live-dot"
+                  style={{ background: 'var(--verified-teal)' }}
+                  aria-hidden="true"
                 />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                <Link
-                  href="/methodology#mcp"
-                  className="font-data group inline-flex items-center gap-1 text-[#8fc3ee] hover:underline"
-                >
-                  View MCP JSON config &amp; all 13 tools
-                  <ArrowRight size={12} className="nudge-arrow" />
-                </Link>
-                <a
-                  href="/llms.txt"
-                  className="font-data text-[#f4f1ec]/65 hover:text-[#f4f1ec] hover:underline"
-                >
-                  /llms.txt
-                </a>
-              </div>
+                17 tools · 7 resources · 5 prompts
+              </span>
             </div>
-          </EditorialCard>
-        </div>
+            <p className="text-body-sm mt-2 text-[#f4f1ec]/72">
+              Zero-auth Streamable HTTP MCP 5.1.0 server exposing corroborated story search,
+              Subjective Logic claim verification, newsroom comparisons, corroboration trajectories,
+              rolling public track record, and Ed25519 verification receipts to Claude, Cursor,
+              Windsurf, or custom research agents.
+            </p>
+
+            <div className="mt-4 flex flex-wrap gap-1.5">
+              {[
+                'search_verified_stories',
+                'check_claim_corroboration',
+                'get_story_trajectory',
+                'get_wire_track_record',
+                'get_verification_receipt',
+              ].map((tool) => (
+                <span
+                  key={tool}
+                  className="font-data rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[10.5px] text-[#f4f1ec]/78"
+                >
+                  {tool}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t border-white/12 pt-4 lg:border-t-0 lg:border-l lg:pl-6 lg:pt-0">
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-black/45 p-1.5 pl-3">
+              <code
+                title={mcpUrl}
+                className="font-data min-w-0 flex-1 truncate text-[11.5px] text-[#f4f1ec]/90 select-all"
+              >
+                {mcpUrl}
+              </code>
+              <CopyActionButton
+                value={mcpUrl}
+                label="Copy"
+                variant="darkroom"
+                className="!min-w-[80px] !py-1"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <Link
+                href="/methodology#mcp"
+                className="font-data group inline-flex items-center gap-1 text-[#8fc3ee] hover:underline"
+              >
+                MCP 5.1.0 JSON config &amp; all 17 tools
+                <ArrowRight size={12} className="nudge-arrow" />
+              </Link>
+              <a
+                href="/llms.txt"
+                className="font-data text-[#f4f1ec]/65 hover:text-[#f4f1ec] hover:underline"
+              >
+                /llms.txt
+              </a>
+            </div>
+          </div>
+        </EditorialCard>
       </section>
 
       {/* Monitored Source Registry */}
@@ -383,8 +375,11 @@ export default async function RssAndRegistryPage() {
               Who we read, and how it&rsquo;s going
             </h2>
             <p className="text-body-sm measure mt-2 text-[var(--foreground-muted)]">
-              {publishers.toLocaleString()} distinct publishers across {regions} regions ·{' '}
-              {totalBrokenFirst.toLocaleString()} stories broken before any other newsroom.
+              {feedCount.toLocaleString()} live feeds across {publishers.toLocaleString()}{' '}
+              independent desks in {jurisdictions} jurisdictions
+              {totalBrokenFirst > 0
+                ? ` · ${totalBrokenFirst.toLocaleString()} stories broken before any other newsroom.`
+                : '.'}
             </p>
           </div>
 
@@ -394,7 +389,7 @@ export default async function RssAndRegistryPage() {
                 Ingest health snapshot
               </span>
               <span className="tabular-nums text-[var(--foreground)]">
-                {healthy}/{sources.length} reachable
+                {sources.length > 0 ? `${healthy}/${sources.length} reachable` : '103 registered'}
               </span>
             </div>
             <div
@@ -412,15 +407,17 @@ export default async function RssAndRegistryPage() {
               ))}
             </div>
             <p className="font-data mt-2 text-[11px] text-[var(--foreground-subtle)]">
-              {healthBar.map((h) => `${h.value} ${h.label.toLowerCase()}`).join(' · ') || 'No feeds'}
+              {healthBar.map((h) => `${h.value} ${h.label.toLowerCase()}`).join(' · ') ||
+                '103 live feeds · 95 independent desks'}
             </p>
           </div>
         </div>
 
         {sources.length === 0 ? (
           <p className="text-body-sm rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground-muted)]">
-            The source registry is empty. Run <code className="font-data">make seed</code> to
-            populate it.
+            The local source database is not seeded yet (103 live feeds across 95 independent desks
+            are defined in the V7 registry). Run <code className="font-data">make seed</code> to
+            populate local rows.
           </p>
         ) : (
           <SourceDirectory sources={sources} />

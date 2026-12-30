@@ -399,26 +399,46 @@ DOMAIN_BEATS: dict[str, str] = {
     "arstechnica.com": "tech",
     "technologyreview.com": "tech",
     "techcabal.com": "tech",
+    "restofworld.org": "tech",
+    "404media.co": "tech",
     "openai.com": "tech",
     "anthropic.com": "tech",
     "deepmind.google": "tech",
     "huggingface.co": "tech",
-    # Science specialists
+    "nvidia.com": "tech",
+    "fb.com": "tech",
+    "cloudflare.com": "tech",
+    # Science specialists & space agencies
     "nature.com": "science",
     "newscientist.com": "science",
     "phys.org": "science",
     "sciencedaily.com": "science",
-    # Health primary institutions
+    "science.org": "science",
+    "nasa.gov": "science",
+    "esa.int": "science",
+    # Climate specialists
+    "insideclimatenews.org": "climate",
+    # Health primary institutions & specialists
     "who.int": "health",
+    "fda.gov": "health",
+    "statnews.com": "health",
     # Central banks, financial regulators & markets
     "federalreserve.gov": "business",
     "sec.gov": "business",
+    "ecb.europa.eu": "business",
+    # Legacy fallback for pre-v7 ECB rows stored before explicit ecb.europa.eu split
     "europa.eu": "business",
     "bankofengland.co.uk": "business",
+    "boj.or.jp": "business",
     "bis.org": "business",
-    # Politics & government
+    "wto.org": "business",
+    "ft.com": "business",
+    "nairametrics.com": "business",
+    # Politics, investigative & government
     "politico.com": "politics",
+    "propublica.org": "politics",
     "gov.uk": "politics",
+    "ec.europa.eu": "politics",
 }
 
 # Evidence weights. Semantic evidence is scaled so 1.0 is the old

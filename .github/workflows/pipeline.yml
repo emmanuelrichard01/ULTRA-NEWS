@@ -30,6 +30,16 @@ on:
         required: false
         default: false
         type: boolean
+      backfill_trajectory:
+        description: 'Run idempotent V7 trajectory backfill (30-day StoryStatusEvent reconstruction)'
+        required: false
+        default: false
+        type: boolean
+      run_retention:
+        description: 'Apply Neon 512 MB tiered retention cleanup after this pipeline run'
+        required: false
+        default: false
+        type: boolean
 
 # A run that overruns its slot must not race the next one: two clusterers
 # embedding the same pending articles would create duplicate stories.
@@ -61,6 +71,12 @@ jobs:
       RETENTION_RAW_DOCUMENT_DAYS: '3'
       RETENTION_ARTICLE_PAYLOAD_DAYS: '14'
       RETENTION_UNCORROBORATED_STORY_DAYS: '10'
+      RETENTION_STATUS_EVENT_DAYS: '90'
+      RETENTION_ALERT_DELIVERY_DAYS: '30'
+      RETENTION_BRIEFING_SNAPSHOT_DAYS: '3'
+      RETENTION_ARTICLE_VERSION_DAYS: '60'
+      RETENTION_CORRECTION_VERSION_DAYS: '365'
+      RETENTION_STORY_ARCHIVE_VECTOR_DAYS: '90'
       # Briefs are synthesised here rather than on the API host, so the key is
       # needed. Omit the secret and synthesis falls back to extraction — the
       # pipeline still succeeds.
@@ -126,6 +142,10 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_evidence == true }}
         run: python manage.py backfill_evidence_v5 --days 7 --max-stories 100
 
+      - name: Backfill V7 corroboration trajectories (on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_trajectory == true }}
+        run: python manage.py backfill_trajectory --days 30 --max-stories 500
+
       # Optional date-window backfill (triggered via workflow_dispatch with
       # backfill_days > 0) to recover stories from missed CI days via archive
       # pagination before normal ingestion.
@@ -134,11 +154,12 @@ jobs:
         run: python manage.py backfill_news --days "${{ inputs.backfill_days }}" --max-pages 4 --workers 6 --synthesize 6
 
       # One process, one model load. Three separate manage.py calls would pay
-      # the ~11s load three times.
+      # the ~11s load three times. Bounded incremental V7 trajectory sync
+      # (--trajectory-max-stories 150) runs in-process with 4 scalar SQL queries.
       - name: Ingest, cluster, refresh momentum
         # --synthesize bounds the AI portion. A 70B brief takes ~70s, so the
         # default of 10 would spend 12 minutes of a 25-minute budget on it.
-        run: python manage.py run_pipeline --workers 8 --synthesize 4 --story-audio 8 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
+        run: python manage.py run_pipeline --workers 8 --synthesize 4 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}
@@ -156,6 +177,18 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
         run: python manage.py dispatch_alerts
+
+      # Daily off-peak (03:17 UTC) or on-demand Neon 512 MB tiered retention
+      # backstop; strictly bounded to 4 minutes so it never threatens the
+      # 25-minute pipeline ceiling.
+      - name: Apply Neon retention (daily 03:17 UTC or on demand)
+        timeout-minutes: 4
+        run: |
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.run_retention == true }}" = "true" ] || [ "$(date -u +%H)" = "03" ]; then
+            python manage.py retention --apply
+          else
+            echo "Skipping retention on non-03 UTC hourly run (runs daily at 03:17 UTC & in maintenance.yml)."
+          fi
 
       # Size against budget on every run, success or failure: a table on the
       # run summary and a warning annotation past 80%. The first sign of the

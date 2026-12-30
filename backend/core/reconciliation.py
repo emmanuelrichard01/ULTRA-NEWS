@@ -189,21 +189,42 @@ class ReconciliationReport:
 
 
 def _recompute_story_full(story: Story, *, update_title_from_medoid: bool = False) -> None:
-    """Atomically recompute all denormalised fields, syndication, centroid, and topics."""
+    """Atomically recompute all denormalised fields, syndication, V7 epistemics, centroid, and topics."""
+    from core.lifecycle import record_story_transition
+    from core.models import StoryStatusEvent
+    from core.services.epistemics import evaluate_story_epistemics
     from core.syndication import refresh_cluster_syndication
 
+    previous_status = story.status
     source_count, independent_count, primary_found = _recount_cluster(story)
     if source_count == 0:
         return
     original_reporting_count = refresh_cluster_syndication(story)
-    earliest = story.articles.order_by("published_date", "id").first()
-    if earliest and earliest.published_date:
-        story.first_seen_at = earliest.published_date
+    epistemic = evaluate_story_epistemics(story)
+    earliest_pub = (
+        story.articles.order_by("published_date", "id")
+        .values_list("published_date", flat=True)
+        .first()
+    )
+    if earliest_pub:
+        story.first_seen_at = earliest_pub
     story.source_count = source_count
     story.independent_count = independent_count
     story.original_reporting_count = original_reporting_count
+    story.belief = float(epistemic["belief"])
+    story.disbelief = float(epistemic["disbelief"])
+    story.uncertainty = float(epistemic["uncertainty"])
+    story.conflict_k = float(epistemic["conflict_k"])
+    story.effective_origins = float(epistemic["effective_origins"])
     story.velocity_score = compute_velocity(independent_count, story.first_seen_at)
-    story.status = compute_tier(independent_count, story.velocity_score, primary_found)
+    story.status = compute_tier(
+        independent_count,
+        story.velocity_score,
+        primary_found,
+        original_reporting_count=original_reporting_count,
+        effective_origins=story.effective_origins,
+        conflict_k=story.conflict_k,
+    )
     recompute_weighted_centroid(story)
 
     update_fields = [
@@ -211,13 +232,22 @@ def _recompute_story_full(story: Story, *, update_title_from_medoid: bool = Fals
         "source_count",
         "independent_count",
         "original_reporting_count",
+        "belief",
+        "disbelief",
+        "uncertainty",
+        "conflict_k",
+        "effective_origins",
         "velocity_score",
         "status",
         "embedding",
         "last_updated_at",
     ]
     if update_title_from_medoid:
-        arts = list(story.articles.select_related("source").order_by("published_date", "id"))
+        arts = list(
+            story.articles.select_related("source")
+            .defer("content", "search_vector")
+            .order_by("published_date", "id")
+        )
         medoid = select_cluster_medoid(arts)
         if medoid and medoid.title and (
             classify_content_kind(story.title) == "digest"
@@ -233,6 +263,24 @@ def _recompute_story_full(story: Story, *, update_title_from_medoid: bool = Fals
     story.save(update_fields=update_fields)
     story.update_primary_source()
     refresh_story_topics(story)
+
+    if story.status != previous_status:
+        if story.status == Story.Status.DEVELOPING:
+            record_story_transition(
+                story,
+                StoryStatusEvent.EventType.DEVELOPING,
+                from_status=previous_status,
+                to_status=story.status,
+                note="Confirmed by 2+ independent origins after cluster reconciliation",
+            )
+        elif story.status == Story.Status.CORROBORATED:
+            record_story_transition(
+                story,
+                StoryStatusEvent.EventType.CORROBORATED,
+                from_status=previous_status,
+                to_status=story.status,
+                note=f"Corroborated by {original_reporting_count} independent origins after reconciliation",
+            )
 
 
 def select_cluster_medoid(articles: list[Article]) -> Article | None:
@@ -335,8 +383,14 @@ def _reconcile_splits(
 
     # Gather all candidate (story, medoid, member) checks for one batched ONNX pass.
     check_items: list[tuple[Story, Article, Article, float]] = []
+    story_remaining: dict[int, int] = {}
     for story in stories:
-        arts = list(story.articles.select_related("source").order_by("published_date", "id"))
+        arts = list(
+            story.articles.select_related("source")
+            .defer("content", "search_vector")
+            .order_by("published_date", "id")
+        )
+        story_remaining[story.id] = len(arts)
         if len(arts) < 2:
             continue
 
@@ -431,11 +485,8 @@ def _reconcile_splits(
             for idx, _, medoid, art, _, _ in llm_candidates[:64]
         ])
 
-    # Track per-story remaining count so we never empty a cluster completely.
-    story_remaining: dict[int, int] = {
-        s.id: s.articles.count() for s in stories
-    }
     touched_stories: dict[int, Story] = {}
+    split_events: dict[int, list[tuple[Article, str, str]]] = {}
 
     for idx, (story, medoid, art, cos, verdict) in enumerate(evaluated):
         if story_remaining.get(story.id, 0) <= 1:
@@ -493,9 +544,11 @@ def _reconcile_splits(
         story_remaining[story.id] -= 1
 
         if not dry_run:
+            prev_status = story.status
             with transaction.atomic():
                 new_story = _create_standalone_story(art)
                 touched_stories[story.id] = story
+                split_events.setdefault(story.id, []).append((art, prev_status, eject_reason))
                 _log_clustering_decision(
                     source="reconciler_split",
                     title_a=medoid.title,
@@ -515,10 +568,21 @@ def _reconcile_splits(
 
     if not dry_run and touched_stories:
         from core.invalidation import invalidate_story
+        from core.lifecycle import record_story_transition
+        from core.models import StoryStatusEvent
 
         for story in touched_stories.values():
             with transaction.atomic():
                 _recompute_story_full(story, update_title_from_medoid=True)
+                for ejected_art, prev_status, reason_str in split_events.get(story.id, []):
+                    record_story_transition(
+                        story,
+                        StoryStatusEvent.EventType.SPLIT,
+                        from_status=prev_status,
+                        to_status=story.status,
+                        trigger_article=ejected_art,
+                        note=f"Reconciler ejected outlier ({reason_str})"[:240],
+                    )
             invalidate_story(story.slug)
 
     return splits, reclassified
@@ -564,7 +628,11 @@ def _reconcile_merges(
     for s in stories:
         if classify_content_kind(s.title, s.summary or "") == "digest":
             continue
-        arts = list(s.articles.select_related("source").order_by("published_date", "id")[:12])
+        arts = list(
+            s.articles.select_related("source")
+            .defer("content", "search_vector")
+            .order_by("published_date", "id")[:12]
+        )
         medoid = select_cluster_medoid(arts)
         if medoid and medoid.content_kind == Article.ContentKind.DIGEST:
             continue
@@ -782,13 +850,24 @@ def _reconcile_merges(
             ))
 
             if not dry_run:
+                from core.lifecycle import record_story_transition
+                from core.models import StoryStatusEvent
+
                 src_slug = src.slug
                 src_title = src.title
                 src_summary = src.summary or ""
+                prev_status = target.status
                 with transaction.atomic():
                     src.articles.update(story=target)
                     src.delete()
                     _recompute_story_full(target, update_title_from_medoid=True)
+                    record_story_transition(
+                        target,
+                        StoryStatusEvent.EventType.MERGED,
+                        from_status=prev_status,
+                        to_status=target.status,
+                        note=f"Merged duplicate cluster '{src_title[:140]}' ({reason[:60]})"[:240],
+                    )
                     _log_clustering_decision(
                         source="reconciler_merge",
                         title_a=target.title,
@@ -904,10 +983,22 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
             embedding__isnull=False,
         )
         .select_related("primary_category", "storyline")
+        .defer("ai_summary", "cascade_dag", "framing_matrix")
         .order_by("-independent_count", "-first_seen_at")[:250]
     )
     stories = [s for s in stories if classify_content_kind(s.title) != "digest"]
     if len(stories) < 2:
+        if not dry_run:
+            retired_ids = list(
+                Storyline.objects.filter(is_active=True).values_list("id", flat=True)
+            )
+            if retired_ids:
+                Story.objects.filter(storyline_id__in=retired_ids).update(storyline=None)
+                Storyline.objects.filter(id__in=retired_ids).update(
+                    is_active=False,
+                    story_count=0,
+                    independent_outlet_count=0,
+                )
         return 0, 0
 
     vecs = []
@@ -1060,11 +1151,25 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
             linked_total += len(group_stories)
 
     # Detach window stories no longer in a cohesive storyline & retire superseded sagas.
+    # Zero `story_count=0` and detach stories on retired storylines so retention
+    # (`core.retention.prune_empty_storylines`) actually reclaims retired rows + vectors.
     window_story_ids = [s.id for s in stories]
     unlinked_ids = [sid for sid in window_story_ids if sid not in linked_story_ids]
     if unlinked_ids:
         Story.objects.filter(id__in=unlinked_ids, storyline__isnull=False).update(storyline=None)
-    Storyline.objects.exclude(id__in=active_ids).filter(is_active=True).update(is_active=False)
+
+    retired_ids = list(
+        Storyline.objects.exclude(id__in=active_ids)
+        .filter(is_active=True)
+        .values_list("id", flat=True)
+    )
+    if retired_ids:
+        Story.objects.filter(storyline_id__in=retired_ids).update(storyline=None)
+        Storyline.objects.filter(id__in=retired_ids).update(
+            is_active=False,
+            story_count=0,
+            independent_outlet_count=0,
+        )
 
     return len(active_ids), linked_total
 
@@ -1092,7 +1197,7 @@ def reconcile_active_clusters(
 
     stories = list(
         Story.objects.filter(first_seen_at__gte=cutoff)
-        .prefetch_related("articles__source")
+        .defer("ai_summary", "cascade_dag", "framing_matrix")
         .order_by("-independent_count", "-first_seen_at")[:400]
     )
     report.stories_inspected = len(stories)
@@ -1111,7 +1216,7 @@ def reconcile_active_clusters(
     if not dry_run and splits:
         stories = list(
             Story.objects.filter(first_seen_at__gte=cutoff)
-            .prefetch_related("articles__source")
+            .defer("ai_summary", "cascade_dag", "framing_matrix")
             .order_by("-independent_count", "-first_seen_at")[:450]
         )
 

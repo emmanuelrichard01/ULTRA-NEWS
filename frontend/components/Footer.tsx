@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { BROWSER_API_URL } from '@/lib/api';
 import { EDITIONS_BY_SLUG, editionHref } from '@/lib/editions';
 import { CATEGORY_MAP } from '@/lib/types';
 import { BrandGlyph } from './BrandMark';
@@ -10,7 +11,7 @@ import FooterWireGlobe from './FooterWireGlobe';
  * Editorial darkroom footer and 3D Global Wire Observatory.
  *
  * Distilled into three calm architectural bands on matte darkroom ink (`#0e0d0c`):
- *   1. Identity, direct Wire Room / MCP 5.0.0 access, and the floating 3D ASCII Earth.
+ *   1. Identity, direct Wire Room / MCP 5.1.0 access, and the floating 3D ASCII Earth.
  *   2. Balanced 4-column directory (Editions, Beats, Transparency, Open Protocol).
  *   3. Inline corroboration scale and honest epistemic colophon.
  */
@@ -30,6 +31,7 @@ const TOPICS = Object.entries(CATEGORY_MAP).map(([slug, info]) => ({
 }));
 
 const TRANSPARENCY_LINKS = [
+  { name: 'Track Record', href: '/track-record' },
   { name: 'Source transparency', href: '/sources' },
   { name: 'Corrections ledger', href: '/corrections' },
   { name: 'Methodology & evals', href: '/methodology' },
@@ -148,12 +150,12 @@ export default function Footer() {
             <ul className="space-y-2.5">
               <li>
                 <Link href="/methodology#mcp" className={linkClass}>
-                  Remote MCP 5.0.0
+                  Remote MCP 5.1.0
                 </Link>
               </li>
               <li>
                 <a
-                  href="https://ultra-news-emc.koyeb.app/api/v1/methodology/evals"
+                  href={`${BROWSER_API_URL}/api/v1/methodology/evals`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={linkClass}

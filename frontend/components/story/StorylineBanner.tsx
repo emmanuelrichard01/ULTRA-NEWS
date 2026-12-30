@@ -23,18 +23,9 @@ export function StorylineBanner({ storyline, siblings }: StorylineBannerProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-data text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[var(--accent)]">
-              Developing Storyline
-            </span>
-            <span className="text-[var(--foreground-subtle)]" aria-hidden="true">·</span>
-            <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
-              {storyline.story_count} separate developments · {storyline.independent_outlet_count} outlets
-            </span>
-          </div>
           <h2
             id="storyline-heading"
-            className="font-display mt-1 text-[22px] leading-snug text-[var(--foreground)] sm:text-[25px]"
+            className="font-display text-[22px] leading-snug text-[var(--foreground)] sm:text-[25px]"
           >
             <Link
               href={`/storyline/${storyline.slug}`}
@@ -43,7 +34,13 @@ export function StorylineBanner({ storyline, siblings }: StorylineBannerProps) {
               {storyline.title}
             </Link>
           </h2>
-          <p className="mt-1 text-[13px] leading-relaxed text-[var(--foreground-muted)]">
+          <p className="font-data mt-1 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+            Developing storyline · {storyline.story_count} separate{' '}
+            {storyline.story_count === 1 ? 'development' : 'developments'} ·{' '}
+            {storyline.independent_outlet_count}{' '}
+            {storyline.independent_outlet_count === 1 ? 'outlet' : 'outlets'}
+          </p>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--foreground-muted)]">
             Each development below keeps its own independent claim ledger and corroboration count.
           </p>
         </div>

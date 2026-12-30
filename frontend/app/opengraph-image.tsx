@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-import { BRAND_BLUE, INK, LogoMark, OG_SIZE, loadOgFonts } from '@/lib/og';
+import { BRAND_BLUE, INK, OG_SIZE, Wordmark, loadOgFonts } from '@/lib/og';
 
 /**
  * The default share card — the home page, and every route without its own.
@@ -34,41 +34,80 @@ export default async function Image() {
           height: '100%',
           padding: '60px 68px',
           background: `radial-gradient(120% 90% at 100% 0%, #1b2a3d 0%, ${INK} 55%)`,
-          color: '#f5f4f0',
+          color: '#f4f1ec',
           fontFamily: 'Sans',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <LogoMark size={52} tile="#1d1f23" />
-          <div style={{ display: 'flex', fontFamily: 'Serif', fontSize: 34, letterSpacing: '-0.02em' }}>
-            Ultra&nbsp;<span style={{ fontStyle: 'italic', color: '#a0a5ae' }}>News</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Wordmark color="#f4f1ec" size={34} tile="#1d1f23" />
+          <div
+            style={{
+              display: 'flex',
+              fontFamily: 'Mono',
+              fontSize: 16,
+              letterSpacing: '0.12em',
+              textTransform: 'uppercase',
+              color: '#a39e96',
+            }}
+          >
+            Independent Wire Ledger
           </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', fontFamily: 'Serif', fontSize: 104, lineHeight: 0.98, letterSpacing: '-0.03em' }}>
-            Every story,
+          <div
+            style={{
+              display: 'flex',
+              fontFamily: 'Serif',
+              fontSize: 108,
+              lineHeight: 0.98,
+              letterSpacing: '-0.03em',
+              color: '#f4f1ec',
+            }}
+          >
+            Every story, counted.
           </div>
-          <div style={{ display: 'flex', fontFamily: 'Serif', fontStyle: 'italic', fontSize: 104, lineHeight: 0.98, letterSpacing: '-0.03em', color: '#a0a5ae' }}>
-            counted.
-          </div>
-          <div style={{ display: 'flex', marginTop: 26, fontSize: 28, color: '#c9ccd2', maxWidth: 820, lineHeight: 1.35 }}>
-            Coverage grouped by event, with the number of independent newsrooms standing behind it.
+          <div
+            style={{
+              display: 'flex',
+              marginTop: 26,
+              fontSize: 28,
+              color: '#c9ccd2',
+              maxWidth: 860,
+              lineHeight: 1.38,
+            }}
+          >
+            Coverage grouped by event, wire reprints collapsed, with the independent newsrooms standing behind it.
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 44 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 44,
+            borderTop: '1px solid #2a2824',
+            paddingTop: 24,
+          }}
+        >
           {DEMO.map((row) => (
             <div key={row.label} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4 }}>
                 {Array.from({ length: 6 }).map((_, i) => (
                   <div
                     key={i}
-                    style={{ width: 6, height: 14 + i * 4, borderRadius: 2, backgroundColor: i < row.filled ? row.color : '#2b2e34' }}
+                    style={{
+                      width: 6,
+                      height: 14 + i * 4,
+                      borderRadius: 2,
+                      backgroundColor: i < row.filled ? row.color : '#2b2e34',
+                    }}
                   />
                 ))}
               </div>
-              <div style={{ display: 'flex', fontFamily: 'Mono', fontSize: 18, color: '#a0a5ae' }}>{row.label}</div>
+              <div style={{ display: 'flex', fontFamily: 'Mono', fontSize: 18, color: '#a39e96' }}>
+                {row.label}
+              </div>
             </div>
           ))}
           <div style={{ display: 'flex', marginLeft: 'auto', width: 14, height: 14, backgroundColor: BRAND_BLUE }} />
@@ -78,3 +117,4 @@ export default async function Image() {
     { ...size, fonts }
   );
 }
+

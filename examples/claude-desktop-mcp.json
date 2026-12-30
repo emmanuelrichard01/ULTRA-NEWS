@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "ultra-news": {
+      "type": "streamable-http",
+      "url": "https://ultra-news-emc.koyeb.app/api/v1/mcp",
+      "headers": {
+        "MCP-Protocol-Version": "2026-07-28"
+      }
+    },
+    "ultra-news-stdio-fallback": {
+      "disabled": true,
+      "command": "python3",
+      "args": [
+        "tools/ultranews-mcp/ultranews_mcp.py"
+      ],
+      "env": {
+        "ULTRANEWS_MCP_URL": "https://ultra-news-emc.koyeb.app/api/v1/mcp"
+      }
+    }
+  }
+}

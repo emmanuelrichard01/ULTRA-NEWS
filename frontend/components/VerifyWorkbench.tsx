@@ -1,15 +1,26 @@
 "use client";
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { EditorialCard, Reveal } from '@/components/EditorialMotion';
 import { ArrowRight, CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import { useGlassPointer } from '@/components/LiquidGlass';
-import ListenButton from '@/components/story/ListenButton';
 import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
+import { EpistemicGauge } from '@/components/story/EpistemicGauge';
+import ListenButton from '@/components/story/ListenButton';
+import { VerificationReceiptTrigger } from '@/components/story/VerificationReceiptModal';
 import VoiceInput from '@/components/VoiceInput';
 import { verifyClaim } from '@/lib/api';
+import { SITE_URL } from '@/lib/site';
 import { relativeTime } from '@/lib/time';
 import type {
   ClaimEvidenceLink,
@@ -18,16 +29,18 @@ import type {
 } from '@/lib/types';
 
 /**
- * Interactive Atomic Claim Verification Workbench (Blueprint §4.4).
+ * Interactive Atomic Claim Verification Workbench.
  *
  * Splits compound headlines into atomic propositions, checks each against
- * independent reporting origins (collapsing wire reprints), separates
- * evidence strength from freshness and coverage completeness, and never
- * labels `not_seen_on_wire` as false.
+ * independent reporting origins (collapsing wire reprints), integrates
+ * Subjective Logic `(b, d, u, K)` epistemic consensus and Ed25519 receipts,
+ * generates shareable Proof Card PNGs, and never labels `not_seen_on_wire`
+ * as false.
  */
 
 const RECENT_STORAGE_KEY = 'ultranews:verify:recent';
 const MAX_RECENT_CHECKS = 5;
+const URL_SYNC_EVENT = 'ultranews:verify-url';
 
 interface RecentCheck {
   claim: string;
@@ -97,6 +110,80 @@ interface DimensionSpec {
   detail: string;
   steps: 0 | 1 | 2 | 3;
   colorVar: string;
+}
+
+// ==========================================================================
+// Client URL & Reduced-Motion Subscriptions (SSR Hydration Safe)
+// ==========================================================================
+
+function readUrlQuery(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = new URLSearchParams(window.location.search).get('q');
+    return typeof raw === 'string' ? raw.slice(0, 500) : '';
+  } catch {
+    return '';
+  }
+}
+
+function subscribeUrlQuery(onStoreChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('popstate', onStoreChange);
+  window.addEventListener(URL_SYNC_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener('popstate', onStoreChange);
+    window.removeEventListener(URL_SYNC_EVENT, onStoreChange);
+  };
+}
+
+function syncVerifyUrl(trimmed: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    const nextUrl = trimmed
+      ? `/verify?q=${encodeURIComponent(trimmed)}`
+      : '/verify';
+    window.history.replaceState(null, '', nextUrl);
+    window.dispatchEvent(new Event(URL_SYNC_EVENT));
+  } catch {
+    // Ignore History API restrictions in sandboxed contexts.
+  }
+}
+
+function readReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return true;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function subscribeReducedMotion(onStoreChange: () => void): () => void {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {};
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mq.addEventListener('change', onStoreChange);
+  return () => mq.removeEventListener('change', onStoreChange);
+}
+
+// ==========================================================================
+// Formatting, Citations & Embed Builders
+// ==========================================================================
+
+function resolveProofHash(res: ClaimVerificationResult): string | null {
+  const raw = res.proof_hash || res.verification_receipt?.proof_hash || '';
+  const clean = raw.replace(/^sha256:/i, '').trim();
+  return clean || null;
+}
+
+function formatShortHash(hash: string | null): string | null {
+  if (!hash) return null;
+  if (hash.length <= 16) return `sha256:${hash}`;
+  return `sha256:${hash.slice(0, 10)}…${hash.slice(-4)}`;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function getStrengthSpec(
@@ -269,56 +356,147 @@ function writeRecentChecks(items: RecentCheck[]) {
   }
 }
 
-function verificationToMarkdown(res: ClaimVerificationResult): string {
+function verificationToMarkdownCitation(
+  res: ClaimVerificationResult,
+  shareUrl: string,
+  pngUrl: string,
+  origin: string
+): string {
+  const overallLabel = (
+    STATUS_STYLE[res.expanded_status] ??
+    STATUS_STYLE[res.verdict] ??
+    STATUS_STYLE.not_seen_on_wire
+  ).label;
+  const proofHash = resolveProofHash(res);
+
   const lines = [
-    `# Claim Verification Dossier`,
+    `# Ultra News · Claim Verification Citation`,
     '',
-    `- **Input claim:** ${res.claim}`,
-    `- **Verdict (legacy):** ${res.verdict}`,
-    `- **Expanded status:** ${res.expanded_status}`,
-    `- **Evidence strength:** ${res.evidence_strength}`,
-    `- **Freshness:** ${res.freshness}`,
-    `- **Coverage completeness:** ${res.coverage_completeness}`,
+    `- **Claim:** ${res.claim}`,
+    `- **Verdict:** ${overallLabel} (\`${res.expanded_status}\` / tier \`${res.verdict}\`)`,
+    `- **Dimensions:** Strength \`${res.evidence_strength}\` · Freshness \`${res.freshness}\` · Coverage \`${res.coverage_completeness}\``,
+  ];
+
+  if (res.epistemic) {
+    lines.push(
+      `- **Subjective Logic (b, u, d, K):** belief \`${res.epistemic.belief.toFixed(2)}\`, uncertainty \`${res.epistemic.uncertainty.toFixed(2)}\`, disbelief \`${res.epistemic.disbelief.toFixed(2)}\`, conflict K \`${res.epistemic.conflict_k.toFixed(2)}\``
+    );
+  }
+  if (proofHash) {
+    const sigSuffix = res.verification_receipt?.signature ? ' (Ed25519 signed)' : '';
+    lines.push(`- **Proof hash:** \`sha256:${proofHash}\`${sigSuffix}`);
+  }
+  lines.push(
     `- **Methodology:** ${res.methodology_version}`,
     `- **Checked at:** ${res.generated_at}`,
+    `- **Audit permalink:** ${shareUrl}`,
+    `- **Proof Card PNG:** ${pngUrl}`,
     '',
     `## Assessment`,
     res.note,
-    '',
-  ];
+    ''
+  );
 
   if (res.syndication_warning) {
     lines.push(`> ${res.syndication_warning}`, '');
   }
 
+  const citedUrls = new Map<string, { outlet: string; origin: string; stance: string }>();
+
   if (res.sub_claims.length > 0) {
     lines.push(`## Atomic Sub-Claims (${res.sub_claims.length})`);
-    res.sub_claims.forEach((sc, i) => {
+    res.sub_claims.forEach((sc) => {
       lines.push(
-        `${i + 1}. **[${sc.expanded_status}]** ${sc.text} (${sc.independence_group_count} independent reporting origin${sc.independence_group_count === 1 ? '' : 's'}, strength: ${sc.evidence_strength})`
+        `- **[${sc.expanded_status}]** ${sc.text} (${sc.independence_group_count} independent reporting origin${sc.independence_group_count === 1 ? '' : 's'}, strength: ${sc.evidence_strength})`
       );
       for (const ev of sc.evidence_sample ?? []) {
-        lines.push(`   - [${ev.stance}] **${ev.outlet}** (${ev.origin}) — ${ev.span_excerpt || ev.url}`);
+        if (ev.url && !citedUrls.has(ev.url)) {
+          citedUrls.set(ev.url, {
+            outlet: ev.outlet,
+            origin: ev.is_syndicated
+              ? `wire reprint${ev.wire_credit ? ` (${ev.wire_credit})` : ''}`
+              : ev.origin,
+            stance: ev.stance,
+          });
+        }
+        const excerptPart = ev.span_excerpt ? ` — “${ev.span_excerpt}”` : '';
+        lines.push(
+          `  - [${ev.stance}] [${ev.outlet}](${ev.url}) (${ev.origin})${excerptPart}`
+        );
       }
     });
     lines.push('');
   }
 
+  if (citedUrls.size > 0) {
+    lines.push(`## Cited Source URLs`);
+    for (const [url, meta] of citedUrls.entries()) {
+      lines.push(`- [${meta.outlet}](${url}) — ${meta.stance}, ${meta.origin}`);
+    }
+    lines.push('');
+  }
+
   if (res.related_matches.length > 0) {
-    lines.push(`## Matched Wire Clusters`);
+    lines.push(`## Matched Wire Room Stories`);
     for (const m of res.related_matches) {
+      const orig = m.original_reporting_count ?? m.independent_count;
       lines.push(
-        `- **${m.title}** — ${m.independent_count} publishers (${m.original_reporting_count ?? m.independent_count} original) · /story/${m.slug}`
+        `- [${m.title}](${origin}/story/${m.slug}) — ${m.independent_count} publishers (${orig} original)`
       );
     }
     lines.push('');
   }
 
   if (res.limitations.length > 0) {
-    lines.push(`## Limitations`);
+    lines.push(`## Epistemic Limitations`);
     for (const lim of res.limitations) lines.push(`- ${lim}`);
   }
   return lines.join('\n');
+}
+
+function buildEmbeddableHtmlSnippet(
+  res: ClaimVerificationResult,
+  shareUrl: string,
+  pngUrl: string
+): string {
+  const overallLabel = (
+    STATUS_STYLE[res.expanded_status] ??
+    STATUS_STYLE[res.verdict] ??
+    STATUS_STYLE.not_seen_on_wire
+  ).label;
+  const proofHash = resolveProofHash(res);
+  const shortHash = formatShortHash(proofHash);
+  const primaryMatch = res.lead_match ?? res.related_matches[0] ?? null;
+  const maxSubOrigins = res.sub_claims.reduce(
+    (max, sc) => Math.max(max, sc.independence_group_count || 0),
+    0
+  );
+  const originCount =
+    primaryMatch?.original_reporting_count ??
+    primaryMatch?.independent_count ??
+    maxSubOrigins;
+
+  const escapedClaim = escapeHtml(res.claim);
+  const escapedLabel = escapeHtml(overallLabel);
+  const escapedShareUrl = escapeHtml(shareUrl);
+  const escapedPngUrl = escapeHtml(pngUrl);
+  const metaParts = [
+    `Verdict: ${escapedLabel}`,
+    `${originCount} independent ${originCount === 1 ? 'origin' : 'origins'}`,
+    ...(shortHash ? [escapeHtml(shortHash)] : []),
+  ];
+
+  return [
+    `<figure style="margin:0;max-width:640px;border:1px solid #ded9cf;border-radius:12px;overflow:hidden;background:#f6f4f0;font-family:system-ui,-apple-system,sans-serif;color:#141210;">`,
+    `  <a href="${escapedShareUrl}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;color:inherit;">`,
+    `    <img src="${escapedPngUrl}" alt="Ultra News Verification Proof Card: ${escapedLabel} — ${escapedClaim}" width="1200" height="630" style="display:block;width:100%;height:auto;border-bottom:1px solid #ded9cf;" loading="lazy" />`,
+    `  </a>`,
+    `  <figcaption style="padding:10px 14px;font-size:12px;line-height:1.45;color:#57524b;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;">`,
+    `    <span>${metaParts.join(' · ')}</span>`,
+    `    <a href="${escapedShareUrl}" target="_blank" rel="noopener noreferrer" style="color:#17557f;text-decoration:underline;">Inspect audit on Ultra News</a>`,
+    `  </figcaption>`,
+    `</figure>`,
+  ].join('\n');
 }
 
 function buildVerdictNarration(res: ClaimVerificationResult): string {
@@ -381,61 +559,6 @@ function buildVerdictNarration(res: ClaimVerificationResult): string {
   return parts.join(' ');
 }
 
-function buildProofCardText(res: ClaimVerificationResult, shareUrl: string): string {
-  const overallLabel = (
-    STATUS_STYLE[res.expanded_status] ??
-    STATUS_STYLE[res.verdict] ??
-    STATUS_STYLE.not_seen_on_wire
-  ).label;
-  const primaryMatch = res.lead_match ?? res.related_matches[0] ?? null;
-  const maxSubOrigins = res.sub_claims.reduce(
-    (max, sc) => Math.max(max, sc.independence_group_count || 0),
-    0
-  );
-  const originCount =
-    primaryMatch?.original_reporting_count ??
-    primaryMatch?.independent_count ??
-    maxSubOrigins;
-  const reprints = primaryMatch?.wire_reprints ?? 0;
-  const outlets = primaryMatch?.outlets?.slice(0, 5) ?? [];
-
-  const lines = [
-    `ULTRA NEWS · FORENSIC PROOF CARD`,
-    `Verdict: ${overallLabel.toUpperCase()}`,
-    `Dimensions: Strength ${res.evidence_strength} · Freshness ${res.freshness} · Coverage ${res.coverage_completeness}`,
-    `Claim: “${res.claim}”`,
-  ];
-
-  if (originCount > 0) {
-    lines.push(
-      `Reporting origins: ${originCount} independent${reprints > 0 ? ` (${reprints} wire reprint${reprints === 1 ? '' : 's'} collapsed)` : ''}`
-    );
-  }
-  if (outlets.length > 0) {
-    lines.push(`Cited outlets: ${outlets.join(', ')}`);
-  }
-  if (res.note?.trim()) {
-    lines.push(`Assessment: ${res.note.trim()}`);
-  }
-  if (res.sub_claims.length > 1) {
-    lines.push(
-      `Atomic split (${res.sub_claims.length}): ` +
-        res.sub_claims
-          .map((sc, i) => {
-            const label = (
-              STATUS_STYLE[sc.expanded_status] ??
-              STATUS_STYLE[sc.status] ??
-              STATUS_STYLE.not_seen_on_wire
-            ).label;
-            return `#${i + 1} ${label} (${sc.independence_group_count} orig)`;
-          })
-          .join(' · ')
-    );
-  }
-  lines.push(`Audit link: ${shareUrl}`);
-  return lines.join('\n');
-}
-
 function downloadText(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -445,6 +568,473 @@ function downloadText(filename: string, content: string, mime: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// ==========================================================================
+// Stageshow Token-Native Interactive Verification Preview (Idle State)
+// ==========================================================================
+
+interface SpecimenBeat {
+  id: 'input' | 'collapse' | 'epistemic' | 'proof';
+  shortLabel: string;
+  stageBadge: string;
+  durationMs: number;
+}
+
+const SPECIMEN_BEATS: readonly SpecimenBeat[] = [
+  {
+    id: 'input',
+    shortLabel: 'Input Claim',
+    stageBadge: 'Decomposing atomic propositions',
+    durationMs: 3000,
+  },
+  {
+    id: 'collapse',
+    shortLabel: 'Wire Collapse',
+    stageBadge: '6 dispatches → 4 independent origins',
+    durationMs: 3200,
+  },
+  {
+    id: 'epistemic',
+    shortLabel: 'Corroboration & Conflict K',
+    stageBadge: 'Subjective Logic tri-mass scored',
+    durationMs: 3400,
+  },
+  {
+    id: 'proof',
+    shortLabel: 'Ed25519 Signed Proof',
+    stageBadge: 'Corroborated · RFC 9162 proof sealed',
+    durationMs: 4200,
+  },
+] as const;
+
+const SPECIMEN_CLAIM =
+  'ECB held its deposit rate at 2.5% while eurozone services inflation eased to 3.1%';
+
+const SPECIMEN_ORIGINS = [
+  { domain: 'ecb.europa.eu', name: 'ECB', role: 'Primary release', lag: 't=0' },
+  { domain: 'reuters.com', name: 'Reuters', role: 'Wire origin', lag: '+4m' },
+  { domain: 'ft.com', name: 'Financial Times', role: 'Independent', lag: '+19m' },
+  { domain: 'bbci.co.uk', name: 'BBC News', role: 'Independent', lag: '+31m' },
+] as const;
+
+const SPECIMEN_WIRE_REPRINTS = [
+  { domain: 'euronews.com', name: 'Euronews' },
+  { domain: 'france24.com', name: 'France 24' },
+];
+
+function VerificationStageshowPreview({
+  sampleClaim,
+  onTryLive,
+}: {
+  sampleClaim?: string;
+  onTryLive?: (claim: string) => void;
+}) {
+  const hatchId = useId();
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    readReducedMotion,
+    () => true
+  );
+
+  // Poster frame is Beat 4 (index 3) so SSR, thumbnails, and reduced-motion
+  // visitors immediately see the full completed verification story.
+  const [beatIndex, setBeatIndex] = useState(3);
+  const [paused, setPaused] = useState(false);
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const [hasStartedCycle, setHasStartedCycle] = useState(false);
+
+  // When motion is allowed, transition calmly into Beat 1 shortly after mount
+  // so visitors watch the 4-beat progression unfold with clear causality.
+  useEffect(() => {
+    if (reducedMotion || paused || hasStartedCycle) return;
+    const starter = window.setTimeout(() => {
+      setBeatIndex(0);
+      setHasStartedCycle(true);
+    }, 900);
+    return () => window.clearTimeout(starter);
+  }, [reducedMotion, paused, hasStartedCycle]);
+
+  useEffect(() => {
+    if (reducedMotion || paused || hoverPaused || !hasStartedCycle) return;
+    const activeBeat = SPECIMEN_BEATS[beatIndex] ?? SPECIMEN_BEATS[3];
+    const timer = window.setTimeout(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setBeatIndex((prev) => (prev + 1) % SPECIMEN_BEATS.length);
+    }, activeBeat.durationMs);
+    return () => window.clearTimeout(timer);
+  }, [beatIndex, reducedMotion, paused, hoverPaused, hasStartedCycle]);
+
+  const effectiveBeat = reducedMotion && !hasStartedCycle ? 3 : beatIndex;
+  const activeSpec = SPECIMEN_BEATS[effectiveBeat] ?? SPECIMEN_BEATS[3];
+  const showCollapse = effectiveBeat >= 1;
+  const showEpistemic = effectiveBeat >= 2;
+  const showProof = effectiveBeat >= 3;
+
+  const handleSelectBeat = (idx: number) => {
+    setHasStartedCycle(true);
+    setPaused(true);
+    setBeatIndex(idx);
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      handleSelectBeat((idx + 1) % SPECIMEN_BEATS.length);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      handleSelectBeat((idx - 1 + SPECIMEN_BEATS.length) % SPECIMEN_BEATS.length);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Interactive verification pipeline preview"
+      onMouseEnter={() => setHoverPaused(true)}
+      onMouseLeave={() => setHoverPaused(false)}
+      onFocus={() => setHoverPaused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setHoverPaused(false);
+        }
+      }}
+      className="mt-8 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)]"
+    >
+      {/* Top Specimen Instrument Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)]/55 px-4 py-2.5 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+            Audit specimen
+          </span>
+          <span className="font-data text-[10px] text-[var(--border-strong)]" aria-hidden="true">
+            /
+          </span>
+          <div
+            role="tablist"
+            aria-label="Verification pipeline stages"
+            className="flex flex-wrap items-center gap-1"
+          >
+            {SPECIMEN_BEATS.map((beat, idx) => {
+              const active = effectiveBeat === idx;
+              const passed = effectiveBeat > idx;
+              return (
+                <button
+                  key={beat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSelectBeat(idx)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] transition-[border-color,background-color,color] duration-[160ms] ease-[var(--ease-out)] motion-reduce:transition-none ${
+                    active
+                      ? 'border-[var(--foreground)] bg-[var(--surface-elevated)] font-medium text-[var(--foreground)]'
+                      : passed
+                        ? 'border-[var(--border)] bg-transparent text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                        : 'border-transparent bg-transparent text-[var(--foreground-subtle)] hover:border-[var(--border)] hover:text-[var(--foreground-muted)]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-[160ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+                    style={{
+                      backgroundColor: active
+                        ? idx === 1
+                          ? 'var(--signal-amber)'
+                          : 'var(--verified-teal)'
+                        : passed
+                          ? 'var(--verified-teal)'
+                          : 'var(--border-strong)',
+                    }}
+                  />
+                  <span>{beat.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!reducedMotion && (
+            <button
+              type="button"
+              onClick={() => {
+                setHasStartedCycle(true);
+                setPaused((v) => !v);
+              }}
+              aria-pressed={paused}
+              className="font-data rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-0.5 text-[10.5px] text-[var(--foreground-muted)] transition-[border-color,color] duration-[150ms] ease-[var(--ease-out)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+            >
+              {paused ? 'Resume' : 'Pause'}
+            </button>
+          )}
+          {sampleClaim && onTryLive && (
+            <button
+              type="button"
+              onClick={() => onTryLive(sampleClaim)}
+              className="font-data inline-flex items-center gap-1 text-[10.5px] text-[var(--accent)] hover:underline"
+            >
+              <span>Run live check</span>
+              <ArrowRight size={10} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Two-Column Archival Dossier Stage (Collapses Cleanly on Mobile) */}
+      <div className="grid grid-cols-1 divide-y divide-[var(--border)] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+        {/* Left Canvas: Claim -> Atomic Split -> Wire Collapse */}
+        <div className="min-w-0 p-4 sm:p-6 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-data inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rounded-full transition-colors duration-[180ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+                style={{
+                  backgroundColor: showProof
+                    ? 'var(--verified-teal)'
+                    : showEpistemic
+                      ? 'var(--verified-teal)'
+                      : showCollapse
+                        ? 'var(--signal-amber)'
+                        : 'var(--foreground-subtle)',
+                }}
+              />
+              {activeSpec.stageBadge}
+            </span>
+            <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+              2 propositions
+            </span>
+          </div>
+
+          <p className="font-display mt-2.5 text-[clamp(1.25rem,1.4vw+0.78rem,1.62rem)] leading-[1.2] text-[var(--foreground)]">
+            “{SPECIMEN_CLAIM}”
+          </p>
+
+          {/* Beat 1+: Atomic Propositions */}
+          <div className="mt-4 space-y-2 border-t border-[var(--border)] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)]/65 px-3 py-2">
+              <span className="text-[13px] text-[var(--foreground)]">
+                ECB held its deposit rate at 2.5%
+              </span>
+              <span
+                className={`font-data shrink-0 rounded-full border px-2 py-0.5 text-[10px] tabular-nums transition-[border-color,background-color,color] duration-[200ms] ease-[var(--ease-out)] motion-reduce:transition-none ${
+                  showEpistemic
+                    ? 'border-[var(--verified-teal)]/40 bg-[var(--verified-teal)]/10 text-[var(--verified-teal)]'
+                    : showCollapse
+                      ? 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-transparent text-[var(--foreground-subtle)]'
+                }`}
+              >
+                {showEpistemic
+                  ? 'Corroborated · b 0.88'
+                  : showCollapse
+                    ? '4 independent origins'
+                    : 'Atomic split'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)]/65 px-3 py-2">
+              <span className="text-[13px] text-[var(--foreground)]">
+                Eurozone services inflation eased to 3.1%
+              </span>
+              <span
+                className={`font-data shrink-0 rounded-full border px-2 py-0.5 text-[10px] tabular-nums transition-[border-color,background-color,color] duration-[200ms] ease-[var(--ease-out)] motion-reduce:transition-none ${
+                  showEpistemic
+                    ? 'border-[var(--signal-amber)]/45 bg-[var(--signal-amber)]/10 text-[var(--signal-amber)]'
+                    : showCollapse
+                      ? 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-transparent text-[var(--foreground-subtle)]'
+                }`}
+              >
+                {showEpistemic
+                  ? 'Hedged · K 0.09'
+                  : showCollapse
+                    ? '2 origins · 1 hedged'
+                    : 'Atomic split'}
+              </span>
+            </div>
+          </div>
+
+          {/* Beat 2+: Independent Origins vs Collapsed Wire Reprints */}
+          <div
+            className="mt-4 border-t border-[var(--border)] pt-4 transition-[opacity,transform] duration-[240ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+            style={{
+              opacity: showCollapse ? 1 : 0.32,
+              transform: showCollapse ? 'translateY(0)' : 'translateY(3px)',
+            }}
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+                Independent origins
+              </span>
+              <span className="font-data text-[10.5px] tabular-nums text-[var(--signal-amber)]">
+                {showCollapse ? '2 syndicated reprints collapsed → Reuters' : 'Awaiting provenance'}
+              </span>
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {SPECIMEN_ORIGINS.map((desk) => (
+                <span
+                  key={desk.domain}
+                  className="font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--background)]/75 px-2.5 py-1 text-[11px] text-[var(--foreground)]"
+                >
+                  <SourceLogo domain={desk.domain} name={desk.name} size="xs" />
+                  <span>{desk.name}</span>
+                  <span className="text-[10px] text-[var(--foreground-subtle)]">{desk.lag}</span>
+                </span>
+              ))}
+
+              <span className="font-data inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--signal-amber)]/55 bg-[var(--signal-amber)]/8 px-2.5 py-1 text-[10.5px] text-[var(--signal-amber)]">
+                <SourceLogoStack
+                  sources={SPECIMEN_WIRE_REPRINTS}
+                  max={2}
+                  size="xs"
+                  showOverflow={false}
+                  ringClassName="ring-1 ring-[var(--surface-elevated)]"
+                />
+                <span>2 wire reprints collapsed</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Telemetry Rail: Subjective Logic (b, u, d, K) + Ed25519 Receipt */}
+        <div className="flex min-w-0 flex-col justify-between gap-5 bg-[var(--surface)]/30 p-4 sm:p-6 lg:col-span-5">
+          {/* Beat 3+: Tri-Mass Subjective Logic Simplex & Conflict K */}
+          <div
+            className="transition-[opacity,transform] duration-[240ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+            style={{
+              opacity: showEpistemic ? 1 : 0.34,
+              transform: showEpistemic ? 'translateY(0)' : 'translateY(3px)',
+            }}
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+                Consensus simplex (b, u, d)
+              </span>
+              <span className="font-data text-[11px] font-medium text-[var(--verified-teal)]">
+                {showEpistemic ? 'Corroborated' : 'Pending'}
+              </span>
+            </div>
+
+            <div className="mt-2.5">
+              <svg
+                viewBox="0 0 320 12"
+                preserveAspectRatio="none"
+                className="block h-3 w-full overflow-hidden rounded-[3px] border border-[var(--border-strong)]"
+                role="img"
+                aria-label={
+                  showEpistemic
+                    ? 'Specimen Subjective Logic consensus: belief 0.81, uncertainty 0.14, disbelief 0.05'
+                    : 'Specimen Subjective Logic consensus awaiting evidence'
+                }
+              >
+                <defs>
+                  <pattern
+                    id={hatchId}
+                    width="6"
+                    height="6"
+                    patternUnits="userSpaceOnUse"
+                    patternTransform="rotate(45)"
+                  >
+                    <rect width="6" height="6" fill="var(--surface)" />
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="6"
+                      stroke="var(--border-strong)"
+                      strokeWidth="1.4"
+                    />
+                  </pattern>
+                </defs>
+                <rect x="0" y="0" width="320" height="12" fill={`url(#${hatchId})`} />
+                <g
+                  className="origin-left transition-transform duration-[280ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+                  style={{ transform: showEpistemic ? 'scaleX(1)' : 'scaleX(0.01)' }}
+                >
+                  <rect x="0" y="0" width="259" height="12" fill="var(--verified-teal)" />
+                  <rect x="304" y="0" width="16" height="12" fill="var(--wire-red)" />
+                </g>
+              </svg>
+            </div>
+
+            <div className="font-data mt-2.5 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+              <div>
+                <span className="block text-[9.5px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
+                  Belief b
+                </span>
+                <span className="font-semibold text-[var(--verified-teal)]">
+                  {showEpistemic ? '0.81' : '0.00'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
+                  Unverified u
+                </span>
+                <span className="font-semibold text-[var(--foreground)]">
+                  {showEpistemic ? '0.14' : '1.00'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-[9.5px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
+                  Contradicted d
+                </span>
+                <span className="font-semibold text-[var(--wire-red)]">
+                  {showEpistemic ? '0.05' : '0.00'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 border-l-2 border-[var(--signal-amber)] bg-[var(--background)]/70 py-1.5 pl-2.5 pr-2">
+              <p className="font-data text-[10.5px] leading-relaxed text-[var(--foreground-muted)]">
+                <strong className="font-semibold text-[var(--signal-amber)]">Conflict K = 0.09</strong>{' '}
+                — flash vs final services figure hedged by 1 desk; belief discounted rather than averaged away.
+              </p>
+            </div>
+          </div>
+
+          {/* Beat 4: Cryptographic Ed25519 Signed Proof Ledger */}
+          <div
+            className="border-t border-[var(--border)] pt-4 transition-[opacity,transform] duration-[240ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+            style={{
+              opacity: showProof ? 1 : 0.34,
+              transform: showProof ? 'translateY(0)' : 'translateY(3px)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+                Ed25519 verification receipt
+              </span>
+              <span className="font-data inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--verified-teal)]">
+                {showProof && <CheckIcon size={10} />}
+                <span>{showProof ? 'Verified' : 'Unsealed'}</span>
+              </span>
+            </div>
+
+            <div className="font-data mt-2 space-y-1 text-[11px] tabular-nums text-[var(--foreground-muted)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--foreground-subtle)]">Merkle proof</span>
+                <code className="text-[var(--foreground)]">sha256:4c91e7a0…9b3d</code>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--foreground-subtle)]">Signature</span>
+                <span className="text-[var(--foreground)]">RFC 9162 · Ed25519</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--foreground-subtle)]">Unseen rule</span>
+                <span className="text-[var(--foreground-subtle)]">not_seen_on_wire ≠ false</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ==========================================================================
+// Result Instruments
+// ==========================================================================
 
 function DimensionCards({ result }: { result: ClaimVerificationResult }) {
   const [armed, setArmed] = useState(false);
@@ -468,7 +1058,7 @@ function DimensionCards({ result }: { result: ClaimVerificationResult }) {
       {cards.map((card, cardIdx) => (
         <div
           key={card.id}
-          className="min-w-0 py-3.5 sm:px-4 sm:py-4 first:pt-3.5 sm:first:pl-0 last:pb-3.5 sm:last:pr-0"
+          className="min-w-0 py-3.5 first:pt-3.5 last:pb-3.5 sm:px-4 sm:py-4 sm:first:pl-0 sm:last:pr-0"
         >
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
@@ -493,7 +1083,7 @@ function DimensionCards({ result }: { result: ClaimVerificationResult }) {
           >
             {[0, 1, 2].map((stepIdx) => {
               const active = stepIdx < card.steps;
-              const delayMs = cardIdx * 65 + stepIdx * 55;
+              const delayMs = cardIdx * 55 + stepIdx * 45;
               return (
                 <span
                   key={stepIdx}
@@ -501,9 +1091,9 @@ function DimensionCards({ result }: { result: ClaimVerificationResult }) {
                 >
                   {active && (
                     <span
-                      className="block h-full rounded-[2px] transition-[width,opacity] duration-[420ms] ease-[var(--ease-out)]"
+                      className="block h-full w-full origin-left rounded-[2px] transition-[transform,opacity] duration-[280ms] ease-[var(--ease-out)] motion-reduce:transition-none"
                       style={{
-                        width: armed ? '100%' : '12%',
+                        transform: armed ? 'scaleX(1)' : 'scaleX(0.15)',
                         opacity: armed ? 1 : 0.35,
                         transitionDelay: `${delayMs}ms`,
                         backgroundColor: `var(${card.colorVar})`,
@@ -871,8 +1461,8 @@ function CompoundClaimStrip({
   );
 }
 
-function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number }) {
-  const [open, setOpen] = useState(index === 0);
+function SubClaimRow({ sub, defaultOpen }: { sub: VerificationSubClaim; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const style =
     STATUS_STYLE[sub.expanded_status] ?? STATUS_STYLE[sub.status] ?? STATUS_STYLE.not_seen_on_wire;
   const evidence = sub.evidence_sample ?? [];
@@ -886,9 +1476,6 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rank-numeral !text-[1.25rem]" aria-hidden="true">
-              {String(index + 1).padStart(2, '0')}
-            </span>
             <span
               className={`font-data inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${style.badge}`}
             >
@@ -949,6 +1536,10 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
           {sub.text}
         </p>
 
+        {sub.epistemic && (
+          <EpistemicGauge opinion={sub.epistemic} variant="compact" className="mt-2.5" />
+        )}
+
         {evidence.length > 0 && open && (
           <ul className="mt-3.5 space-y-2.5 border-t border-[var(--border)] pt-3.5">
             {evidence.map((ev, i) => (
@@ -1005,28 +1596,46 @@ function SubClaimRow({ sub, index }: { sub: VerificationSubClaim; index: number 
   );
 }
 
+// ==========================================================================
+// Main VerifyWorkbench Component
+// ==========================================================================
+
 interface VerifyWorkbenchProps {
   initialQuery?: string;
   examples: { label: string; claim: string }[];
 }
 
 export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyWorkbenchProps) {
+  const urlQuery = useSyncExternalStore(
+    subscribeUrlQuery,
+    readUrlQuery,
+    () => initialQuery.slice(0, 500)
+  );
+
   const [claim, setClaim] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ClaimVerificationResult | null>(null);
-  const [copiedProof, setCopiedProof] = useState(false);
-  const [copiedMd, setCopiedMd] = useState(false);
+
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedMd, setCopiedMd] = useState(false);
+  const [copiedEmbed, setCopiedEmbed] = useState(false);
+  const [downloadingPng, setDownloadingPng] = useState(false);
+  const [showCardPreview, setShowCardPreview] = useState(false);
+
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [recentChecks, setRecentChecks] = useState<RecentCheck[]>([]);
   const [compoundFilter, setCompoundFilter] = useState<CompoundBucket | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastTriggeredQueryRef = useRef<string>('');
+  const checkSeqRef = useRef<number>(0);
+
   const buttonPointer = useGlassPointer<HTMLButtonElement>();
-  const proofPointer = useGlassPointer<HTMLButtonElement>();
   const linkPointer = useGlassPointer<HTMLButtonElement>();
+  const pngPointer = useGlassPointer<HTMLButtonElement>();
   const mdPointer = useGlassPointer<HTMLButtonElement>();
+  const embedPointer = useGlassPointer<HTMLButtonElement>();
   const jsonPointer = useGlassPointer<HTMLButtonElement>();
 
   // Hydrate recent checks strictly after mount to avoid SSR hydration mismatches.
@@ -1034,68 +1643,78 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     setRecentChecks(readRecentChecks());
   }, []);
 
-  const runCheck = async (text: string) => {
-    const trimmed = text.trim();
-    if (trimmed.length < 3) {
-      setError('Enter a headline or factual claim (at least 3 characters).');
-      return;
-    }
-    setClaim(trimmed);
-    setLoading(true);
-    setError(null);
-    setCompoundFilter(null);
-    setCopiedProof(false);
-    setCopiedMd(false);
-    setCopiedLink(false);
-
-    if (typeof window !== 'undefined') {
-      try {
-        window.history.replaceState(null, '', '/verify?q=' + encodeURIComponent(trimmed));
-      } catch {
-        // Ignore History API restrictions in sandboxed contexts.
+  const runCheck = useCallback(
+    async (text: string, options: { syncUrl?: boolean } = {}) => {
+      const { syncUrl = true } = options;
+      const trimmed = text.trim();
+      if (trimmed.length < 3) {
+        setError('Enter a headline or factual claim (at least 3 characters).');
+        return;
       }
-    }
 
-    try {
-      const data = await verifyClaim(trimmed, 5);
-      setResult(data);
-      const entry: RecentCheck = {
-        claim: trimmed,
-        status: data.expanded_status || data.verdict,
-        strength: data.evidence_strength,
-      };
-      setRecentChecks((prev) => {
-        const key = trimmed.toLowerCase();
-        const next = [entry, ...prev.filter((item) => item.claim.toLowerCase() !== key)].slice(
-          0,
-          MAX_RECENT_CHECKS
-        );
-        writeRecentChecks(next);
-        return next;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to verify claim right now.');
-    } finally {
-      setLoading(false);
-    }
-  };
+      const seq = ++checkSeqRef.current;
+      lastTriggeredQueryRef.current = trimmed;
 
+      setClaim(trimmed);
+      setLoading(true);
+      setError(null);
+      setCompoundFilter(null);
+      setCopiedLink(false);
+      setCopiedMd(false);
+      setCopiedEmbed(false);
+      setShowCardPreview(false);
+
+      if (syncUrl) {
+        syncVerifyUrl(trimmed);
+      }
+
+      try {
+        const data = await verifyClaim(trimmed, 5);
+        if (seq !== checkSeqRef.current) return;
+        setResult(data);
+        const entry: RecentCheck = {
+          claim: trimmed,
+          status: data.expanded_status || data.verdict,
+          strength: data.evidence_strength,
+        };
+        setRecentChecks((prev) => {
+          const key = trimmed.toLowerCase();
+          const next = [entry, ...prev.filter((item) => item.claim.toLowerCase() !== key)].slice(
+            0,
+            MAX_RECENT_CHECKS
+          );
+          writeRecentChecks(next);
+          return next;
+        });
+      } catch (err) {
+        if (seq !== checkSeqRef.current) return;
+        setError(err instanceof Error ? err.message : 'Unable to verify claim right now.');
+      } finally {
+        if (seq === checkSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Sync `?q=` on initial mount and on browser Back/Forward navigation.
   useEffect(() => {
-    if (initialQuery.trim().length >= 3) {
-      void runCheck(initialQuery);
+    const target = (urlQuery || initialQuery).trim();
+    if (target.length >= 3 && target !== lastTriggeredQueryRef.current) {
+      void runCheck(target, { syncUrl: false });
     }
-    // Only auto-run once when arriving via `/verify?q=...`
-  }, [initialQuery]);
+  }, [urlQuery, initialQuery, runCheck]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runCheck(claim);
+    void runCheck(claim, { syncUrl: true });
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      if (!loading) void runCheck(claim);
+      if (!loading) void runCheck(claim, { syncUrl: true });
     }
   };
 
@@ -1145,20 +1764,55 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     }
   };
 
-  const handleCopyProofCard = async () => {
-    if (!result || typeof window === 'undefined') return;
-    const targetClaim = (result.claim || claim).trim();
-    const shareUrl = `${window.location.origin}/verify?q=${encodeURIComponent(targetClaim)}`;
-    const proof = buildProofCardText(result, shareUrl);
-    if (await copyTextSafe(proof)) {
-      setCopiedProof(true);
-      setTimeout(() => setCopiedProof(false), 1800);
+  const resolveShareUrls = () => {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : SITE_URL;
+    const targetClaim = (result?.claim || claim).trim();
+    const encoded = encodeURIComponent(targetClaim);
+    return {
+      origin,
+      shareUrl: `${origin}/verify?q=${encoded}`,
+      pngUrl: `${origin}/api/og/verify?q=${encoded}`,
+      pngDownloadPath: `/api/og/verify?q=${encoded}&download=1`,
+    };
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!result) return;
+    const { shareUrl } = resolveShareUrls();
+    if (await copyTextSafe(shareUrl)) {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
     }
   };
 
-  const handleCopyMd = async () => {
+  const handleDownloadProofPng = async () => {
+    if (!result || downloadingPng) return;
+    const { pngDownloadPath } = resolveShareUrls();
+    setDownloadingPng(true);
+    try {
+      const res = await fetch(pngDownloadPath);
+      if (!res.ok) throw new Error(`PNG fetch failed (${res.status})`);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = 'ultra-news-proof-card.png';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch {
+      window.open(pngDownloadPath, '_blank', 'noopener,noreferrer');
+    } finally {
+      setDownloadingPng(false);
+    }
+  };
+
+  const handleCopyMdCitation = async () => {
     if (!result) return;
-    const md = verificationToMarkdown(result);
+    const { origin, shareUrl, pngUrl } = resolveShareUrls();
+    const md = verificationToMarkdownCitation(result, shareUrl, pngUrl, origin);
     if (await copyTextSafe(md)) {
       setCopiedMd(true);
       setTimeout(() => setCopiedMd(false), 1800);
@@ -1167,13 +1821,13 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
     }
   };
 
-  const handleCopyShareLink = async () => {
-    if (!result || typeof window === 'undefined') return;
-    const targetClaim = (result.claim || claim).trim();
-    const shareUrl = `${window.location.origin}/verify?q=${encodeURIComponent(targetClaim)}`;
-    if (await copyTextSafe(shareUrl)) {
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyEmbedHtml = async () => {
+    if (!result) return;
+    const { shareUrl, pngUrl } = resolveShareUrls();
+    const snippet = buildEmbeddableHtmlSnippet(result, shareUrl, pngUrl);
+    if (await copyTextSafe(snippet)) {
+      setCopiedEmbed(true);
+      setTimeout(() => setCopiedEmbed(false), 1800);
     }
   };
 
@@ -1215,6 +1869,11 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
   );
 
   const resultKey = result ? `${result.claim}-${result.generated_at}` : 'idle';
+  const resultProofHash = result ? resolveProofHash(result) : null;
+  const resultShortHash = formatShortHash(resultProofHash);
+  const resultPngRelativeUrl = result
+    ? `/api/og/verify?q=${encodeURIComponent((result.claim || claim).trim())}`
+    : '';
 
   return (
     <div className="mt-6 min-w-0">
@@ -1224,7 +1883,6 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
           onSubmit={handleSubmit}
           className="glass-surface relative overflow-hidden rounded-[20px] border border-[var(--glass-border-strong)]"
         >
-
           <div className="p-4 sm:p-5">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="claim-input" className="eyebrow">
@@ -1256,7 +1914,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                 )}
                 <VoiceInput
                   onTranscript={setClaim}
-                  onFinal={(text) => void runCheck(text)}
+                  onFinal={(text) => void runCheck(text, { syncUrl: true })}
                   className="!h-7 !w-7"
                 />
               </div>
@@ -1273,7 +1931,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
               onChange={(e) => setClaim(e.target.value)}
               onKeyDown={handleTextareaKeyDown}
               placeholder="Paste a headline, breaking alert, or compound statement — e.g. Central bank held rates steady while inflation fell for a third straight month"
-              className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)]/80 px-3.5 py-3 text-[15.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] transition-[border-color,box-shadow] duration-[160ms] ease-[var(--ease-out)] focus:border-[var(--accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/25 sm:text-[16px]"
+              className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)]/80 px-3.5 py-3 text-[15.5px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--foreground-subtle)] transition-[border-color] duration-[160ms] ease-[var(--ease-out)] focus:border-[var(--accent)] focus:outline-none sm:text-[16px]"
             />
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1328,7 +1986,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                 key={ex.label}
                 type="button"
                 disabled={loading}
-                onClick={() => void runCheck(ex.claim)}
+                onClick={() => void runCheck(ex.claim, { syncUrl: true })}
                 data-cursor="verify"
                 className="glass-control font-data group inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-left text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] disabled:opacity-50"
               >
@@ -1358,7 +2016,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                   type="button"
                   disabled={loading}
                   aria-current={isCurrent ? 'true' : undefined}
-                  onClick={() => void runCheck(item.claim)}
+                  onClick={() => void runCheck(item.claim, { syncUrl: true })}
                   title={`${item.claim} — ${style.label} (${item.strength})`}
                   className={`font-data inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-[border-color,background-color,color] duration-[160ms] ease-[var(--ease-out)] disabled:opacity-60 ${
                     isCurrent
@@ -1397,9 +2055,20 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
         </div>
       )}
 
+      {/* Idle Stageshow Verification Preview before first claim is checked */}
+      {!result && !loading && (
+        <VerificationStageshowPreview
+          sampleClaim={examples[0]?.claim}
+          onTryLive={(sample) => void runCheck(sample, { syncUrl: true })}
+        />
+      )}
+
       {/* Initial forensic loading skeleton before first verdict lands */}
       {loading && !result && (
-        <div aria-busy="true" className="mt-7 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/60 p-5 sm:p-6">
+        <div
+          aria-busy="true"
+          className="mt-7 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/60 p-5 sm:p-6"
+        >
           <p className="font-data text-[11px] uppercase tracking-[0.09em] text-[var(--accent)]">
             Decomposing atomic propositions &amp; checking wire origins…
           </p>
@@ -1415,7 +2084,7 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
         </div>
       )}
 
-      {/* ========================================= 3-Second Forensic Verdict Stage */}
+      {/* ========================================= Forensic Verdict Stage */}
       {result && overallStyle && (
         <section
           key={resultKey}
@@ -1428,9 +2097,8 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
               className="[&:active>.editorial-card-surface]:!transform-none [&:hover>.editorial-card-surface]:!transform-none"
               surfaceClassName="overflow-hidden"
             >
-    
               <div className="p-5 sm:p-7">
-                {/* 1. Unmistakable Status Badge + Methodology + Studio Audio & Proof Card Actions */}
+                {/* 1. Epistemic Verdict Pill + Receipt Trigger + Studio Audio */}
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -1457,11 +2125,18 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                     </div>
                     <p className="font-data text-[10.5px] text-[var(--foreground-subtle)]">
                       {result.methodology_version}
+                      {resultShortHash ? ` · ${resultShortHash}` : ''}
                     </p>
                   </div>
 
-                  {/* Action Toolbar: Studio Audio + One-Click Proof Card + Exports */}
                   <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                    {(result.verification_receipt || result.lead_match?.slug) && (
+                      <VerificationReceiptTrigger
+                        receipt={result.verification_receipt}
+                        slug={result.verification_receipt ? undefined : result.lead_match?.slug}
+                        title={result.claim}
+                      />
+                    )}
                     {verdictNarration && (
                       <span data-cursor="listen" className="inline-flex max-w-full">
                         <ListenButton
@@ -1473,37 +2148,98 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                         />
                       </span>
                     )}
+                  </div>
+                </div>
+
+                {/* 2. Plain-English Verdict Lead */}
+                <p className="font-display mt-4 break-words text-[clamp(1.3rem,1.5vw+0.78rem,1.72rem)] leading-[1.26] text-[var(--foreground)]">
+                  {result.note}
+                </p>
+
+                {result.syndication_warning && (
+                  <p className="mt-3.5 border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/8 px-3.5 py-2 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                    {result.syndication_warning}
+                  </p>
+                )}
+
+                {/* 3. Subjective Logic Epistemic Consensus & Conflict Gauge (when present) */}
+                {result.epistemic && (
+                  <div className="mt-5 border-t border-[var(--border)] pt-5">
+                    <EpistemicGauge opinion={result.epistemic} variant="dossier" />
+                  </div>
+                )}
+
+                {/* 4. 3-Dimension Epistemic Telemetry */}
+                <DimensionCards result={result} />
+
+                {/* 5. Proportional Stance Bar (Supports / Attributes / Contradicts) */}
+                <EvidenceBalanceGauge result={result} />
+
+                {/* 6. Proof Card Sharing & Citation Bar */}
+                <div className="mt-5 border-t border-[var(--border)] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+                      Proof card &amp; citations
+                    </span>
                     <button
                       type="button"
-                      onClick={() => void handleCopyProofCard()}
-                      data-cursor="copy"
-                      data-cursor-label={copiedProof ? 'Copied' : 'Proof Card'}
-                      {...proofPointer}
-                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[var(--foreground)]"
+                      onClick={() => setShowCardPreview((v) => !v)}
+                      aria-expanded={showCardPreview}
+                      className="font-data text-[10.5px] text-[var(--accent)] hover:underline"
                     >
-                      {copiedProof && <CheckIcon size={11} className="text-[var(--verified-teal)]" />}
-                      <span>{copiedProof ? 'Copied proof card' : 'Copy proof card'}</span>
+                      {showCardPreview ? 'Hide PNG preview' : 'Preview proof card PNG'}
                     </button>
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => void handleCopyShareLink()}
                       data-cursor="copy"
                       {...linkPointer}
-                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[var(--foreground)]"
                     >
-                      {copiedLink ? <CheckIcon size={11} className="text-[var(--verified-teal)]" /> : <LinkIcon size={11} />}
-                      <span>{copiedLink ? 'Copied' : 'Link'}</span>
+                      {copiedLink ? (
+                        <CheckIcon size={11} className="text-[var(--verified-teal)]" />
+                      ) : (
+                        <LinkIcon size={11} />
+                      )}
+                      <span>{copiedLink ? 'Proof link copied' : 'Copy proof link'}</span>
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => void handleCopyMd()}
+                      disabled={downloadingPng}
+                      onClick={() => void handleDownloadProofPng()}
+                      {...pngPointer}
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] disabled:opacity-60"
+                    >
+                      <DownloadIcon size={11} />
+                      <span>{downloadingPng ? 'Rendering PNG…' : 'Download Proof Card PNG'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyMdCitation()}
                       data-cursor="copy"
                       {...mdPointer}
-                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
                     >
                       {copiedMd && <CheckIcon size={11} className="text-[var(--verified-teal)]" />}
-                      <span>{copiedMd ? 'Copied MD' : 'MD'}</span>
+                      <span>{copiedMd ? 'Markdown copied' : 'Copy Markdown citation'}</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyEmbedHtml()}
+                      data-cursor="copy"
+                      {...embedPointer}
+                      className="glass-control font-data inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                    >
+                      {copiedEmbed && <CheckIcon size={11} className="text-[var(--verified-teal)]" />}
+                      <span>{copiedEmbed ? 'HTML snippet copied' : 'Copy HTML embed'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() =>
@@ -1520,38 +2256,31 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                       <span>JSON</span>
                     </button>
                   </div>
+
+                  {showCardPreview && resultPngRelativeUrl && (
+                    <div className="mt-3.5 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-sunken)]">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- dynamic PNG route preview */}
+                      <img
+                        src={resultPngRelativeUrl}
+                        alt={`Shareable Ultra News Verification Proof Card for ${result.claim}`}
+                        width={1200}
+                        height={630}
+                        className="block aspect-[1200/630] w-full object-cover"
+                      />
+                    </div>
+                  )}
                 </div>
-
-                {/* 2. Plain-English Verdict Lead (immediate 3-second clarity) */}
-                <p className="font-display mt-4 break-words text-[clamp(1.3rem,1.5vw+0.78rem,1.72rem)] leading-[1.26] text-[var(--foreground)]">
-                  {result.note}
-                </p>
-
-                {result.syndication_warning && (
-                  <p className="mt-3.5 border-l-2 border-[var(--signal-amber)] bg-[var(--signal-amber)]/8 px-3.5 py-2 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
-                    {result.syndication_warning}
-                  </p>
-                )}
-
-                {/* 3. Animated 3-Dimension Epistemic Gauges */}
-                <DimensionCards result={result} />
-
-                {/* 4. Proportional Stance Bar (Supports / Attributes / Contradicts) */}
-                <EvidenceBalanceGauge result={result} />
               </div>
             </EditorialCard>
           </Reveal>
 
-          {/* Expandable Atomic Sub-Claim Breakdown Cards */}
+          {/* Expandable Atomic Sub-Claim Breakdown Cards (no eyebrow kicker, no decorative 01..0N) */}
           {result.sub_claims.length > 0 && (
             <div className="border-t border-[var(--border)] pt-7">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <div>
-                  <p className="eyebrow">Atomic proposition breakdown</p>
-                  <h2 className="text-display-md font-display mt-1 text-[var(--foreground)]">
-                    Each claim, evaluated separately
-                  </h2>
-                </div>
+                <h2 className="text-display-md font-display text-[var(--foreground)]">
+                  Each claim, evaluated separately
+                </h2>
                 <span className="font-data text-[11.5px] tabular-nums text-[var(--foreground-subtle)]">
                   {result.sub_claims.length}{' '}
                   {result.sub_claims.length === 1 ? 'proposition' : 'propositions'}
@@ -1566,23 +2295,22 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
                 />
               )}
 
-              <ol className="mt-4 space-y-3">
+              <ul className="mt-4 space-y-3">
                 {visibleSubClaims.map(({ sc, originalIndex }) => (
                   <SubClaimRow
                     key={`${sc.text}-${originalIndex}`}
                     sub={sc}
-                    index={originalIndex}
+                    defaultOpen={originalIndex === 0}
                   />
                 ))}
-              </ol>
+              </ul>
             </div>
           )}
 
-          {/* Matched Wire Room Story Clusters */}
+          {/* Matched Wire Room Story Clusters (no eyebrow kicker above H2) */}
           {result.related_matches.length > 0 && (
             <div className="border-t border-[var(--border)] pt-7">
-              <p className="eyebrow">Matched Wire Room clusters</p>
-              <h2 className="text-display-md font-display mt-1 text-[var(--foreground)]">
+              <h2 className="text-display-md font-display text-[var(--foreground)]">
                 Underlying stories in the archive
               </h2>
               <ul className="mt-4 grid gap-3.5 sm:grid-cols-2">
@@ -1643,7 +2371,9 @@ export default function VerifyWorkbench({ initialQuery = '', examples }: VerifyW
           {/* Epistemic Limitations & Caveats */}
           {result.limitations.length > 0 && (
             <div className="border-t border-[var(--border)] pt-6">
-              <p className="eyebrow mb-2.5">Limitations &amp; epistemic boundaries</p>
+              <h3 className="font-data mb-2.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
+                Limitations &amp; epistemic boundaries
+              </h3>
               <ul className="space-y-1.5 text-[13px] text-[var(--foreground-muted)]">
                 {result.limitations.map((lim, i) => (
                   <li key={i} className="flex gap-2">

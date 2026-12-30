@@ -61,6 +61,11 @@ const nextConfig: NextConfig = {
   // Don't advertise the framework version.
   poweredByHeader: false,
 
+  // Guarantee blocking, complete SSR HTML (never streaming B:0/hidden S:0 shells)
+  // for search engines, social unfurlers, CLI tools, and AI agent crawlers.
+  htmlLimitedBots:
+    /Googlebot|Bingbot|Applebot|DuckDuckBot|DuckAssistBot|YandexBot|Baiduspider|Grok|xAI|GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|Anthropic|PerplexityBot|Perplexity-User|Meta-ExternalAgent|Bytespider|Amazonbot|CCBot|Cohere-ai|Twitterbot|facebookexternalhit|LinkedInBot|Slackbot|Discordbot|WhatsApp|TelegramBot|curl|Wget|HTTPie|python-httpx|python-requests/i,
+
   // The social cards (opengraph-image.tsx) read their fonts from disk with
   // fs, which the bundler cannot trace from an import. Without this, the
   // font files are missing from the deployed function and every card that is

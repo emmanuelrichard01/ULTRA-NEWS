@@ -1,108 +1,251 @@
-# ULTRA-NEWS v5 — System Architecture
+# ULTRA-NEWS V7 — System Architecture, Epistemic Calculus & Capacity Engineering
 
-> Reflects `main` HEAD (`methodology_version: "evidence-graph-v1"`, `MCP 5.0.0`). Where a constant or performance bound was chosen by measurement, the reproducible command is named — re-run it rather than taking prose on faith.
-
----
-
-## 1. Architectural Thesis
-
-Most news aggregators and AI news assistants collapse at three structural fault lines:
-
-1. **Article-level feeds confuse volume with verification.** Ten outlets reprinting one Associated Press wire dispatch look like ten independent confirmations unless syndication lineage is collapsed before counting.
-2. **Official statements masquerade as corroborated facts.** When a ministry or corporate spokesperson issues a press release and four newsrooms quote it, the underlying claim still rests on a single interested-party origin (`primary_source_only = true`).
-3. **Ungrounded AI chat fabricates certainty.** Standard RAG over raw articles lets one heavily covered event dominate context slots, blends unconfirmed rumors with corroborated consensus, and treats absence from the index as proof of falsehood.
-
-**ULTRA-NEWS's core architectural bet:** the primary database entity is a **`Story`** (a real-world event cluster) decomposed into atomic **`StoryClaim`** propositions linked via traceable **`ClaimEvidence`** spans, where every corroboration metric counts **independent reporting origins** rather than raw articles or syndicated mirrors.
+> Reflects `main` HEAD (`methodology_version: "evidence-graph-v1"`, `epistemic_methodology: "subjective-logic-abf-cbf-v1"`, `receipt_schema: "ultranews-receipt-v1"`, `MCP 5.1.0`). Every constant, mathematical invariant, and memory/storage bound in this document corresponds directly to production code and reproducible verification commands.
 
 ---
 
-## 2. End-to-End v5 Pipeline Architecture
+## 1. Architectural Thesis & Clean Domain Boundary
+
+News intelligence systems fail systematically along three structural axes:
+
+1. **Volume-for-verification confusion:** Article-centric feeds treat ten syndicated reprints of one Associated Press dispatch, two conglomerate sibling outlets, or three secondary "as first reported by" blog summaries as independent confirmations.
+2. **Zadeh's paradox & official-statement inflation:** Treating four newsrooms quoting one government press briefing as corroborated fact (`primary_source_only = true`) inflates single-party claims, while normalizing conflicting evidence by $1 - K$ conceals active factual disputes behind artificial certainty.
+3. **Opaque, unverifiable server authority:** Typical RAG pipelines emit unsigned prose, apply black-box partisan slant labels that falsely penalize short RSS/paywalled excerpts for "omitting" deep-body entities, and render absence from their index as proof of falsehood.
+
+**ULTRA-NEWS V7** enforces two foundational architectural invariants:
+
+- **Story & Atomic Claim Ontology:** The primary persisted unit is a **`Story`** (a real-world atomic event cluster, optionally linked into a macro multi-day **`Storyline`** saga) decomposed into **`StoryClaim`** propositions backed by **`ClaimEvidence`** spans and chronological **`StoryStatusEvent`** lifecycle transitions.
+- **Zero-ORM Pure Functional Kernels:** All four frontier verification engines — **Hierarchical Subjective Logic** (`core/services/epistemics.py`), **Directed Information Cascade DAG** (`core/cascade.py`), **Length-Guarded Framing & Omission JSD** (`core/services/framing.py`), and **Ed25519 + RFC 9162 Merkle Receipts** (`core/services/crypto_receipt.py`) — are pure Python domain modules with **zero Django ORM imports** and **zero hidden clock or network reads**. Thin boundary adapters translate projected Postgres rows into immutable domain dataclasses, enabling deterministic unit testing, keyless offline operation, and independent cross-language re-implementation in Rust, Go, and TypeScript WebCrypto.
+
+---
+
+## 2. End-to-End V7 System Architecture
 
 ```mermaid
 flowchart TD
-    subgraph ING["1. Ingestion & Immutable Versioning (hourly CI / Celery)"]
-        FEEDS["56 Monitored Feeds (45 Newsrooms + 11 Tier-0 Primary)"]
+    subgraph ING["1. Global Ingestion & Streaming Guard (hourly CI / Celery)"]
+        FEEDS["103 Monitored Feeds (95 Domains, 92 Parent Orgs, 34 Jurisdictions)"]
         SSRF["SSRF Guard + URL Canonicalizer (core/url_safety.py)"]
-        FETCH["Conditional GET (ETag / 304) + Trafilatura + nh3"]
-        GUARD["Interstitial Filter + Non-Latin UNK Guard"]
-        VER["Article + RawDocument + Immutable ArticleVersion"]
-        FEEDS --> SSRF --> FETCH --> GUARD --> VER
+        FETCH["Conditional GET (ETag / 304) + Post-304 URL Index Check"]
+        STREAM["4 MiB Streaming HTML Cutoff + Shared lxml DOM + Trafilatura + nh3"]
+        VER["Article (content='') + RawDocument (3d) + Lazy ArticleVersion"]
+        FEEDS --> SSRF --> FETCH --> STREAM --> VER
     end
 
-    subgraph CLU["2. V6 Hybrid Event-Resolution & Graph Reconciliation"]
-        EMB["fastembed BAAI/bge-small-en-v1.5 (384d CPU, Title-Weighted Hygiene)"]
-        HNSW["Stage-1 Hybrid Recall: Story HNSW + Article Max-Sim HNSW + GIN FTS"]
-        V2["Stage-2 Verifier: Digest/Modality Guards, Written Numbers, ONNX Cross-Encoder"]
-        V3["Stage-3 Narrow-Band Batched LLM Judge (Gemini 3.5 Flash-Lite, ~3-5% pairs)"]
-        V4["Stage-4 Post-Hoc Graph Reconciler: Splits, Complete-Linkage Merges, Storylines"]
+    subgraph CLU["2. V6 4-Stage Hybrid Event Resolution & Storyline Graph"]
+        EMB["fastembed BAAI/bge-small-en-v1.5 (384d CPU, threads=2, Content Hygiene)"]
+        HNSW["Stage-1 Hybrid Recall (Story HNSW + Article Max-Sim HNSW + GIN FTS)"]
+        V2["Stage-2 Deterministic Frame Guards + ONNX Cross-Encoder (CI Runners)"]
+        V3["Stage-3 Narrow-Band Batched LLM Judge (Gemini 3.5 Flash-Lite)"]
+        V4["Stage-4 Post-Hoc Graph Reconciler (Splits, Complete-Linkage Merges, Storylines)"]
         EMB --> HNSW --> V2 --> V3 --> V4
     end
 
-    subgraph EVID["3. Lineage, Atomic Claims & Synthesis"]
-        SYN["Syndication Collapse: PSL Domain + Wire Datelines + Shingles >= 0.45"]
-        CLAIMS["Atomic Claim Graph: StoryClaim + ClaimEvidence + Sensitive Caps"]
-        TOPIC["Dual-Signal Topic Vote + Materialized 12h Momentum + Trust Graph"]
-        BRIEF["Structured AI Brief + BriefingSnapshot (LLM Preset or Extractive)"]
-        SYN --> CLAIMS --> TOPIC --> BRIEF
+    subgraph FORENSIC["3. V7 Causal Lineage, Subjective Logic, Framing & Crypto Core"]
+        DAG["Directed Cascade DAG (Cross-Outlet Attribution, ext: Virtual Nodes, Quote-Stripped 5-Grams)"]
+        SL["Hierarchical Subjective Logic (Shafer Discount -> ABF -> CBF + Exact Dempster K)"]
+        FRM["Length-Guarded Framing Engine (Headline+80w vs >=200w JSD_2 + Interval Spread)"]
+        LIFE["Living StoryStatusEvent Trajectory + Tier Gate (orig >= 3 or eff >= 2.6, K < 0.35)"]
+        RCPT["Signed Receipt Builder (ultranews-receipt-v1: RFC 8785 JCS + RFC 9162 Merkle + Ed25519)"]
+        DAG --> SL --> FRM --> LIFE --> RCPT
     end
 
     subgraph AUDIO["4. Studio Broadcast Audio Pipeline"]
-        SCRIPT["Spoken Normalization (strip citations, expand currencies/acronyms)"]
-        TTS["TTS Auto Chain: Gemini 3.8 Flash TTS -> Kokoro-82M ONNX Fallback"]
-        MASTER["FFmpeg Mastering (80Hz HPF, -16 LUFS, 64kbps Mono MP3 + Chapters)"]
-        R2["Cloudflare R2 Audio CDN Worker (HTTP 206 Seeking, 48h Prune)"]
-        SCRIPT --> TTS --> MASTER --> R2
+        SCRIPT["Spoken Normalization (strip citations, expand currencies and units)"]
+        TTS["Neural TTS Failover (Gemini 3.8 Flash TTS -> Kokoro-82M ONNX CPU)"]
+        MASTER["FFmpeg Mastering (80Hz HPF, -16 LUFS, 64kbps Mono MP3 + Sample Chapters)"]
+        R2A["Cloudflare R2 Audio CDN Worker (HTTP 206 Seeking, 48h Prune)"]
+        SCRIPT --> TTS --> MASTER --> R2A
     end
 
-    subgraph SRV["5. Multi-Surface Serving & Distribution"]
-        PG[("PostgreSQL 16 + pgvector + CorpusState")]
-        API["Django Ninja API (Koyeb 512MB, ETag, Rate Limits)"]
-        WEB["Next.js 16 App Router ISR (Vercel)"]
-        MCP["Remote MCP 5.0.0 (Streamable HTTP /api/v1/mcp + Stdio)"]
-        ASK["Wire Room v2 SSE (/api/v1/ask: 4 Modes + Inline Verify)"]
-        DIST["Edition/Topic/Watchlist/Podcast RSS + AlertDelivery Webhooks"]
+    subgraph SRV["5. Edge Shield, Multi-Surface Serving & 5-Runtime Verification"]
+        PG[("PostgreSQL 16 + pgvector + CorpusState + BriefingSnapshot")]
+        API["Django Ninja v7 API (Koyeb 512 MB, .defer() Projections, Vary: Accept)"]
+        SHIELD["Cloudflare Edge Shield Worker (300+ PoP SWR + R2 Cold Failover + sub-1ms Verify)"]
+        WEB["Next.js 16 Static ISR (Vercel) + Browser WebCrypto Receipt Audit"]
+        MCP["Remote MCP 5.1.0 (2026-07-28, 17 Tools, 7 Resources, 5 Prompts) + Agent .md"]
+        SSE["Coalesced Shared-Snapshot Postgres SSE (/api/v1/stream, Last-Event-ID)"]
+        HOOK["Standard Webhooks HMAC-SHA256 + DNS-SSRF Guard + Watchlist/Podcast RSS"]
+        POLY["Offline Polyglot Verifiers: Rust ultranews-proof (870 KB) + Go 1.24 wirectl + SDKs"]
     end
 
     VER --> EMB
-    V4 --> SYN
-    BRIEF --> SCRIPT
-    BRIEF --> PG
-    R2 --> PG
+    V4 --> DAG
+    LIFE --> SCRIPT
+    RCPT --> PG
+    R2A --> PG
     PG --> API
-    API --> WEB
-    API --> MCP
-    API --> ASK
-    API --> DIST
+    API --> SHIELD
+    API --> SSE
+    API --> HOOK
+    SHIELD --> WEB
+    SHIELD --> MCP
+    RCPT --> POLY
 ```
 
-### Technology Stack
+### Technology Stack & Module Depth Rationale
 
 | Layer | Implementation | Architectural Rationale |
 | :--- | :--- | :--- |
-| **API & Transport** | Django 5 + Django Ninja (`/api/v1/*`) + ASGI | Typed schemas, OpenAPI docs, native async SSE streaming for `/ask`, zero DRF serialization overhead. |
-| **Database & Vector** | PostgreSQL 16 + `pgvector` (`HnswIndex`) | Single ACID store for relational evidence graph, 384d vector ANN search, GIN full-text search, and cross-process coordination (`CorpusState`). |
-| **Embeddings** | `fastembed` (`BAAI/bge-small-en-v1.5`, 384d, ONNX CPU) | Zero per-article API spend; pre-warmed at ASGI start (`config/asgi.py`); empirically outperformed 768d/1024d models on same-event separation (`manage.py benchmark_embeddings`). |
-| **Sanitization** | `nh3` (Rust HTML sanitizer) + `trafilatura` | Eliminates stored XSS; combined with `is_interstitial_text()` to block HTTP 200-OK DataDome/CAPTCHA/ad-blocker walls. |
-| **LLM Synthesis** | Pluggable presets (`groq`, `cerebras`, `openrouter`, `gemini`, `openai`, `ollama`, `none`) | Per-model fallback chains; keyless extractive mode is a first-class operational mode, not a crash path. |
-| **Broadcast Audio** | Gemini 3.8 Flash TTS → Kokoro-82M ONNX → FFmpeg → Cloudflare R2 | Synthesized once per snapshot (`BriefingSnapshot.cache_key`) or story script hash; $0 CDN egress via Cloudflare Worker (`workers/audio-cdn/`). |
-| **Frontend** | Next.js 16 App Router (RSC + ISR + Liquid Glass UI) | Static/ISR HTML with zero `<main>` CSR bailouts, pure-SVG data visualizations (`EvidenceConstellation`, `CoverageCadence`, `EditionIntelligenceHeader`), tag-based revalidation. |
-| **MCP Server** | Native stateless JSON-RPC 2.0 (`core/mcp.py` + `api/mcp_http.py`) | Zero external MCP SDK runtime dependencies; supports Streamable HTTP (`2025-03-26` & `2024-11-05`) and local stdio (`manage.py run_mcp` / `tools/ultranews-mcp/ultranews_mcp.py`). |
+| **API & Streaming** | Django 5 + `EdgeCachedNinjaAPI` (`/api/v1/*`) + ASGI | Explicit route-level edge `Cache-Control` + `Vary: Accept` (`application/json` vs `text/markdown`), native async generators for `/stream` and `/ask`. |
+| **Relational + Vector Store** | PostgreSQL 16 + `pgvector` (`HnswIndex`, `m=16`, `ef_construction=64`) | Single ACID store unifying evidence graph, 384d HNSW ANN search, GIN lexical search, monotonic `StoryStatusEvent` SSE cursors, and `CorpusState` generation invalidation. |
+| **Embeddings** | `fastembed` (`BAAI/bge-small-en-v1.5`, 384d, ONNX CPU, `threads=2`) | Zero per-article API spend; pre-warmed at ASGI boot; bounded to 2 threads to eliminate OpenMP arena bloat inside 512 MB containers. |
+| **Ingestion & Sanitization** | `httpx.stream` (`4 MiB` cutoff) + shared `lxml` DOM + `trafilatura` + `nh3` | Eliminates stored XSS, DataDome/CAPTCHA 200-OK interstitial poisoning, and multi-parse DOM memory spikes on large HTML pages. |
+| **Epistemic & Forensic Core** | Pure-Python `epistemics.py`, `cascade.py`, `framing.py`, `crypto_receipt.py` | Zero LLM calls, zero ORM coupling, deterministic across architectures, verifiable offline. |
+| **Edge Resilience** | Cloudflare Workers (`workers/edge-shield/`, `workers/audio-cdn/`) + R2 | Cuts Neon/Koyeb read egress by `>90%`, serves `STALE-R2-FALLBACK` snapshots during origin cold starts or maintenance, and verifies Ed25519 receipts at the edge in `<1 ms`. |
+| **Frontend** | Next.js 16 App Router (Pure Static ISR + `proxy.ts` Markdown negotiation) | Zero `searchParams` SSR bailouts on public pages, zero third-party charting bloat (100% pure archival SVG), in-browser WebCrypto Ed25519 verification. |
+| **Polyglot Verifiers & SDKs** | Rust (`rust/ultranews-proof`), Go 1.24 (`go/wirectl`), TS & Python (`sdk/`) | Eliminates single-server trust: `#![forbid(unsafe_code)]` Rust audits both Ed25519/Merkle proofs and Subjective Logic math; zero-dep Go probes 103 feeds and bridges stdio MCP `5.1.0`. |
 
 ---
 
-## 3. Evidence Graph v5 Data Model
+## 3. Verification & Epistemic Pipeline Deep-Dive
 
-All relational, vector, revision, claim, snapshot, and alert-delivery state lives in PostgreSQL 16 (`backend/core/models.py`):
+```mermaid
+flowchart TD
+    IN["Clustered Story Articles + RawDocument Full Prose"]
+    ATTR["Cascade Signal 1: Explicit Attribution & Outbound Links (Overrides Clock Skew -> ext: Virtual Origins)"]
+    SHING["Cascade Signal 2 & 3: Quote-Stripped Asymmetric 5-Gram Containment + 12 Wire Agency Datelines"]
+    CONTRA["Scoped Contradiction Detector (Entity Overlap + Masked Defense Idioms + Disjoint Numeric Spread > 15%)"]
+    DISC["4-Factor Shafer Discount: alpha = min(0.95, alpha_class * alpha_cascade * alpha_org * alpha_rel)"]
+    ABF["Intra-Group Fusion: Idempotent Averaging Belief Fusion (ABF Collapses Wire Copies & Citation Chains)"]
+    CBF["Inter-Group Fusion: Order-Invariant Cumulative Belief Fusion (CBF) -> (b, d, u)"]
+    CONF["Exact O(|G|) Binary-Frame Dempster Conflict Mass K (No 1-K Normalization; Zadeh-Paradox Immune)"]
+    GATE["Single Non-Primary Ceiling (b <= 0.55, u >= 0.45) + Corroborated Tier Gate (K < 0.35)"]
+    FRAME["Length-Guarded Framing Matrix (Headline+80w Universal vs >=200w Full-Body Entity JSD_2 & Hedging)"]
+    MERKLE["RFC 9162 Domain-Separated SHA-256 Merkle Tree (Articles + Claims + Epistemics + Coverage Health)"]
+    ED["RFC 8785 JCS Canonical Payload + Ed25519 Signature -> ultranews-receipt-v1"]
+
+    IN --> ATTR --> SHING --> CONTRA --> DISC --> ABF --> CBF --> CONF --> GATE
+    IN --> FRAME --> MERKLE
+    GATE --> MERKLE --> ED
+```
+
+### 3.1 Global & Tier-0 Primary Source Registry (`backend/core/source_registry.py`)
+
+Audited totals across `SOURCES` and `SOURCE_METADATA_BY_DOMAIN`:
+
+- **103 live feeds · 95 independent `publisher_domain`s · 92 distinct `parent_organization`s · 34 countries/jurisdictions** (`32` ISO alpha-2 national codes plus `EU` and `UN`).
+- **Breakdown by Editorial Role (`source_role`):**
+  - **Wire Services (`5`):** AP News (`apnews.com`), Reuters (`reuters.com`), UPI World News (`upi.com`), Yonhap News Agency (`yna.co.kr`), Anadolu Agency (`aa.com.tr`).
+  - **Tier-0 Primary Institutions (`23`):** Federal Reserve, SEC, ECB (`ecb.europa.eu`), European Commission (`ec.europa.eu`), Bank of England, Bank of Japan, UK Government (`gov.uk`), BIS, United Nations, WTO, IAEA, WHO, NASA, ESA, U.S. State Dept, U.S. FDA, Google DeepMind, Hugging Face, OpenAI, Anthropic, NVIDIA, Meta, Cloudflare.
+  - **Major Global Newsrooms (`23`):** BBC, The Guardian, NYT, Washington Post, Financial Times, Al Jazeera, France 24, DW, Le Monde, El País, Euronews, The Globe and Mail, NPR, CBS, NBC, ABC News, Sky News, The Hindu, CNA, Sydney Morning Herald.
+  - **Specialist Publications (`24`):** The Economist, ProPublica, STAT News, Rest of World, Semafor, 404 Media, Science (AAAS), Inside Climate News, MIT Technology Review, Ars Technica, Wired, The Verge, TechCrunch, Politico, Axios, New Scientist, ScienceDaily, Phys.org, TechCabal, Nairametrics.
+  - **Regional Newsrooms (`28`):** Spanning West/East/Southern/Central Africa, MENA, South/East/Southeast Asia, Eastern Europe/Balkans, Latin America, and Oceania.
+- **Breakdown by Geographic Region (`region`):**
+  - **Americas:** `37` (including **3** dedicated Latin America regional desks: MercoPress `UY`, Buenos Aires Times `AR`, The Rio Times `BR`)
+  - **Europe:** `20`
+  - **Global:** `14`
+  - **Africa:** `12` across **6 countries** (`NG`, `ZA`, `KE`, `GH`, `CG`, `FR`)
+  - **Asia:** `11`
+  - **Middle East:** `6`
+  - **Oceania:** `3`
+- **Identity & Freshness Safeguards:** Registrable domains are resolved offline via a bundled Public Suffix List snapshot (`tldextract` with `suffix_list_urls=()`, plus explicit `publisher_domain` overrides where single-publisher mirrors or compound institutional domains like `ecb.europa.eu` vs `ec.europa.eu` require disambiguation). `manage.py validate_sources --max-age-days 30` and `wirectl probe` reject HTTP-200 frozen feeds whose newest entry exceeds the staleness horizon.
+
+### 3.2 V6 Four-Stage Hybrid Event Resolution & Two-Level `Storyline` Ontology
+
+Single-threshold embedding cosine similarity fails in the `[0.62, 0.88)` overlap band, either splitting vocabulary-divergent paraphrases or falsely merging distinct same-country disasters. V6 (`core/clustering.py`, `core/event_verifier.py`, `core/services/event_judge.py`, `core/reconciliation.py`) resolves events through four stages:
+
+1. **Content Hygiene & Publisher-Weighted Centroids:** Isolates multi-topic roundups (`digest`, `live_blog`, `gallery`, `commentary`) from single-event clusters, strips boilerplate prefixes, and weights Story centroids by independent publisher group rather than raw article volume.
+2. **Stage-1 Hybrid Recall:** Union of `pgvector` HNSW Story centroid search (`ef_search=100`, `hnsw.iterative_scan=strict_order`), Article Max-Sim HNSW search, and Postgres GIN full-text recall (`Article.search_vector`).
+3. **Stage-2 Deterministic Frame Guards + ONNX Cross-Encoder:** Enforces non-Latin `[UNK]` guards, written-number normalization (`forty-one` → `num:41`), mutually exclusive physical/monetary event frames (`aviation_crash` vs `road_crash`, `rate_hold` vs `rate_hike` vs `rate_cut`) even above `0.85` cosine, and CPU ONNX Cross-Encoder reranking (`Xenova/ms-marco-MiniLM-L-12-v2` on 7 GB CI runners; disabled on 512 MB Koyeb).
+4. **Stage-3 Batched LLM Judge & Stage-4 Graph Reconciliation:** Uncertain-band pairs batch up to 16 per JSON call to `gemini-3.5-flash-lite` (`same_event | same_storyline | unrelated`). Post-batch `reconcile_clusters` executes Pass 1 medoid outlier splits, Pass 2 complete-linkage merges (`>= 0.78` floor), and Pass 3 **`Storyline`** assembly (`/storyline/[slug]`), linking multi-day sagas without merging atomic claim ledgers. Retired inactive storylines zero `story_count=0` and detach stories cleanly for retention pruning.
+
+Measured on the 72-pair + 3-wave B-Cubed CI benchmark (`python manage.py eval_clustering`):
+
+| Pipeline | Pair Precision | Pair Recall | Pair F1 | False Merge Rate | Wave B-Cubed F1 | Wave Purity |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Stage-1 cosine only (`>= 0.80`) | `0.882` | `0.455` | `0.600` | `5.1%` | `0.914` | `0.963` |
+| **V6 4-Stage Hybrid Verified** | **`1.000`** | **`0.849`** | **`0.918`** | **`0.0%`** | **`0.952`** | **`1.000`** |
+
+### 3.3 Directed Information Cascade & Scoop-Origin DAG (`backend/core/cascade.py`)
+
+`build_cascade_dag()` reconstructs a deterministic, cycle-free causal reporting DAG (`schema_version: "cascade-v1"`) assigning each article a `cascade_role` (`primary_origin`, `true_origin`, `independent_corroborator`, `secondary_citation`, `syndicated_wire_copy`, `retracted`):
+
+1. **Signal 1 — Explicit Cross-Outlet Attribution & Outbound Links:** Matches attribution patterns (`"first reported by X"`, `"according to X"`, `"citing X"`, `"as reported by X"`, `"told X"`, `"via X"`) and `<a href>` domains against cluster outlets plus a 60+ global scoop gazetteer (FT, WSJ, Bloomberg, Reuters, AP, AFP, NYT, WaPo, Politico, Axios, The Information, etc.), enforcing uppercase boundaries on short 2–3-letter acronyms (`AP`, `FT`, `DW`). Explicit attribution **always overrides publication timestamps** (immune to RSS feed clock skew) and creates typed **`external_origins`** virtual root nodes (`ext:<slug>`) whenever an unmonitored desk broke the scoop.
+2. **Signal 2 — Quote-Stripped Asymmetric 5-Gram Containment:** Direct quotations (`"..."`, `“...”`, `«...»`) and wire datelines/bylines are stripped *before* shingling so two independent newsrooms quoting the same official press release or speech are never misclassified as wire copies:
+   $$C(v_{\text{child}} \subseteq v_{\text{parent}}) = \frac{|S_5(v_{\text{child}}) \cap S_5(v_{\text{parent}})|}{\max(1,\; |S_5(v_{\text{child}})|)}$$
+   With $\ge 4$ shared 5-grams and a 15-minute feed-clock jitter window (permitted in reverse timestamp order only when forward containment exceeds reverse by $> 0.05$), $C \ge 0.55$ classifies `syndicated_wire_copy` and $0.25 \le C < 0.55$ classifies `secondary_citation`.
+3. **Signal 3 — 12-Agency Wire Datelines:** Recognizes `AP`, `Reuters`, `AFP`, `UPI`, `Yonhap`, `Anadolu`, `PA Media`, `dpa`, `EFE`, `NAN`, `Bloomberg`, and `Xinhua` credits while protecting native wire domains (`apnews.com`, `reuters.com`, `upi.com`, `yna.co.kr`, `aa.com.tr`, etc.) from self-syndication.
+
+### 3.4 Hierarchical Subjective Logic & Exact Dempster Conflict Calculus (`backend/core/services/epistemics.py`)
+
+Ultra News evaluates stories and atomic claims over the binary frame of discernment $\Theta = \{\text{Supported}, \text{Contradicted}\}$ with non-informative prior weight $W = 2.0$ and base rate $a_0 = 0.5$ (`methodology: "subjective-logic-abf-cbf-v1"`):
+
+1. **4-Factor Shafer Evidence Discounting:** Every evidence item $i$ receives effective trust weight $\alpha_i \in [0, 0.95]$:
+   $$\alpha_i = \min\!\left(0.95,\; \alpha_{\text{class}}(i) \cdot \alpha_{\text{cascade}}(i) \cdot \alpha_{\text{org}}(g) \cdot \alpha_{\text{rel}}(i)\right)$$
+   - **Evidence Class ($\alpha_{\text{class}}$):** `primary` / `primary_institution` $= 0.90$; `firsthand_reporting` $= 0.85$; `secondary_reporting` / `wire_reprint` $= 0.65$; `official_statement` / `attributes` / `expert_analysis` $= 0.32$.
+   - **Cascade Lineage ($\alpha_{\text{cascade}}$):** `primary_origin` / `true_origin` / `independent_corroborator` $= 1.0$; `secondary_citation` $= 0.20$; `syndicated_wire_copy` $= 0.0$; `retracted` $= 0.0$.
+   - **Corporate Parent Sibling Discount ($\alpha_{\text{org}}$):** Across distinct active origin groups sharing a normalized `parent_organization` (e.g., NBC News + Sky News under Comcast; Ars Technica + Wired under Condé Nast; Euronews + Africanews under Euronews SA), the first group receives $\alpha_{\text{org}} = 1.0$ and the $k$-th sibling ($k \ge 2$) receives $\alpha_{\text{org}} = 0.25 / 2^{k-2}$.
+   - **Empirical-Bayes Publisher Reliability ($\alpha_{\text{rel}} \in [0.55, 1.0]$):** $(c + \tau \cdot 0.85)/(n + \tau)$ with $\tau = 20.0$ (unmeasured cold-start default $0.85$).
+   - Supporting items map to $(b_i, d_i, u_i) = (\alpha_i, 0, 1-\alpha_i)$ with positive evidence $r_i = W b_i / u_i, s_i = 0$; contradicting items map to $(0, \alpha_i, 1-\alpha_i)$ with negative evidence $r_i = 0, s_i = W d_i / u_i$.
+
+2. **Intra-Group Idempotent Averaging Belief Fusion (ABF):** Dependent items sharing an `independence_group_id`, wire credit, publisher domain, or transitive `parent_article_id` / `external_parent_id` root fuse via weighted averaging:
+   $$\bar{r}_g = \frac{\sum_{i \in g} \alpha_i r_i}{\sum_{i \in g} \alpha_i}, \qquad \bar{s}_g = \frac{\sum_{i \in g} \alpha_i s_i}{\sum_{i \in g} \alpha_i}, \qquad (b_g, d_g, u_g) = \frac{(\bar{r}_g,\; \bar{s}_g,\; W)}{\bar{r}_g + \bar{s}_g + W}$$
+   *(Derivative `secondary_citation` echoes inside a group whose root origin already holds the same stance are excluded from the average so citations neither inflate nor dilute their cited scoop.)* **Idempotence guarantee:** 50 identical wire reprints produce the exact same $(\bar{r}_g, \bar{s}_g)$ as 1 report — syndication volume never shrinks uncertainty $u$.
+
+3. **Inter-Group Cumulative Belief Fusion (CBF) & Source-Tier Ceiling:** Independent origin groups $g \in G$ fuse additively (order-invariant):
+   $$R = \sum_{g \in G} \bar{r}_g, \qquad S = \sum_{g \in G} \bar{s}_g, \qquad (b, d, u) = \frac{(R,\; S,\; W)}{R + S + W}, \qquad P_{\text{proj}} = b + a_0 u$$
+   If $|G_{\text{org}}| = 1$ and no primary institutional document is present, non-uncertain mass is clamped to $b + d \le 0.55$ ($u \ge 0.45$).
+
+4. **Exact $O(|G|)$ Binary-Frame Dempster Conflict Mass $K$ (Zadeh-Paradox Immune):**
+   $$K = 1 - \left[\prod_{g \in G} (b_g + u_g) + \prod_{g \in G} (d_g + u_g) - \prod_{g \in G} u_g\right]$$
+   Because $(b, d, u)$ is fused via CBF without dividing by $1 - K$, high-conflict disputes never collapse onto arbitrary side-channel priors (Zadeh's paradox), while $K \in [0, 1]$ measures cross-desk contradiction directly. Reaching `Story.Status.CORROBORATED` requires `(original_reporting_count >= 3 or effective_origins >= 2.6) and conflict_k < 0.35`.
+
+5. **4-Pathway Scoped Contradiction Detection (`analyze_scoped_contradiction`):** Masks benign narrative defense idioms (`"denied charges"`, `"pleaded not guilty"`, `"rejected proposal"`, `"dismissed lawsuit"`) and requires shared entity/token overlap plus one of: (A) explicit meta-refutation/retraction, (B) direct negation cue within 5 words preceding a claim predicate stem, (C) directional antonym flip on a shared subject (`rate_direction_conflict`, `legislative_outcome_conflict`, `survival_conflict`, etc.), or (D) unit-normalized disjoint numeric intervals with relative spread $> 15\%$.
+
+### 3.5 Length-Guarded Cross-Newsroom Framing, Omission & JSD Engine (`backend/core/services/framing.py`)
+
+`compute_framing_matrix()` (`schema_version: "framing-v1"`) replaces subjective left/right bias ratings with deterministic corpus measurements across up to 8 region-balanced independent non-wire desks:
+
+1. **Length-Matched Window Guard:** Universal cross-desk salience and omission comparison runs strictly over **`headline + first 80 words`** (`scope="headline_and_lead"`). Paywalled or `skip_deep_fetch` RSS-excerpt publishers are never falsely accused of omitting deep-body context. Full-body omission runs exclusively among desks with **`>= 200` body words** (`scope="full_body"`), marking shorter desks `status="not_comparable"` on deep-body-only entities.
+2. **Inverted-Pyramid Entity Salience & Base-2 Jensen-Shannon Divergence ($\text{JSD}_2$):** Canonicalizes institutional/geographic aliases (`Fed`/`FOMC` → `Federal Reserve`, `CBN` → `Central Bank of Nigeria`, `Kyiv`/`Kiev` → `Kyiv`) and unambiguous cluster surname suffixes (`Powell` → `Jerome Powell`). Each mention in sentence $s$ ($s = 0$ for headline) accumulates weight:
+   $$w(s) = 3.0 \cdot \mathbb{I}[s = 0] + \frac{1}{\log_2(2 + s)}$$
+   Laplace-smoothed ($\epsilon = 10^{-3}$) desk distributions $P_a(e)$ are compared against cluster centroid $M$ and across regional blocs via $\text{JSD}_2(P \parallel Q) = \frac{1}{2} D_{\text{KL}}(P \parallel \frac{P+Q}{2}) + \frac{1}{2} D_{\text{KL}}(Q \parallel \frac{P+Q}{2}) \in [0, 1]$.
+3. **Unit-Normalized Interval Discrepancies & Hedging Spread:** Extracts written and digit quantities with scale multipliers and interval qualifiers (`"at least 40"` $\rightarrow [40, \infty)$, `"up to 12"` $\rightarrow [0, 12]$, `"about 350"` $\rightarrow [315, 385]$) bucketed by `(unit_class, local_anchor_entity)`, flagging pairwise disjoint intervals with relative spread $(v_{\max} - v_{\min}) / \max(v_{\max}, 10^{-9}) > 0.15$. Epistemic tone is quantified via $H_{\text{idx}} = (H - A)/(H + A + 1) \in [-1, 1]$.
+
+### 3.6 5-Runtime Cryptographic Receipt Architecture (`ultranews-receipt-v1`)
+
+`build_verification_receipt()` (`core/services/crypto_receipt.py`) produces an offline-verifiable cryptographic bundle committing positive evidence, epistemic math, and **negative coverage health** (`healthy_sources` + `degraded_sources` at evaluation time $T$):
+
+- **RFC 8785 Canonical JSON (JCS):** UTF-8 (`ensure_ascii=False`), lexicographically sorted keys, compact `,`/`:` separators, `-0.0 -> 0`, whole finite floats `1.0 -> 1`.
+- **RFC 9162 Domain-Separated Binary SHA-256 Merkle Tree:**
+  - Leaves sorted by `(kind, id)` across `coverage_health`, `epistemic`, `article:<id>`, and `claim:<hash>`:
+    $$H_{\text{leaf}} = \text{SHA-256}\!\left(\texttt{0x00} \parallel \text{UTF8}(\text{JCS}(\{\texttt{"kind"}, \texttt{"id"}, \texttt{"data"}\}))\right)$$
+  - Internal nodes follow RFC 9162 §2.1.1 split-promote ($k = \text{largest power of } 2 < n$, never duplicating odd trailing leaves; empty tree $= \text{SHA-256}(\texttt{""})$):
+    $$\text{MTH}(L_{0..n-1}) = \text{SHA-256}\!\left(\texttt{0x01} \parallel \text{MTH}(L_{0..k-1}) \parallel \text{MTH}(L_{k..n-1})\right)$$
+- **Payload Proof Hash, Ed25519 Signature & Zero-Leak Key Derivation:**
+  $$\text{bytes}_{\text{canon}} = \text{UTF8}(\text{JCS}(\text{payload})), \quad \text{proof\_hash} = \text{hex}(\text{SHA-256}(\text{bytes}_{\text{canon}})), \quad \text{sig} = \text{b64url}(\text{Ed25519.Sign}(\text{bytes}_{\text{canon}}))$$
+  `key_id = hex(SHA-256(pub_32B))[:16]`. When `RECEIPT_ED25519_PRIVATE_KEY` is unset, a 32-byte seed is derived via `HKDF-SHA256(ikm=SECRET_KEY, salt="ultranews-receipt-v1", info="ed25519-signing-key")`, publishing RFC 8037 OKP public keys at `/api/v1/.well-known/ultranews-issuer.json` with zero secret bit leakage.
+
+| Conforming Runtime | Implementation | Independent Verification Properties |
+| :--- | :--- | :--- |
+| **Python 3.11** | `backend/core/services/crypto_receipt.py` · `sdk/python` | Primary signer + stateless `<1 ms` verifier (`POST /api/v1/receipts/verify`). |
+| **Browser TypeScript** | `frontend/lib/cryptoVerify.ts` · `sdk/typescript` | Zero-dep `crypto.subtle` SHA-256 + Ed25519 audit directly inside `VerificationReceiptModal`. |
+| **Rust (`#![forbid(unsafe_code)]`)** | `rust/ultranews-proof` (`870 KB` stripped binary) | `ed25519_dalek::VerifyingKey::verify_strict` (rejects small-order/malleable sigs), RFC 9162 inclusion proofs, **plus** independent `src/epistemics.rs` Subjective Logic `(b, d, u, K)` recomputation audit. |
+| **Go 1.24 (`0` external deps)** | `go/wirectl` (`internal/receipt/verify.go`) | Pure stdlib `crypto/ed25519` + `crypto/sha256` static CLI verifier (`wirectl verify-receipt`). |
+| **Cloudflare Edge Worker** | `workers/edge-shield/src/index.js` | `<1 ms` edge `POST /api/v1/receipts/verify` across 300+ PoPs using WebCrypto + edge-cached JWKS. |
+
+### 3.7 Living `StoryStatusEvent` Trajectory & Rolling Empirical-Bayes Track Record
+
+- **Corroboration Trajectory (`core/lifecycle.py`):** Records idempotent `(story_id, event_type, to_status)` milestones (`created`, `developing`, `corroborated`, `primary_added`, `dispute_detected`) and repeatable discrete events (`correction`, `merged`, `split`) with monotonic `BigAutoField` IDs. Synthesizes `id=0` `created` points for pre-V7 stories and computes true original-desk `time_to_confirm_minutes` ($1\text{st} \rightarrow 2\text{nd}$) and `time_to_corroborate_minutes` ($1\text{st} \rightarrow 3\text{rd}$).
+- **Rolling Public Track Record (`core/services/track_record.py`):** Zero auxiliary tables; cached under `track_record:v1:{generation}:{days}:{region}:{min_sample}` (TTL `900s`). Computes funnel conversions, post-corroboration stability (`0` retractions and `conflict_k < 0.35`), continuous linear-interpolation quantiles (`p25/p50/p75/p90`), and a `publisher_domain`-grouped **Break-First Ledger** crediting only non-syndicated, non-`secondary_citation` origins (preferring DAG `true_origin` / `primary_origin`). Ranks qualified publishers ($n \ge \text{min\_sample}$, default `5`) by Beta-Binomial Empirical-Bayes shrinkage ($\hat{p}_{\text{EB}} = (c + 15 p_0)/(n + 15)$) alongside exact **Wilson 95% confidence intervals** ($z = 1.96$), isolating `low_sample` desks so $1/1 = 100\%$ outliers cannot game rank #1.
+
+---
+
+## 4. Evidence Graph V7 Data Model
 
 ```mermaid
 erDiagram
     Source ||--o{ Article : publishes
     Source ||--o{ RawDocument : fetches
+    Storyline ||--o{ Story : threads
     Story ||--o{ Article : groups
     Story ||--o{ StoryClaim : decomposes_into
+    Story ||--o{ StoryStatusEvent : transitions
     Story ||--o{ AlertDelivery : triggers
     Article ||--o| RawDocument : full_text
     Article ||--o{ ArticleVersion : revisions
+    Article ||--o{ Article : cascade_parent
     StoryClaim ||--o{ ClaimEvidence : backed_by
     Article ||--o{ ClaimEvidence : evidences
     Category }o--o{ Story : classifies
@@ -112,15 +255,24 @@ erDiagram
         string url UK
         string publisher_domain
         string parent_organization
+        string country
+        string region
         string source_type
         string source_role
-        string trust_tier
-        string region
+        bool skip_deep_fetch
         int consecutive_failures
-        datetime last_success_at
         int articles_broken_first
         float corroboration_rate
         float original_reporting_rate
+    }
+
+    Storyline {
+        string slug UK
+        string title
+        int story_count
+        int independent_outlet_count
+        bool is_active
+        vector_384 embedding
     }
 
     Story {
@@ -131,8 +283,15 @@ erDiagram
         int independent_count
         int original_reporting_count
         int momentum_outlets
-        float velocity_score
+        float belief
+        float disbelief
+        float uncertainty
+        float conflict_k
+        float effective_origins
+        string proof_hash
         json ai_summary
+        json cascade_dag
+        json framing_matrix
         vector_384 embedding
     }
 
@@ -140,15 +299,23 @@ erDiagram
         string slug UK
         string url UK
         string canonical_url
-        string author
+        string content_kind
         string content_hash
         bool is_primary_source
         bool is_syndicated
         string wire_credit
         string independence_group_id
+        string cascade_role
+        int cascade_parent_id FK
         int version_count
         tsvector search_vector
         vector_384 embedding
+    }
+
+    RawDocument {
+        string url UK
+        string raw_content
+        datetime fetched_at
     }
 
     ArticleVersion {
@@ -162,14 +329,17 @@ erDiagram
     StoryClaim {
         string claim_hash
         string claim_text
-        string claim_type
         string status
         string expanded_status
         string evidence_strength
         int independence_group_count
         bool primary_source_only
         string sensitive_category
-        string methodology_version
+        float belief
+        float disbelief
+        float uncertainty
+        float conflict_k
+        float effective_origins
     }
 
     ClaimEvidence {
@@ -180,12 +350,39 @@ erDiagram
         string span_excerpt
     }
 
+    StoryStatusEvent {
+        bigint id PK
+        string event_type
+        string from_status
+        string to_status
+        int independent_count
+        int original_reporting_count
+        float belief
+        float conflict_k
+        string trigger_domain
+        datetime created_at
+    }
+
+    ClusteringDecisionLog {
+        string source
+        float raw_cosine
+        float cross_encoder_score
+        bool llm_verdict
+        bool final_matched
+        datetime created_at
+    }
+
     BriefingSnapshot {
         string cache_key UK
-        int window_hours
         string synthesis_type
         json payload
         datetime created_at
+    }
+
+    CorpusState {
+        string key PK
+        bigint generation
+        datetime updated_at
     }
 
     AlertDelivery {
@@ -196,165 +393,89 @@ erDiagram
     }
 ```
 
-### Core Model Responsibilities
-
-- **`Source`**: Separates **ingestion health** (`last_fetched_at`, `last_success_at`, `consecutive_failures`, circuit breaker at `FAILURE_THRESHOLD = 12`, conditional GET `etag` / `last_modified`) from **editorial identity & reporting metrics** (`publisher_domain` via bundled Public Suffix List `tldextract`, `parent_organization`, `source_type` `news | primary`, `source_role` `wire_service | major_newsroom | specialist | regional_newsroom | primary_institution | aggregator`, `trust_tier` `auto_publish | review_queue`, `articles_broken_first`, `corroboration_rate`, `original_reporting_rate`).
-- **`Story`**: Event cluster primary entity. Tracks `source_count` (total articles), `independent_count` (distinct registrable publishers), `original_reporting_count` (distinct non-syndicated reporting origins), `status` (`wire | developing | corroborated`), materialized `momentum_outlets` (12h distinct publisher pickup, avoiding 251 ms per-request `COUNT(DISTINCT)` joins in favor of a 7.6 ms partial index scan), `ai_summary` JSON (consensus brief, discrepancies, open questions, event timeline, cached studio audio metadata), and normalized 384d centroid `embedding` (`HnswIndex`, `m=16`, `ef_construction=64`, `vector_cosine_ops`).
-- **`Article` & `RawDocument`**: `Article` enforces an **excerpt-only display contract** (~40-word `excerpt` + outbound link, `canonical_url` stripped of tracking params, `author`, `video_url`, `is_syndicated`, `wire_credit`, `independence_group_id`, `version_count`, trigger-maintained `search_vector` GIN index, and 384d HNSW `embedding`). `RawDocument` holds internal-only full extracted prose for embedding, syndication shingling, and synthesis — never rendered to readers and pruned aggressively under tiered retention.
-- **`ArticleVersion`**: Compact immutable revision ledger (`uniq_article_version_number`). Whenever re-ingestion or feed updates reveal a changed headline, substantive body edit (word Jaccard `< 0.85`), explicit editor's note (`correction`), or `retraction`, a new immutable row is written instead of silently overwriting prior claims.
-- **`StoryClaim` & `ClaimEvidence`**: Decomposes a story into independently evaluable atomic propositions (`fact | attribution | figure | timeline | discrepancy`) with traceable per-article links (`uniq_claim_article_evidence`) carrying `stance` (`supports | contradicts | mentions | attributes | contextualises | unclear`), `directness` (`direct | reported | inferred`), `evidence_class` (`primary | firsthand_reporting | secondary_reporting | wire_reprint | official_statement | expert_analysis`), `independence_group_id`, and `span_excerpt`.
-- **`BriefingSnapshot` & `CorpusState`**: Cross-process Postgres state eliminating `locmem` split-brain on zero-cost deployments where GitHub Actions runs ingestion/clustering/audio and Koyeb serves HTTP. `CorpusState` stores a monotonic generation counter polled with a 15s L1 TTL; `BriefingSnapshot` persists warmed hourly global (`briefing:v1:*`) and regional (`briefing:v2:*`) digests plus Cloudflare R2 audio chapter manifests.
-- **`AlertDelivery`**: Deduplication and escalation ledger (`uniq_alert_rule_channel_story`) powering `manage.py dispatch_alerts` for Telegram, Slack, Discord, and custom webhooks.
-
 ---
 
-## 4. V6 Hybrid Event-Resolution Clustering, Syndication Collapse & Topic Consensus
+## 5. Real-Time Streaming, Agent Protocols & Distribution Architecture
 
-### 4.1 Four-Stage Hybrid Event Resolution & Storyline Ontology
-
-Single-stage `BAAI/bge-small-en-v1.5` cosine similarity leaves a hard overlap band (`[0.62, 0.88)`) where vocabulary-divergent paraphrases miss (`"CBN"` vs `"Apex Bank"`) while distinct same-country incidents falsely merge (`"Truck crash kills 41 in Nigeria"` vs `"Plane crash kills four near Nigerian airport"`), and greedy arrival-order assignment creates order-dependent splits.
-
-ULTRA-NEWS V6 (`core/event_verifier.py`, `core/clustering.py`, `core/services/event_judge.py`, `core/reconciliation.py`) resolves events through a 4-stage precision-first cascade plus two-level ontology (`Story` vs `Storyline`):
-
-1. **Pre-Cluster Content Hygiene & Title-Weighted Embeddings**: Classifies every article (`report | digest | live_blog | gallery | commentary`) so multi-topic digests (`Morning recap:`, `Tuesday briefing:`) never poison single-event clusters, strips RSS boilerplate (`VIDEO:`, `BREAKING:`) prior to batch embedding, and weights centroids by **independent publisher group** (preventing a 5-article local flood from drowning global wires).
-2. **Stage-1 Hybrid Candidate Recall**: Combines pgvector HNSW Story centroid search (`ef_search=100`, `hnsw.iterative_scan=strict_order`), Article Max-Sim HNSW search (preventing centroid dilution), and Postgres GIN lexical recall (`Article.search_vector`).
-3. **Stage-2 Deterministic Guards + Calibrated ONNX Cross-Encoder**: Enforces non-Latin `[UNK]` guards, digest isolation, written-number normalization (`four` → `num:4`, `forty-one` → `num:41`), exclusive physical & editorial event frames (`aviation_crash` vs `road_crash` vs `maritime_accident` vs `natural_disaster`, `rate_hold` vs `rate_hike` vs `rate_cut`, `protest_march` vs `kinetic_attack`) EVEN above the `0.85` auto-merge ceiling, continuous temporal decay, and batched CPU ONNX Cross-Encoder reranking (`Xenova/ms-marco-MiniLM-L-12-v2`, enabled on 7 GB CI runners, OFF on the 512 MB Koyeb API host).
-4. **Stage-3 Narrow-Band Batched LLM Event Judge (`core/services/event_judge.py`)**: Consulted ONLY on the narrow uncertain band, packing up to 16 pairs per JSON prompt on `gemini-3.5-flash-lite` (with symmetric caching, per-run budget cap, and keyless graceful degradation), returning `same_event | same_storyline | unrelated`.
-5. **Stage-4 Post-Hoc Graph Reconciliation & Two-Level `Storyline` Assembly (`core/reconciliation.py`)**: Runs `manage.py reconcile_clusters` after each pipeline batch:
-   - **Pass 1 (Cohesion Splits):** Ejects digests, modality conflicts, and LLM-confirmed outliers against the cluster's hard-news medoid.
-   - **Pass 2 (Complete-Linkage Graph Merge):** Heals order-dependent splits using medoid embeddings, a `0.78` complete-linkage cohesion floor, and Gemini Flash-Lite verification below `0.94` cosine.
-   - **Pass 3 (Two-Level `Storyline` Threads):** Links distinct corroborated atomic `Story` clusters into macro developing sagas (`/storyline/[slug]`, `GET /api/v1/storylines`, additive MCP `get_story_dossier.storyline`) without polluting atomic claim ledgers.
-   - **Editorial Feedback Flywheel (`ClusteringDecisionLog`):** Every admin split/merge on `/admin/editorial` persists permanent gold-labeled training pairs powering `manage.py calibrate_clustering_model`.
-
-Measured on the 72-pair + 3-wave B-Cubed/ARI CI benchmark (`backend/core/evals/clustering_pairs.json`, `clustering_clusters.json`, `manage.py eval_clustering`):
-
-| Pipeline | Pair Precision | Pair Recall | Pair F1 | False Merge Rate | Wave B-Cubed F1 | Wave Purity |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Stage-1 cosine only (`>= 0.80`) | `0.882` | `0.455` | `0.600` | `5.1%` | `0.914` | `0.963` |
-| **V6 Hybrid Verified** | **`1.000`** | **`0.849`** | **`0.918`** | **`0.0%`** | **`0.952`** | **`1.000`** |
-
-### 4.2 Syndication & Ownership Lineage (`core/syndication.py`)
-
-Counting registrable domains (`Story.independent_count`) via the bundled Public Suffix List (`tldextract`, offline snapshot with `suffix_list_urls=()`) prevents one newsroom with five RSS feeds from corroborating itself, but leaves wire syndication unaddressed. `analyze_cluster_syndication()` runs chronologically over each cluster:
-
-1. **Explicit wire attribution**: Detects datelines/bylines for `AP`, `Reuters`, `AFP`, `NAN`, `Bloomberg`, `PA Media`, `dpa`, `Xinhua`, and `Anadolu`. The earliest publisher carrying a wire credit creates the wire origin group (`wire:<agency>:<hash>`); subsequent publishers inherit that exact `independence_group_id` and receive `is_syndicated = True`. Wire origin domains (`apnews.com`, `reuters.com`, `afp.com`, `bloomberg.com`, `nannews.ng`) are never marked syndicated against themselves.
-2. **Shingle containment near-duplicate detection**: Computes word 4/5-gram containment (`|A ∩ B| / min(|A|, |B|)`) rather than Jaccard (because publishers routinely trim wire stories to three paragraphs, diluting Jaccard while keeping near-100% prefix containment). Containment `>= 0.45` with `>= 6` shared shingles collapses the reprint into the earlier publisher's `independence_group_id`.
-3. **Parent ownership & primary separation**: Known corporate parents (`Source.parent_organization`) and institutional primary feeds (`source_type = 'primary'`) are surfaced explicitly in newsroom comparisons (`compare_newsroom_coverage`) and the `EvidenceConstellation` flow graph.
-
-### 4.3 Dual-Signal Semantic Topics & Editions
-
-- **Topics (`core/topics.py`)**: Combines publisher filing signals (URL section, RSS `<category>` tags, feed section) with prototype-embedding semantic distinctiveness (`top-1 - mean(rest)` rather than an absolute floor, lifting corpus coverage from `53%` → `98%`), resolved via one vote per publisher (`Story.primary_category`).
-- **Three Editions — Orderings of One Corpus**:
-  - **The Wire** (`-first_seen_at, -id`): Immutable cursor pagination.
-  - **Developing** (`-momentum_outlets, -last_updated_at, -id`): Capped snapshot ranked by distinct publishers gained in the trailing 12 hours (`published_date`, never `created_at`).
-  - **The Record** (`-independent_count, -source_count`): Capped snapshot ranked by independent corroboration weight.
-
----
-
-## 5. Wire Room v2 (Multi-Mode Ask AI) & Broadcast Audio Architecture
-
-### 5.1 Wire Room v2 SSE Pipeline (`POST /api/v1/ask`)
-
-`AskRequest` supports four investigative modes (`synthesize`, `verify`, `framing`, `timeline`), real-time corroboration floors (`min_outlets: 1..10`), regional scoping (`region`), single-story scoping (`story`), and up to 5 conversation turns (`history`). Streaming runs through an async generator (`core/services/ask.py`) pulling synchronous provider tokens via `sync_to_async` so time-to-first-token drops from ~10s to a single round trip:
+### 5.1 Coalesced Shared-Snapshot Postgres SSE (`GET /api/v1/stream`) & Wire Room v2 (`POST /api/v1/ask`)
 
 ```mermaid
 sequenceDiagram
-    participant UI as Wire Room v2 Modal (Next.js)
-    participant API as Django Ninja /api/v1/ask
-    participant Cache as Semantic Answer Cache (CorpusState)
-    participant Ret as Hybrid Retrieval (pgvector + GIN FTS)
-    participant Ev as Atomic Claim Verifier (evidence.py)
-    participant LLM as Pluggable LLM Stream / Extractive
+    participant Client as Browser or SDK or wirectl
+    participant Edge as Cloudflare Edge Shield
+    participant SSE as SharedTickerBuffer
+    participant Ask as Wire Room v2 Ask API
+    participant PG as PostgreSQL 16 and CorpusState
 
-    UI->>API: POST /api/v1/ask (query, mode, min_outlets, region, story, history)
-    API->>API: Rate Limit (IP quota) + Embed Query (384d)
-    API->>Cache: Lookup composite scope (scope|m=mode|o=min|r=region), cos >= 0.95
-    alt Semantic Cache Hit (generation matches CorpusState)
-        Cache-->>API: Cached answer + used citations
-        API-->>UI: SSE metadata (cached=true) -> chunk -> done -> [DONE]
-    else Fresh Investigation
-        API-->>UI: SSE stage: parse
-        API->>Ret: retrieve_stories(vec, query, min_outlets, region)
-        API-->>UI: SSE stage: retrieve + stage: audit
-        API-->>UI: SSE metadata (citations, evidence_audit: origins vs reprints)
-        opt mode == verify or fact-check intent
-            API->>Ev: verify_claim_atomic(query, matched_stories, articles)
-            API-->>UI: SSE stage: verify -> verification (verdict, sub_claims, strength)
+    Client->>Edge: GET /api/v1/stream (Last-Event-ID: 412, min_sources=2)
+    Edge->>SSE: Zero-buffer passthrough
+    SSE->>SSE: Admission check (_active_streams < 100 in try/finally)
+    loop Every 5s up to 300s max_lifetime
+        SSE->>PG: Check CorpusState.generation (15s L1 cache)
+        alt Generation unchanged
+            Note over SSE,PG: Zero StoryStatusEvent SQL queries across all 100 clients
+        else Generation advanced
+            SSE->>PG: Single coalesced SELECT StoryStatusEvent WHERE id > high_water_id
         end
-        API-->>UI: SSE stage: synthesize
-        API->>LLM: Mode-specific prompt (fenced reader query as untrusted data)
-        loop Incremental token stream
-            LLM-->>API: token (normalize Unicode 【1】 -> [1])
-            API-->>UI: SSE chunk
-        end
-        Note over API,LLM: On provider outage: emits degraded event + extractive summary
-        API-->>UI: SSE followups (deterministic from open_questions/discrepancies)
-        API->>Cache: Store answer + cited-only stories (when history empty & complete)
-        API-->>UI: SSE done (latency_ms, model, mode) + [DONE]
+        SSE-->>Client: id: 413, event: status_event (+ legacy new_story on promotions)
     end
+    SSE-->>Client: event: reconnect (reason: max_lifetime, last_event_id: 413)
+
+    Client->>Edge: POST /api/v1/ask (query, mode=verify, min_outlets=2)
+    Edge->>Ask: Zero-buffer passthrough
+    Ask->>PG: Semantic Cache check (CorpusState generation + cos >= 0.95)
+    Ask->>PG: Hybrid pgvector HNSW + GIN FTS retrieval
+    Ask-->>Client: SSE stages (parse -> retrieve -> audit -> verify -> synthesize)
+    Ask-->>Client: Inline Atomic Claim Verdict + [n] cited tokens + [DONE]
 ```
 
-### 5.2 Studio Broadcast Audio Pipeline (`briefing_audio.py` + `tts.py`)
+- **Leak-Proof Coalesced SSE (`backend/api/stream.py`):** Up to `MAX_CONCURRENT_STREAMS = 100` concurrent connections share one `asyncio.Lock`-guarded `_SharedTickerBuffer` (`100`-event ring). Active stream count is incremented and decremented strictly inside `_event_stream()`'s `try/finally` block (returning HTTP `503` + `Retry-After: 5` when full, eliminating leaked Redis slot counters on abrupt client disconnects). Clients reconnecting with a `Last-Event-ID` older than the in-memory ring transparently replay missed rows via `id__gt=since_id` using scalar `.only(...)` projections.
+- **Browser & CLI Citizenry:** `frontend/components/LiveTicker.tsx` pauses its `EventSource` on `document.visibilitychange` (`hidden`) so background browser tabs never hold Koyeb SSE slots; `wirectl watch` tracks `Last-Event-ID` with stall watchdogs and jittered exponential backoff.
 
-Audio is generated **once per `BriefingSnapshot.cache_key`** (hourly global briefing) or **once per story script BLAKE2s hash** (`story.ai_summary['audio']`) — never per visitor:
+### 5.2 Remote MCP `5.1.0`, Discovery Standards & Agent-Native Markdown
 
-1. **Spoken normalization (`normalize_for_speech`)**: Strips `[1]` / `【1】` citation brackets, markdown syntax, and raw URLs; expands currencies (`$4.2B` → `4.2 billion dollars`), percentages, durations (`12h` → `12 hours`), and dotted acronyms (`U.S.` → `US`).
-2. **Whole-briefing neural TTS failover (`TTS_PROVIDER=auto`)**: Calls **Google Gemini 3.8 Flash TTS** (`gemini-3.8-flash-tts` → `gemini-3.8-flash-lite-tts`, voice `Charon`, anchor direction strictly in `speech_metadata.style` so directives are never spoken aloud). On free-tier `429`/`503` exhaustion or keyless forks, fails over cleanly at the whole-briefing level to Apache-2.0 **Kokoro-82M ONNX** (`bm_george` voice, CPU inference inside GitHub Actions). If both are unavailable, the frontend falls back transparently to normalized in-browser Web Speech synthesis.
-3. **Sample-accurate chapters & broadcast mastering**: Each intro, story, and sign-off segment is resampled to 24 kHz 16-bit mono PCM, stitched with calibrated broadcast silence (`0.42s` / `0.62s` / `0.48s`) while recording exact `start_sec`/`end_sec` chapter boundaries, and mastered via FFmpeg (`highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11`, `libmp3lame` `64k` mono MP3).
-4. **CDN delivery & retention**: Uploaded to Cloudflare R2 fronted by `workers/audio-cdn/` (`https://ultra-news-audio.emma-moghalu.workers.dev`) supporting HTTP `206` byte-range seeking and automatic `48h` object pruning, and syndicated via iTunes-compliant Podcast RSS at `/api/v1/feeds/briefing-audio.xml`.
+- **Stateless MCP `5.1.0` (`backend/core/mcp.py`, `backend/api/mcp_http.py`):** Zero external MCP SDK dependencies. Negotiates protocol versions **`2026-07-28`**, **`2025-11-25`**, **`2025-03-26`**, and **`2024-11-05`**. Exposes **17 read-only tools**, **7 resource surfaces** (`5` static `ultranews://` resources via `resources/list` + `6` parameterized story/publisher URI templates via `resources/templates/list`), and **5 workflow prompts**. Enforces `64 KB` body cap, `<= 10` JSON-RPC batch items over HTTP, `30 req/min` IP quota, `additionalProperties: false`, and JSON-RPC `-32602` validation.
+- **Standardized Discovery:**
+  - `GET /api/v1/.well-known/mcp/server-card.json` — machine-readable MCP `5.1.0` server card.
+  - `GET /api/v1/.well-known/api-catalog` — **RFC 9727** `application/linkset+json` catalog linking OpenAPI, MCP, Ed25519 JWKS, Track Record, SSE, and RSS feeds.
+  - `GET /llms.txt` & `GET /llms-full.txt` — dynamic Markdown reference guides hydrated with live confirmed stories.
+- **Dual-Surface Markdown Content Negotiation (`Accept: text/markdown` & `.md`):**
+  - **Next.js 16 Request Proxy (`frontend/proxy.ts` + `app/api/markdown/route.ts`):** Rewrites `Accept: text/markdown` requests on `/`, `/briefing`, `/story/{slug}`, `/track-record`, `/methodology` and explicit `.md` suffixes (`/wire.md`, `/briefing.md`, `/story/{slug}.md`, `/track-record.md`, `/methodology.md`) to clean citation-ready Markdown without disturbing HTML Static ISR cache keys (`Vary: Accept`).
+  - **Django Ninja API (`backend/api/api.py`):** Negotiates `Accept: text/markdown` on `/api/v1/stories/{slug}` and `/api/v1/briefing` (plus direct `/markdown` sub-routes), emitting `X-Markdown-Tokens` (~80% fewer tokens than raw HTML).
 
----
+### 5.3 Standard Webhooks HMAC-SHA256 & Studio Broadcast Audio
 
-## 6. Epistemic Guarantees & Security Boundaries
-
-### 6.1 Epistemic Rules (`methodology_version: "evidence-graph-v1"`)
-
-| Invariant | Enforcement Mechanism |
-| :--- | :--- |
-| **No wire-copy inflation** | Syndicated copies share one `independence_group_id` (`core/syndication.py`). Ten outlets running AP copy resolve to `independence_group_count = 1` (`single_source_unconfirmed`), never `corroborated`. |
-| **Primary-source separation** | Official/institutional feeds (`source_type = 'primary'`) and attributed government/spokesperson echoes (`primary_source_only = True`) cannot independently corroborate their own assertions (`expanded_status = "unsupported"`, `legacy_status = "single_source_unconfirmed"`). |
-| **Absence is never falsehood** | When no verified cluster matches in monitored feeds, `verify_claim_atomic()` returns `not_seen_on_wire` with explicit non-falsehood disclosure — never `"false"` or `"debunked"`. |
-| **Sensitive-claim restraint** | Claims matching any of 6 high-impact categories (`casualties`, `military_attribution`, `election`, `legal_allegation`, `public_health`, `market_moving`) face stricter thresholds: disputed casualty figures are forced to `disputed` + `limited` strength; official statements alone cannot clear `limited`. |
-| **Immutable revision audit** | Material edits, headline updates, explicit corrections, and retractions append an `ArticleVersion` row and surface on `/corrections` and `get_corrections_and_retractions`. |
-
-### 6.2 Security & Perimeter Controls
-
-| Surface | Control | Implementation |
-| :--- | :--- | :--- |
-| **Outbound Scraping (SSRF)** | Blocks non-HTTP(S) schemes, URL credentials, `localhost`/`.internal`/`.local`/cloud metadata hostnames, single-label Docker hostnames, non-global IPv4/IPv6 literals, IPv4-mapped IPv6 (`::ffff:127.0.0.1`), and optional DNS rebinding checks. | `core/url_safety.py:is_safe_outbound_url` |
-| **MCP 5.0.0 Boundary** | Strictly read-only (`readOnly: True`). Rejects unknown keys (`additionalProperties: False`), enforces string length caps (`query <= 240`, `claim <= 500`, `slug <= 200`), strict enum whitelists, ISO-8601 date windows (`<= 365` days) with JSON-RPC `-32602`. HTTP transport enforces `64 KB` body cap, max `10` batch items, `30 req/min` IP rate limit, and explicit wildcard CORS (`CORS_URLS_REGEX` excludes `/api/v1/mcp` from `django-cors-headers`). | `core/mcp.py` · `api/mcp_http.py` · `config/settings.py` |
-| **CI Ingestion Auth** | `POST /api/v1/admin/trigger-ingest` validates GitHub OIDC JWTs pinned strictly to `GITHUB_OIDC_REPOSITORY` (refuses OIDC outright when unset). | `api/api.py:GitHubOIDCAuth` |
-| **Editorial Admin Auth** | `POST /api/v1/admin/*` (`seed-db`, `stories/{slug}/split`, `stories/merge`, `sources/{domain}/override`, `stories/{slug}/synthesize`) and `GET /api/v1/admin/editorial/audit` require constant-time `X-Admin-Key` (`AdminApiKey`), log every action into a rolling 100-entry audit trail + structured `EDITORIAL_AUDIT` logs, and `/admin/editorial` sets `robots: { index: false, follow: false }`. | `api/api.py:AdminApiKey` |
-| **Read Rate Limiting & SSR** | Public reads metered at `60 req/min` per IP (`REMOTE_ADDR` by default unless `TRUST_PROXY_HEADERS=1`). `X-Internal-Token` exempts Next.js build/ISR server fetches from read throttling and grants zero write privileges; `/ask` is never exempt. | `api/api.py:_consume_quota` |
-| **Prompt Injection & Secrets** | Reader queries and multi-turn history questions are delimited with `<<<...>>>` and explicitly marked as untrusted data in `SYSTEM_PROMPT`. `SECRET_KEY` fails closed on startup when `DEBUG=0`. LLM SDK exceptions are logged internally and never returned to clients. | `core/services/ask.py` · `config/settings.py` |
+- **Signed Watchlist Webhooks (`backend/core/alerts.py`):** Corroboration-gated `WatchRule` triggers (`corroboration_reached`, `dispute_detected`, `correction_issued`, `primary_source_added`, `original_only`, `escalate_delta`, `quiet_hours_utc`) sign compact UTF-8 JSON bytes with both **Standard Webhooks** (`webhook-id: msg_<hex>`, `webhook-timestamp`, `webhook-signature: v1,<base64(HMAC_SHA256(key, "{id}.{ts}.{body}"))>`, supporting `whsec_<base64>` and UTF-8 secrets) and `X-UltraNews-Signature: sha256=<hex>`. Outbound delivery enforces `https://` + `socket.getaddrinfo` DNS-rebinding SSRF blocking (`follow_redirects=False`), `httpx.Timeout(7.0, connect=3.0)`, bounded 2-retry jittered backoff on transient 5xx/network errors only, and secret-redacted logs.
+- **Studio Broadcast Audio (`core/services/briefing_audio.py`, `tts.py`):** Synthesized once per `BriefingSnapshot.cache_key` or story BLAKE2s script hash via **Gemini 3.8 Flash TTS** (`Charon`) with whole-briefing failover to Apache-2.0 **Kokoro-82M ONNX** (`bm_george`), mastered by FFmpeg (`highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11`, `64 kbps` mono MP3 with sample-accurate chapters), and served from Cloudflare R2 (`workers/audio-cdn/`, HTTP `206` byte-range seeking, `48h` retention).
 
 ---
 
-## 7. Deployment Topologies, Performance & Storage Discipline
-
-### Dual Topologies from One Codebase
+## 6. Capacity, Memory & Egress Engineering (Neon 512 MB / 1 GB & Koyeb 512 MB Math)
 
 ```mermaid
 flowchart TD
-    subgraph ZERO["Production Free Path ($0/month — No Worker, No Broker)"]
-        GHA["GitHub Actions Hourly Cron (:17) — 7 GB RAM, 4 vCPU"]
-        NEON[("Neon PostgreSQL 16 + pgvector (512 MB cap)")]
-        KOYEB["Koyeb API (512 MB, 1 Gunicorn Worker, pre-warmed bge-small)"]
-        R2W["Cloudflare R2 + Audio CDN Worker ($0 egress)"]
-        VERCEL["Vercel Next.js 16 App Router (ISR + Edge)"]
-        GHA -->|"migrate, run_pipeline, audio, alerts, db_report"| NEON
-        GHA -->|"upload mastered MP3"| R2W
-        NEON --> KOYEB
-        KOYEB -->|"REST + SSE + MCP 5.0.0"| VERCEL
-        R2W -->|"HTTP 206 Audio"| VERCEL
+    subgraph ZERO["Zero-Cost Production Topology ($0/month — Serverless + Global Edge)"]
+        GHA["GitHub Actions Hourly Cron (:17) + Daily 03:17 Retention (7 GB RAM, 4 vCPU)"]
+        NEON[("Neon PostgreSQL 16 + pgvector (512 MB Free / 1 GB Budget, < 290 MB Steady-State)")]
+        KOYEB["Koyeb ASGI API (512 MB RAM, ~305 MB Steady-State RSS, 2-Thread ONNX)"]
+        EDGEW["Cloudflare Edge Shield Worker (300+ PoP SWR Cache + sub-1ms Edge Receipt Verify)"]
+        R2S[("Cloudflare R2: edge-snapshots/ Cold Failover + 48h Mastered Audio ($0 Egress)")]
+        VERCEL["Vercel Next.js 16 App Router (Pure Static ISR + proxy.ts Markdown)"]
+
+        GHA -->|"ingest, V6 cluster, V7 cascade/SL/receipts, retention"| NEON
+        GHA -->|"upload -16 LUFS MP3"| R2S
+        NEON -->|".defer() scalar projections"| KOYEB
+        KOYEB -->|"origin fill"| EDGEW
+        EDGEW <-->|"ctx.waitUntil write / STALE-R2-FALLBACK read"| R2S
+        EDGEW -->|"cached JSON, Markdown, JWKS"| VERCEL
     end
 
-    subgraph STD["Self-Hosted Standard Path (Docker Compose)"]
-        CEL["Celery Workers (fetch, cluster, celery) + Beat"]
+    subgraph SELF["Self-Hosted Standard Topology (Docker Compose)"]
+        CEL["Celery Workers (fetch, cluster, default) + Celery Beat"]
         RED[("Redis 7 (Cache, Broker, Rate Limits)")]
         PG2[("PostgreSQL 16 + pgvector")]
-        API2["Django Ninja API"]
-        FE2["Next.js 16 Frontend"]
+        API2["Django Ninja v7 API"]
+        FE2["Next.js 16 Standalone"]
         CEL <--> RED
         CEL --> PG2
         API2 <--> RED
@@ -363,49 +484,117 @@ flowchart TD
     end
 ```
 
-### Hard-Won Production Rules (See [Zero-Dollar Postmortem](engineering/zero-dollar-ai-pipeline-postmortem.md))
+### 6.1 Exact Neon PostgreSQL `512 MB` / `1 GB` Storage Budget Math
 
-- **Single task dispatch gate (`core/dispatch.py`)**: All Celery `.delay()` calls route through `dispatch.py`, avoiding 20-second broker retry stalls on workerless topologies (throughput improved from 70 articles/25 min timeout → **500 articles in 157 seconds**).
-- **Warm query optimization**: Removing per-story full article hydration on list endpoints cut warm p50 latency from `472 ms` → **`82 ms`** (`/stories`), `1,442 ms` → **`89 ms`** (`sort=momentum`), and `781 ms` → **`88 ms`** (`sort=significance`).
-- **Explicit cache invalidation**: Never uses `post_save` signals inside clustering transactions. Feed, story, and semantic answer caches invalidate monotonically via `CorpusState.generation` and targeted Next.js `REVALIDATE_SECRET` webhooks.
-- **Tiered retention under 512 MB (`DATABASE_BUDGET_MB=512`)**:
-  - `RawDocument`: `3d` on Neon (`14d` default VPS).
-  - `Article.content` + `embedding`: `14d` on Neon (`45d` default VPS); metadata rows survive.
-  - Uncorroborated singleton stories: `10d` on Neon (`90d` default VPS).
-  - Corroborated stories (`2+` independent origins): retained as the durable archive.
-  - Every CI run executes `manage.py db_report` to warn at 80% of live budget, and maintenance runs `manage.py retention --apply --compact`.
-- **Observability**:
-  - `/api/v1/health/live` (process liveness only — always `200`, for platform orchestrators).
-  - `/api/v1/health` (DB, cache, ingest freshness, clustering backlog, failing feeds — returns **`503`** when degraded, for monitoring).
-  - `/metrics` (access-controlled Prometheus metrics with route-pattern labels; primary alert signal: `ultranews_articles_pending_clustering`).
-  - `X-Request-ID` propagated end-to-end into `structlog` JSON logs.
+At 103 active feeds (~1,800–2,200 ingested articles/day), unconstrained storage of full HTML bodies, 384d vectors, HNSW graphs, and GIN `tsvector` indexes would grow at `>6.5 GB/year`. V7 bounds steady-state physical + live storage strictly below `290 MB`:
+
+| Table / Artifact | Retention Horizon (`settings.py`) | Per-Row Footprint & Mechanism | Steady-State Footprint |
+| :--- | :--- | :--- | :---: |
+| **`RawDocument`** | `3 days` (`RETENTION_RAW_DOCUMENT_DAYS=3`) | ~3.7 KB full extracted prose (`raw_content`), internal-only; purged after synthesis/framing completes. | **`~20–24 MB`** |
+| **`Article` (Hot Window)** | `14 days` (`RETENTION_ARTICLE_PAYLOAD_DAYS=14`) | **`Article.content = ""`** at ingest (zero duplicate HTML!); holds 40-word `excerpt`, `vector(384)` (`1,536 B` + HNSW `m=16` graph), and `search_vector` GIN (~4.2 KB total/row). | **`~125–135 MB`** |
+| **`Article` (Warm / Archive)** | `15–90d` (`search_vector` nulled at `90d`) | `embedding=NULL`, `content=""` after 14d; `search_vector=NULL` after 90d (`clear_archived_article_search_vectors`); URL/lineage metadata survives. | **`~40–45 MB`** |
+| **`Story` + `StoryClaim` + `ClaimEvidence`** | Singleton `10–30d`; Corroborated (`2+`) **Durable** | ~95% uncorroborated singletons deleted past `RETENTION_UNCORROBORATED_STORY_DAYS`; durable `2+` stories null `embedding`, `cascade_dag`, `framing_matrix` after `90d` while keeping `(b, d, u, K)` floats, `proof_hash`, summary & claims. | **`~45–55 MB`** |
+| **`StoryStatusEvent` & Aux Ledgers** | Events `90d`; Routine `ArticleVersion` `60d` (`correction`/`retraction` `365d`); `BriefingSnapshot` `3d` | Lazy copy-on-write `ArticleVersion` (`0` rows when unchanged); canonical-only `BriefingSnapshot` rows; `ClusteringDecisionLog` auto rows `14d` (editorial gold labels permanent); redundant `cascade_parent` & `source` indexes dropped. | **`~15–22 MB`** |
+| **Total Steady-State Live + Indexes** | Enforced daily (`03:17 UTC`) + `manage.py db_report` | Leaves **`>40%` free VACUUM headroom** inside **Neon `512 MB`** (`<28%` of a **`1 GB`** allocation). | **`~245–281 MB`** |
+
+- **Cap-Safe Retention Ordering (`core/retention.run_retention`):** In PostgreSQL MVCC, an `UPDATE` allocates a new tuple version *before* old space can be reclaimed — crashing immediately if a database hits 100% storage cap. V7 executes batched `DELETE`s **first** (in-place tuple header dead-marking requires zero file extension), runs `VACUUM (ANALYZE)` across all 11 tables in `VACUUM_TABLES` to make freed pages reusable, and **only then** executes `2,000`-row batched `UPDATE`s blanking stale vectors. Physical `VACUUM FULL` (`core/storage.compact_tables`) runs smallest-table-first and only when `live_mb * 1.8 <= headroom_mb - 24 MB`.
+- **Circuit-Breaker DB-Quota Immunity (`core/storage.is_database_error`):** Distinguishes managed-Postgres capacity errors (`project size limit`, `could not extend file`, `data transfer quota`) from publisher RSS errors so a database hiccup never trips `Source.FAILURE_THRESHOLD` (`12`) and deactivates healthy feeds.
+
+### 6.2 Exact `>90%` Neon & Origin Egress Reduction Math
+
+Five stacked optimizations cut monthly Neon Postgres and Koyeb origin data transfer by **>90%**:
+
+1. **Zero Duplicate `Article.content` & Strict `.defer()` / Scalar Projections:** Writing `Article.content = ""` and enforcing `.defer("content", "embedding", "search_vector", "story__embedding", "story__ai_summary", "story__cascade_dag", "story__framing_matrix")` or scalar `.values(...)` across `api.py`, `mcp.py`, `lifecycle.py`, `track_record.py`, `syndication.py`, `evidence.py`, `reconciliation.py`, and `stream.py` prevents multi-megabyte TOAST + `vector(384)` transfers on every query.
+   - `GET /api/v1/stories/{slug}/related`: Replaced `prefetch_related("articles__source")` full-archive hydration (`2.7 MB` per call) with `_card_articles(related_ids)` + generation cache (`<15 KB` — **180× smaller**).
+   - `GET /api/v1/storylines`: Collapsed `91`-query N+1 loop into `<= 4` batch queries + generation cache (`TTL 180s`).
+   - `get_coverage_health()`: Collapsed `4` per-request queries into **`1` single `ArrayAgg` query** cached for `60s`.
+   - Post-304 Ingest Deduplication: Replaced pre-fetch full-history `Article` URL scans with post-304 `url__in=candidates` index lookups (`<4 KB` per changed feed; `0 B` on HTTP `304`).
+2. **Coalesced `0`-Query Idle Postgres SSE (`api/stream.py`):** 100 concurrent `/api/v1/stream` subscribers issue **0** `StoryStatusEvent` queries between hourly pipeline generations (polling only the 1-row `CorpusState` L1 cache) and at most **1** delta query per `5s` across the entire worker when generation advances.
+3. **Pure Static ISR Restoration on Next.js 16 (`frontend/app/`):** Removed `searchParams` dynamic SSR bailouts from `/verify` (`revalidate = 300`), `/briefing` + pre-rendered `/briefing/[region]` (`revalidate = 120`), `/corrections` (`revalidate = 300`), and `/track-record` (`revalidate = 300`), serving Vercel CDN HTML instead of hitting Koyeb/Neon per visitor.
+4. **Cloudflare Edge Shield SWR Cache (`workers/edge-shield/`):** Caches public GET API responses (`60s–3600s` `s-maxage` + `stale-while-revalidate`, `Vary: Accept`) across 300+ Cloudflare PoPs and handles `POST /api/v1/receipts/verify` at the edge with **zero** origin/DB traffic.
+5. **Cloudflare R2 Cold-Failover Snapshots (`edge-snapshots/`):** Background `ctx.waitUntil` writes and 10-minute crons persist canonical JSON snapshots (`stories-frontpage.json`, `briefing-global.json`, `track-record-30d.json`, `sources.json`, `issuer-jwks.json`, capped at `2 MiB` each) into zero-egress Cloudflare R2. On Koyeb cold-start, timeout, or Neon `402`/`5xx`, the Worker transparently serves `X-UltraNews-Edge-Cache: STALE-R2-FALLBACK`.
+
+### 6.3 Exact Koyeb `512 MB` RAM Budget Math
+
+| Process Component | Bounding Mechanism in Code | Resident Memory (RSS) |
+| :--- | :--- | :---: |
+| **Python 3.11 + Django 5 + Gunicorn/Uvicorn (1 ASGI worker)** | Single ASGI worker handling async SSE + sync ORM pool cleanly | `~95 MB` |
+| **Pre-warmed `fastembed` (`BAAI/bge-small-en-v1.5` ONNX)** | `TextEmbedding(..., threads=2)` in `core/clustering.py` (Cross-Encoder disabled on 512 MB host) | `~135 MB` |
+| **Django `LocMemCache` L1** | `OPTIONS={"MAX_ENTRIES": 256, "CULL_FREQUENCY": 3}` in `config/settings.py`; ad-hoc briefing permutations isolated to L1 | `<= 15 MB` |
+| **Ephemeral TTS Fallback Clip LRU** | Dedicated `OrderedDict` capped at `MAX_EPHEMERAL_AUDIO_BYTES = 12 MiB` & `10` entries in `briefing_audio.py` | `<= 12 MB` |
+| **Streaming HTML Scraper + Shared `lxml` DOM + 100-Slot SSE Ring** | `client.stream("GET")` `4 MiB` byte cutoff + 1 shared `lxml` parse (`scraper.py`); `100`-item scalar dict deque (`<150 KB`) | `~35–48 MB` peak |
+| **Total Steady-State / Peak RSS** | Leaves **`~195–220 MB` headroom** below Koyeb's hard `512 MB` cgroup OOM kill limit | **`~292–305 MB`** |
 
 ---
 
-## 8. Continuous Evaluation & CI/CD Quality Gates
+## 7. Epistemic Guarantees, Non-Claims & Security Boundaries
 
-Every push and pull request targeting `main` must pass all jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
+### 7.1 Enforced Deterministic Epistemic & Cryptographic Guarantees
+
+| Guarantee | Deterministic Enforcement Mechanism |
+| :--- | :--- |
+| **Syndication Volume Invariance** | `syndicated_wire_copy` receives $\alpha_{\text{cascade}} = 0.0$ and same-origin items fuse via idempotent **ABF** (`core/services/epistemics.py`). 50 reprints of one wire story never reduce epistemic uncertainty $u$ and never promote a story past `wire`. |
+| **Corporate Conglomerate Discounting** | Distinct newsrooms sharing a normalized `parent_organization` collapse via `resolve_independence_group()` (`evidence.py`) and receive geometric sibling discounting $\alpha_{\text{org}} = 0.25 / 2^{k-2}$ ($k \ge 2$). |
+| **Official-Statement Separation** | Primary/institutional feeds (`source_type = 'primary'`) and attributed government/corporate assertions (`stance = 'attributes'`, $\alpha_{\text{class}} = 0.32$, `primary_source_only = True`) cannot self-corroborate into independent journalistic consensus. |
+| **Zadeh-Paradox Immunity & Dispute Gating** | Inter-group **CBF** never divides by $1 - K$; binary-frame Dempster Conflict Mass $K$ is reported explicitly, and `Story.Status.CORROBORATED` is blocked whenever $K \ge 0.35$. |
+| **Paywall-Fair Omission Auditing** | Universal framing $\text{JSD}_2$ and omission flags are restricted to `headline + 80 words`; deep-body (`>= 200` words) entities mark short RSS excerpts `not_comparable` (`core/services/framing.py`). |
+| **Absence Is Never Falsehood** | Unmatched claims return `not_seen_on_wire` ($b=0, d=0, u=1$) with signed `coverage_health` disclosure — never `"false"` or `"debunked"`. |
+| **Sensitive-Claim Restraint** | Six high-impact categories (`casualties`, `military_attribution`, `election`, `legal_allegation`, `public_health`, `market_moving`) enforce elevated corroboration floors and force disputed casualty counts to `disputed` + `limited` strength. |
+| **Tamper-Evident Negative Coverage** | `ultranews-receipt-v1` commits `coverage_health.degraded_sources` inside both an RFC 9162 Merkle leaf and the Ed25519-signed JCS payload, preventing silent omission of dead feeds. |
+
+### 7.2 Explicit Epistemic Non-Claims & Known Boundaries
+
+To prevent downstream humans and autonomous agents from over-interpreting quantitative epistemic outputs, ULTRA-NEWS explicitly declares what its numbers **do not** claim:
+
+1. **Corroboration measures independent reporting agreement, not metaphysical truth.** Three independent newsrooms can accurately report the same flawed intelligence assessment, coordinated anonymous briefing, or early emergency-service miscount before primary forensic evidence emerges. High belief $b$ means *strong multi-origin journalistic consensus within the monitored corpus at timestamp $T$*, not infallible ground truth.
+2. **`not_seen_on_wire` is absence of observation, never falsification.** An event outside our 103 monitored feeds — hyper-local municipal news, non-English domestic broadcasts, embargoed filings, or breaking events inside the ingestion interval — yields $(b=0, d=0, u=1)$ (`Unobserved on wire`). Agents MUST treat `not_seen_on_wire` as maximum epistemic uncertainty ($u = 1.0$), never as a refutation.
+3. **Cryptographic receipts prove observation and computation integrity, not external factual accuracy.** A valid Ed25519 + RFC 9162 verification from `ultranews-proof` or `wirectl` proves mathematically that Ultra News observed those exact article URLs/content hashes, attested those exact degraded feeds, and executed the Subjective Logic `(b, d, u, K)` reduction without tampering — it does not prove that a cited publisher's reporter was right.
+4. **Publisher Break-First Confirmation Rate is not an editorial "truthfulness" ranking.** Specialist, investigative, and regional desks (e.g., local West African macro reporting or niche biomedical investigations) naturally exhibit lower cross-outlet pickup rates inside a 95-desk global corpus than global breaking-wire events. `/track-record` shrinks rates toward the corpus baseline via Empirical-Bayes ($\tau = 15$), reports Wilson 95% confidence intervals, and isolates `low_sample` ($n < 5$) desks, but pickup rate reflects *subsequent cross-desk corroboration*, not newsroom integrity.
+5. **Corpus language and feed-protocol boundaries.** While spanning 95 desks across 34 countries/jurisdictions, monitored endpoints are primarily English-language RSS/Atom feeds. Paywalled scoop outlets without public full-text feeds (e.g., WSJ, Bloomberg, The Information) are captured either via RSS metadata (`skip_deep_fetch=True`) or as virtual `ext:<slug>` cascade nodes when cited by monitored desks.
+6. **Precision-biased deterministic extractors trade recall for zero hallucination.** Pure-Python scoped contradiction detection, quote-stripped 5-gram containment, and entity-salience $\text{JSD}_2$ deliberately avoid stochastic LLM judgements. Subtle implicit irony or unattributed deep paraphrases below the `0.25` 5-gram containment floor remain conservatively unlinked rather than guessed.
+
+### 7.3 Security & Perimeter Controls
+
+| Surface | Threat Mitigated | Enforcement Implementation |
+| :--- | :--- | :--- |
+| **Python Feed & HTML Scraper** | SSRF, credential leaks, private CIDR & IPv4-mapped IPv6 (`::ffff:127.0.0.1`), 100 MB HTML OOM bombs | `core/url_safety.py:is_safe_outbound_url` + `httpx.stream` `4 MiB` cutoff (`core/services/scraper.py`). |
+| **Go `wirectl probe` Transport** | DNS-rebinding TOCTOU between hostname check and TCP socket connect | `net.Dialer.Control` inspecting resolved `netip.Addr` *post-DNS / pre-connect* + `io.LimitReader(4<<20)` (`go/wirectl/internal/ssrf/dialer.go`). |
+| **Outbound Alert Webhooks** | Webhook SSRF, cloud metadata (`169.254.169.254`, `fd00:ec2::254`), payload forgery, replay attacks, log secret leaks | `validate_webhook_url` (`https://` default + `getaddrinfo` check, `follow_redirects=False`), Standard Webhooks HMAC-SHA256 (`300s` window, `hmac.compare_digest`), `_REDACT_PATTERNS` (`core/alerts.py`). |
+| **MCP `5.1.0` HTTP & Stdio** | Write injection, JSON-RPC batch amplification, schema pollution | `readOnly: True`, `additionalProperties: False`, `64 KB` body cap, `<= 10` HTTP batch cap, `30 req/min` IP rate limit, `-32602` strict errors (`core/mcp.py`, `api/mcp_http.py`). |
+| **CI OIDC & Editorial Admin** | Forged pipeline triggers, timing attacks on admin keys, unindexed admin routes | Repo-pinned GitHub OIDC JWT (`GitHubOIDCAuth`), constant-time `secrets.compare_digest` `X-Admin-Key` + 100-entry rolling audit log, `noindex` (`api/api.py`). |
+| **Wire Room v2 Prompt Boundary** | Indirect prompt injection via article headlines or reader queries | Untrusted queries fenced in `<<<...>>>` data blocks; `SECRET_KEY` fails closed when `DEBUG=0`; SDK stack traces never returned (`core/services/ask.py`). |
+
+---
+
+## 8. Continuous Evaluation & Polyglot CI/CD Quality Gates
+
+Every push and pull request targeting `main` must clear the automated verification pipeline ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) alongside polyglot conformance suites:
 
 ```mermaid
 flowchart LR
     PR["Push / Pull Request"] --> LINT["backend-lint: ruff==0.16.1"]
     PR --> TEST["backend-test: pgvector/pg16 + Redis 7 + FFmpeg"]
     PR --> FE["frontend-build: Node 20"]
+    PR --> POLY["Polyglot Conformance: Rust + Go 1.24 + SDKs + Edge Shield"]
 
     TEST --> MIG["makemigrations --check --dry-run"]
-    MIG --> PYTEST["pytest -q --create-db (458+ tests, zero-network guard)"]
-    PYTEST --> CLU_EVAL["eval_clustering: 72 pairs (P >= 0.95, F1 >= 0.88) + Waves (B-Cubed F1 >= 0.90)"]
-    CLU_EVAL --> ED_EVAL["run_evals --strict: 13/13 editorial & security gates"]
+    MIG --> PYTEST["pytest -q --create-db (540+ tests, autouse zero-network socket guard)"]
+    PYTEST --> CLU_EVAL["eval_clustering: 72 pairs (P >= 0.95, F1 >= 0.88) + Waves (B-Cubed >= 0.90)"]
+    CLU_EVAL --> ED_EVAL["run_evals --strict: 13/13 editorial & security launch gates"]
 
-    FE --> TSC["npx tsc --noEmit"]
-    TSC --> ESL["npm run lint"]
-    ESL --> BUILD["npm run build"]
+    FE --> TSC["npx tsc --noEmit (App + @ultranews/sdk)"]
+    TSC --> ESL["npm run lint (--max-warnings=0)"]
+    ESL --> BUILD["npm run build (Static ISR verification)"]
+
+    POLY --> RUST["cargo test + clippy (forbid unsafe_code)"]
+    RUST --> GO["go vet + go test -race ./..."]
+    GO --> EDGE["node workers/edge-shield/test/verify.mjs"]
 ```
 
-### Public Live Eval Scorecard (`GET /api/v1/methodology/evals`)
+### Live Public Evaluation Scorecard (`GET /api/v1/methodology/evals`)
 
-Unlike closed news-AI wrappers whose evaluation scripts live in private notebooks, ULTRA-NEWS executes `run_editorial_eval_suite()` (`backend/core/management/commands/run_evals.py`) both as a strict CI merge blocker (`python manage.py run_evals --strict`) and as a live public JSON endpoint (`GET /api/v1/methodology/evals`, 900s cache TTL, rendered interactively on `/methodology`):
+`run_editorial_eval_suite()` (`backend/core/management/commands/run_evals.py`) runs both as a hard CI merge blocker (`python manage.py run_evals --strict`) and as a live public JSON endpoint (`GET /api/v1/methodology/evals`, rendered on `/methodology`), enforcing **13/13 strict gates** (`0.0%` false corroboration rate):
 
-- **11 golden editorial cases** (`backend/core/evals/editorial_golden_set.json`, dataset `2026-12-28.v1`): `developing_breaking_event`, `genuine_independent_corroboration`, `heavy_wire_syndication`, `one_original_report_many_copies`, `conflicting_casualty_figures`, `corrected_or_retracted_article`, `old_event_new_article`, `similar_distinct_events_no_merge`, `non_english_and_translated_reporting`, `primary_source_repeated_not_verified`, `misinformation_unobserved_on_wire`.
-- **2 deterministic security & contract gates**: `ssrf_and_url_canonicalisation` (loopback/metadata/private CIDR blocking + canonical URL stripping) and `mcp_v5_strict_validation` (JSON-RPC `-32602` enforcement on invalid enums and injected arguments).
-- **Zero-network test harness (`backend/conftest.py`)**: An autouse socket blocker fails any pytest test attempting an unmocked outbound TCP connection, preventing silent live API regressions.
+- **11 Golden Editorial Scenarios** (`backend/core/evals/editorial_golden_set.json`): `developing_breaking_event`, `genuine_independent_corroboration`, `heavy_wire_syndication`, `one_original_report_many_copies`, `conflicting_casualty_figures`, `corrected_or_retracted_article`, `old_event_new_article`, `similar_distinct_events_no_merge`, `non_english_and_translated_reporting`, `primary_source_repeated_not_verified`, `misinformation_unobserved_on_wire`.
+- **2 Deterministic Perimeter & Protocol Gates:** `ssrf_and_url_canonicalisation` (loopback, private CIDR, cloud metadata, and IPv4-mapped IPv6 blocking + tracking-param stripping) and `mcp_v5_strict_validation` (JSON-RPC `-32602` enforcement on invalid enums, oversized inputs, and injected keys).
+- **Autouse Zero-Network Test Guard (`backend/conftest.py`):** Monkeypatches `socket.socket.connect` across the entire `540+` pytest suite so any unmocked outbound TCP call fails immediately.

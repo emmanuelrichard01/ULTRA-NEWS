@@ -81,8 +81,9 @@ export default function SourceLogo({
   decorative = true,
   className = '',
 }: SourceLogoProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const meta = resolveSourceLogo(domain, name);
+  const failed = Boolean(meta && failedSrc === meta.src);
   const spec = SIZE_SPECS[size];
   const label = name || meta?.label || domain || 'Newsroom';
 
@@ -119,7 +120,7 @@ export default function SourceLogo({
         width={spec.px}
         height={spec.px}
         decoding="async"
-        onError={() => setFailed(true)}
+        onError={() => setFailedSrc(meta.src)}
         className={
           meta.frame === 'bleed'
             ? 'h-full w-full object-cover'

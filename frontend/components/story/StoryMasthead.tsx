@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 
 import CorroborationMeter from '@/components/CorroborationMeter';
@@ -8,8 +9,10 @@ import ShareMenu from '@/components/ShareMenu';
 import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
 import AskAboutStory from './AskAboutStory';
 import DossierExport from './DossierExport';
+import { EpistemicGauge } from './EpistemicGauge';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
 import StoryLeadVisual, { type StoryImageOption } from './StoryLeadVisual';
+import { VerificationReceiptTrigger } from './VerificationReceiptModal';
 import { describeCorroboration } from '@/lib/corroboration';
 import { storyEvidence } from '@/lib/share';
 import { relativeTime } from '@/lib/time';
@@ -20,8 +23,10 @@ import type { StoryDetailFull } from '@/lib/types';
  *
  * Sculpted to fit cleanly inside the opening `svh` viewport on 1280×800 and
  * mobile: breadcrumb, corroboration verdict, RevealLine headline, primary
- * dossier actions (Listen to brief, Ask, Share, Export), compact telemetry
- * hairline, and a calibrated lead visual (or darkroom corroboration plate).
+ * dossier actions (Listen to brief, Ask, Share, Proof receipt, .md, Export),
+ * compact telemetry hairline (Subjective Logic EpistemicGauge, original vs wire
+ * reporting mix, geographic reach, freshness), trajectory strip, and a
+ * calibrated lead visual (or darkroom corroboration plate).
  */
 
 interface StoryMastheadProps {
@@ -32,6 +37,8 @@ interface StoryMastheadProps {
   image?: { url: string; credit: string } | null;
   /** Ranked multi-newsroom photo candidates for cascade & visual comparison. */
   imageGallery?: StoryImageOption[];
+  /** Optional forensic strip mounted directly under the telemetry ledger (e.g. CorroborationTrajectoryStrip). */
+  afterTelemetry?: ReactNode;
 }
 
 const REGION_DISPLAY: Record<string, string> = {
@@ -61,16 +68,16 @@ function normalizeRegionLabel(raw?: string | null): string {
   return REGION_DISPLAY[key] ?? 'Global wire';
 }
 
-function strengthMeta(level?: string) {
+function strengthFallbackLabel(level?: string): string {
   switch (level) {
     case 'high':
-      return { label: 'High', bars: 3, color: 'var(--verified-teal)' };
+      return 'High corroboration';
     case 'moderate':
-      return { label: 'Moderate', bars: 2, color: 'var(--signal-amber)' };
+      return 'Moderate support';
     case 'limited':
-      return { label: 'Limited', bars: 1, color: 'var(--foreground-muted)' };
+      return 'Limited support';
     default:
-      return { label: 'Developing', bars: 1, color: 'var(--foreground-subtle)' };
+      return 'Developing';
   }
 }
 
@@ -95,6 +102,7 @@ export default function StoryMasthead({
   brokenBy,
   image,
   imageGallery,
+  afterTelemetry,
 }: StoryMastheadProps) {
   const outlets = story.independent_count;
   const descriptor = describeCorroboration(outlets);
@@ -110,12 +118,13 @@ export default function StoryMasthead({
       .map((a) => a.source.publisher ?? a.source.name)
   );
   const originalCount =
-    story.articles.length > 0
-      ? originalPublishers.size
-      : (story.original_reporting_count ?? outlets);
-  const reprintOnlyOutlets = Math.max(0, outlets - originalCount);
-  const syndicatedCount = syndicatedArticles.length;
-  const showSyndication = reprintOnlyOutlets > 0 || syndicatedCount > 0;
+    story.original_reporting_count ??
+    (story.articles.length > 0 ? originalPublishers.size : outlets);
+  const wireReprintCount =
+    story.cascade?.collapsed_wire_count ??
+    story.wire_reprints ??
+    Math.max(outlets - originalCount, syndicatedArticles.length, 0);
+  const showSyndication = wireReprintCount > 0;
 
   const regions = [
     ...new Set(
@@ -135,10 +144,11 @@ export default function StoryMasthead({
         ? 'International wires'
         : 'Regional feed';
 
-  const strength = strengthMeta(story.evidence_strength);
+  const fallbackStrength = strengthFallbackLabel(story.evidence_strength);
   const fresh = freshnessMeta(story.freshness);
-  const origDenominator = Math.max(originalCount + reprintOnlyOutlets, 1);
+  const origDenominator = Math.max(originalCount + wireReprintCount, 1);
   const origPct = Math.round((originalCount / origDenominator) * 100);
+  const wirePct = Math.max(0, 100 - origPct);
 
   return (
     <header id="top" className="border-b border-[var(--border)] pb-8 sm:pb-10">
@@ -243,18 +253,22 @@ export default function StoryMasthead({
                 </strong>
               </span>
             )}
-            {showSyndication && (
-              <span className="text-[var(--foreground-subtle)]">
+            {showSyndication ? (
+              <span className="tabular-nums text-[var(--foreground-subtle)]">
                 {'· '}
-                {`${originalCount} original, ${
-                  syndicatedCount > 0
-                    ? `${syndicatedCount} wire ${syndicatedCount === 1 ? 'reprint' : 'reprints'}`
-                    : `${reprintOnlyOutlets} wire ${reprintOnlyOutlets === 1 ? 'reprint' : 'reprints'}`
-                }`}
+                {originalCount} original · {wireReprintCount} wire{' '}
+                {wireReprintCount === 1 ? 'reprint' : 'reprints'} collapsed
               </span>
+            ) : (
+              outlets >= 2 && (
+                <span className="tabular-nums text-[var(--foreground-subtle)]">
+                  {'· '}
+                  {originalCount} original {originalCount === 1 ? 'origin' : 'origins'} · 0 wire reprints
+                </span>
+              )
             )}
             {story.source_count > outlets && (
-              <span className="text-[var(--foreground-subtle)]">
+              <span className="tabular-nums text-[var(--foreground-subtle)]">
                 {'· '}
                 {story.source_count} articles
               </span>
@@ -273,7 +287,7 @@ export default function StoryMasthead({
         </div>
       </div>
 
-      {/* Primary Dossier Action Row: Listen, Ask, Share, Export — immediately reachable above the fold */}
+      {/* Primary Dossier Action Row: Listen, Ask, Share, Cryptographic Proof, .md, Export */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <StoryAudioTrigger label="Listen to brief" />
@@ -293,6 +307,20 @@ export default function StoryMasthead({
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <VerificationReceiptTrigger
+            receipt={story.verification_receipt}
+            slug={story.slug}
+            title={story.title}
+            compact
+          />
+          <a
+            href={`/story/${story.slug}.md`}
+            title={`Open citation-ready Markdown dossier (/story/${story.slug}.md)`}
+            aria-label="Open Markdown dossier"
+            className="font-data inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/70 px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--foreground-muted)] transition-[color,border-color] duration-150 hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
+          >
+            .md
+          </a>
           <DossierExport story={story} className="hidden sm:inline-flex" />
           <Link
             href={`/verify?q=${encodeURIComponent(story.title)}`}
@@ -312,24 +340,25 @@ export default function StoryMasthead({
       >
         <div>
           <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            Evidence strength
+            {story.epistemic ? 'Epistemic belief' : 'Evidence strength'}
           </dt>
-          <dd className="mt-1 flex items-center gap-2">
-            <span className="font-data text-[12.5px] font-semibold text-[var(--foreground)]">
-              {strength.label}
-            </span>
-            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-              {[1, 2, 3].map((step) => (
-                <span
-                  key={step}
-                  className="h-1.5 w-3 rounded-[1px]"
-                  style={{
-                    backgroundColor:
-                      step <= strength.bars ? strength.color : 'var(--border-strong)',
-                  }}
-                />
-              ))}
-            </span>
+          <dd className="mt-1.5">
+            {story.epistemic ? (
+              <EpistemicGauge
+                opinion={story.epistemic}
+                variant="compact"
+                className="w-full max-w-[11rem]"
+              />
+            ) : (
+              <div>
+                <span className="font-data block text-[12.5px] font-semibold text-[var(--foreground)]">
+                  {fallbackStrength}
+                </span>
+                <span className="font-data block text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+                  {originalCount} independent {originalCount === 1 ? 'origin' : 'origins'}
+                </span>
+              </div>
+            )}
           </dd>
         </div>
 
@@ -341,23 +370,24 @@ export default function StoryMasthead({
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-data text-[12.5px] font-semibold tabular-nums text-[var(--foreground)]">
                 {originalCount} orig
-                {reprintOnlyOutlets > 0 ? ` · ${reprintOnlyOutlets} wire` : ''}
+                {wireReprintCount > 0 ? ` · ${wireReprintCount} wire` : ' · 0 wire'}
               </span>
               <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
                 {origPct}%
               </span>
             </div>
             <div
-              className="mt-1 flex h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
-              aria-hidden="true"
+              className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-[1px] bg-[var(--surface-sunken)]"
+              role="img"
+              aria-label={`${originalCount} original reporting origins (${origPct}%), ${wireReprintCount} wire reprints (${wirePct}%)`}
             >
               <div
                 style={{ width: `${origPct}%`, backgroundColor: 'var(--verified-teal)' }}
                 className="h-full"
               />
-              {reprintOnlyOutlets > 0 && (
+              {wireReprintCount > 0 && (
                 <div
-                  style={{ width: `${100 - origPct}%`, backgroundColor: 'var(--signal-amber)' }}
+                  style={{ width: `${wirePct}%`, backgroundColor: 'var(--signal-amber)' }}
                   className="h-full"
                 />
               )}
@@ -403,6 +433,9 @@ export default function StoryMasthead({
           </dd>
         </div>
       </dl>
+
+      {/* Corroboration trajectory rail mounted directly under telemetry */}
+      {afterTelemetry && <div className="mt-3">{afterTelemetry}</div>}
 
       {/* Calibrated Lead Visual — multi-newsroom photograph cascade OR darkroom dossier plate */}
       <StoryLeadVisual

@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ArrowRight } from '@/components/icons';
+import { BROWSER_API_URL } from '@/lib/api';
 import { useAsk } from './AskProvider';
 import { AskSparkle } from './AskTrigger';
 
-const MCP_ENDPOINT = 'https://ultra-news-emc.koyeb.app/api/v1/mcp';
+const MCP_ENDPOINT = `${BROWSER_API_URL}/api/v1/mcp`;
 
 /**
  * Compact darkroom MCP endpoint copy strip and primary Wire Room actions.
@@ -93,11 +94,11 @@ export function FooterCommandCard() {
         </Link>
       </div>
 
-      {/* Flat single-elevation MCP 5.0.0 endpoint strip */}
+      {/* Flat single-elevation MCP 5.1.0 endpoint strip */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#f4f1ec]/55">
-          <span>Public MCP 5.0.0 endpoint</span>
-          <span className="font-data text-[10.5px]">13 read-only tools</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11.5px] text-[#f4f1ec]/55">
+          <span>Public MCP 5.1.0 endpoint</span>
+          <span className="font-data text-[10.5px]">17 tools · 7 resources · 5 prompts</span>
         </div>
         <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-white/[0.03] p-1.5 pl-3 transition-colors hover:border-white/24 focus-within:border-white/32">
           <code

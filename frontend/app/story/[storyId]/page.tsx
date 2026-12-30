@@ -4,13 +4,15 @@ import { notFound } from 'next/navigation';
 import { Reveal } from '@/components/EditorialMotion';
 import StoryMasthead from '@/components/story/StoryMasthead';
 import StoryScrollProgress from '@/components/story/StoryScrollProgress';
+import { CascadeLineageGraph } from '@/components/story/CascadeLineageGraph';
+import { CorroborationTrajectoryStrip } from '@/components/story/CorroborationTrajectoryStrip';
+import { EpistemicGauge } from '@/components/story/EpistemicGauge';
+import { FramingOmissionMatrix } from '@/components/story/FramingOmissionMatrix';
 import EvidenceConstellation from '@/components/story/EvidenceConstellation';
 import CorroborationTimeline from '@/components/story/CorroborationTimeline';
 import CoverageCadence from '@/components/story/CoverageCadence';
-import FramingMatrix from '@/components/story/FramingMatrix';
 import SourceLedger from '@/components/story/SourceLedger';
 import ClaimLedger from '@/components/story/ClaimLedger';
-import NewsroomComparison from '@/components/story/NewsroomComparison';
 import CorrectionHistory from '@/components/story/CorrectionHistory';
 import { StoryAudioProvider } from '@/components/story/StoryAudioPlayer';
 import IntelligenceBrief from '@/components/IntelligenceBrief';
@@ -23,8 +25,13 @@ import { groupByOutlet } from '@/lib/outlets';
 import JsonLd, { breadcrumbList } from '@/components/JsonLd';
 import { cleanExcerpt } from '@/lib/text';
 import { StoryTile } from '@/components/cards';
-import { fetchStory, fetchRelatedStories, fetchStories } from '@/lib/api';
-import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
+import {
+  fetchRelatedStories,
+  fetchStories,
+  fetchStory,
+  fetchStoryTrajectory,
+} from '@/lib/api';
+import { IS_INDEXABLE, SITE_NAME, absoluteUrl } from '@/lib/site';
 import { CATEGORY_MAP, type StoryDetail, type StoryDetailFull } from '@/lib/types';
 
 /**
@@ -33,13 +40,16 @@ import { CATEGORY_MAP, type StoryDetail, type StoryDetailFull } from '@/lib/type
  * Designed for distracted, stressed, or rushed readers arriving with one
  * question — "can I trust this yet, and what's the core truth in 10 seconds?"
  *
- * Opening `svh` stage (`StoryMasthead`): verdict, headline, audio brief, actions.
- * Followed by 5 calm, scannable deep-evidence chapters:
- *   01  The Brief (IntelligenceBrief, KeyFacts, StoryUnfolding)
- *   02  Claims & Evidence Graph (ClaimLedger, EvidenceConstellation)
- *   03  Reporting Timeline & Cadence (CorroborationTimeline, CoverageCadence)
- *   04  How Newsrooms Framed It (NewsroomComparison, FramingMatrix)
- *   05  Source Ledger, Corrections & Related Coverage
+ * Opening `svh` stage (`StoryMasthead`): verdict, headline, audio brief,
+ * cryptographic receipt trigger, `.md` link, Subjective Logic telemetry, and
+ * `CorroborationTrajectoryStrip` directly beneath telemetry.
+ *
+ * Followed by calm, scannable deep-evidence sections:
+ *   - The Brief & Epistemic Consensus (`IntelligenceBrief`, `EpistemicGauge`, `KeyFacts`, `StoryUnfolding`)
+ *   - Reporting Provenance, Claims & Global Reach (`CascadeLineageGraph`, `ClaimLedger`, `EvidenceConstellation`)
+ *   - Reporting Timeline & Cadence (`CorroborationTimeline`, `CoverageCadence`)
+ *   - Unified Cross-Newsroom Framing & Omissions (`FramingOmissionMatrix`)
+ *   - Source Ledger, Corrections & Related Coverage
  */
 
 interface StoryPageProps {
@@ -51,6 +61,7 @@ export async function generateMetadata({ params }: StoryPageProps): Promise<Meta
   const story = await fetchStory(storyId);
   if (!story) return { title: 'Story not found', robots: { index: false } };
 
+  const slug = story.slug || storyId;
   const outlets = story.independent_count;
   const names = [...new Set((story.articles ?? []).map((a) => a.source.name))];
   const body = cleanExcerpt(story.ai_summary?.consensus_lead || story.summary || '', story.title);
@@ -66,12 +77,17 @@ export async function generateMetadata({ params }: StoryPageProps): Promise<Meta
     title: story.title,
     description,
     keywords: [...categories, ...names.slice(0, 6), 'corroborated news'],
-    alternates: { canonical: `/story/${storyId}` },
+    alternates: {
+      canonical: `/story/${slug}`,
+      types: {
+        'text/markdown': `/story/${slug}.md`,
+      },
+    },
     openGraph: {
       title: story.title,
       description,
       type: 'article',
-      url: absoluteUrl(`/story/${storyId}`),
+      url: absoluteUrl(`/story/${slug}`),
       publishedTime: story.first_seen_at,
       modifiedTime: story.last_updated_at,
       section: categories[0] ? CATEGORY_MAP[categories[0]]?.displayName ?? categories[0] : 'News',
@@ -88,71 +104,69 @@ function truncate(text: string, max: number): string {
 }
 
 function storyStructuredData(story: StoryDetailFull, storyId: string) {
-  const url = absoluteUrl(`/story/${storyId}`);
+  const slug = story.slug || storyId;
+  const url = absoluteUrl(`/story/${slug}`);
   const category = story.categories?.[0];
   const articles = (story.articles ?? []).slice(0, 20);
+  const description = cleanExcerpt(
+    story.ai_summary?.consensus_lead || story.summary || '',
+    story.title
+  );
+  const heroImages = [
+    ...(story.image_url ? [story.image_url] : []),
+    ...(story.image_gallery ?? []).map((img) => img.url),
+  ].filter((u, idx, arr) => Boolean(u) && arr.indexOf(u) === idx);
 
   return {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'CollectionPage',
-        '@id': `${url}#page`,
+        '@type': 'NewsArticle',
+        '@id': `${url}#article`,
         url,
-        name: story.title,
-        description: story.ai_summary?.consensus_lead || story.summary,
+        mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+        headline: story.title,
+        description,
         datePublished: story.first_seen_at,
         dateModified: story.last_updated_at,
         inLanguage: 'en',
+        articleSection: category ? CATEGORY_MAP[category]?.displayName ?? category : 'News',
+        keywords: (story.categories ?? []).map((c) => CATEGORY_MAP[c]?.displayName ?? c),
+        ...(heroImages.length > 0 ? { image: heroImages.slice(0, 3) } : {}),
+        author: {
+          '@type': 'Organization',
+          name: SITE_NAME,
+          url: absoluteUrl('/'),
+        },
+        publisher: {
+          '@type': 'Organization',
+          '@id': absoluteUrl('/#organization'),
+          name: SITE_NAME,
+          url: absoluteUrl('/'),
+        },
         isPartOf: { '@id': absoluteUrl('/#website') },
         breadcrumb: { '@id': `${url}#breadcrumb` },
-        about: (story.categories ?? []).map((c) => ({ '@type': 'Thing', name: CATEGORY_MAP[c]?.displayName ?? c })),
-        mainEntity: {
-          '@type': 'ItemList',
-          numberOfItems: articles.length,
-          itemListOrder: 'https://schema.org/ItemListOrderAscending',
-          itemListElement: articles.map((article, i) => ({
-            '@type': 'ListItem',
-            position: i + 1,
-            item: {
-              '@type': 'NewsArticle',
-              headline: article.title,
-              url: article.url,
-              datePublished: article.published_date,
-              publisher: { '@type': 'Organization', name: article.source.name },
-            },
-          })),
-        },
+        encodingFormat: ['text/html', 'text/markdown'],
+        citation: articles.map((article) => ({
+          '@type': 'NewsArticle',
+          headline: article.title,
+          url: article.url,
+          datePublished: article.published_date,
+          publisher: { '@type': 'Organization', name: article.source.name },
+        })),
       },
       {
         ...breadcrumbList([
           ['The Wire', '/'],
-          ...(category ? ([[CATEGORY_MAP[category]?.displayName ?? category, `/${category}`]] as [string, string][]) : []),
-          [story.title, `/story/${storyId}`],
+          ...(category
+            ? ([[CATEGORY_MAP[category]?.displayName ?? category, `/${category}`]] as [string, string][])
+            : []),
+          [story.title, `/story/${slug}`],
         ]),
         '@id': `${url}#breadcrumb`,
       },
     ],
   };
-}
-
-function ChapterHeading({
-  label,
-  id,
-}: {
-  label: string;
-  id: string;
-}) {
-  return (
-    <div
-      id={id}
-      className="scroll-mt-[calc(var(--header-h)+4rem)] border-t border-[var(--border-strong)] pt-3"
-    >
-      <span className="font-data text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--foreground-subtle)]">
-        {label}
-      </span>
-    </div>
-  );
 }
 
 function RelatedStories({ stories }: { stories: StoryDetail[] }) {
@@ -195,12 +209,13 @@ export async function generateStaticParams() {
 export default async function StoryPage({ params }: StoryPageProps) {
   const { storyId } = await params;
 
-  const [story, related] = await Promise.all([
-    fetchStory(storyId),
-    fetchRelatedStories(storyId),
-  ]);
-
+  const story = await fetchStory(storyId);
   if (!story) notFound();
+
+  const [related, trajectory] = await Promise.all([
+    fetchRelatedStories(storyId),
+    story.trajectory ? Promise.resolve(story.trajectory) : fetchStoryTrajectory(storyId),
+  ]);
 
   const articles = story.articles ?? [];
   const chronological = [...articles].sort(
@@ -227,29 +242,44 @@ export default async function StoryPage({ params }: StoryPageProps) {
   const comparison = story.newsroom_comparison ?? null;
   const dualEventTimeline = story.dual_timeline?.event_timeline ?? unfolding;
 
-  const showConstellation = outletGroups.length >= 2 || claims.length > 0;
-  const showComparison = Boolean(comparison && (comparison.newsrooms.length + comparison.primary_sources.length) >= 2);
-  const showChapter02 = claims.length > 0 || showConstellation;
-  const showChapter04 = showComparison || outletGroups.length >= 2;
+  const showCascade = Boolean(story.cascade?.nodes?.length || articles.length > 0);
+  const hasMatrix = claims.length > 0 && claims.some((c) => c.evidence.length > 0);
+  const showConstellation = outletGroups.length >= 2 || hasMatrix;
+
+  const hasFramingMatrix = Boolean(
+    story.framing_matrix &&
+      (story.framing_matrix.desks?.length ?? 0) >= 2 &&
+      (story.framing_matrix.entities?.length ?? 0) > 0
+  );
+  const hasComparisonContent = Boolean(
+    comparison &&
+      (comparison.agreed_facts.length > 0 ||
+        comparison.differing_details.length > 0 ||
+        Boolean(comparison.primary_alignment?.trim()) ||
+        comparison.primary_sources.length > 0 ||
+        comparison.unknowns.length > 0 ||
+        comparison.newsrooms.length >= 2)
+  );
+  const showFraming = hasFramingMatrix || hasComparisonContent || outletGroups.length >= 2;
 
   const sections: RailSection[] = [
     { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'The Brief' : 'Lead reporting' },
+    ...(story.epistemic ? [{ id: 'epistemic', label: 'Epistemic consensus' }] : []),
     ...(keyFacts.length > 0 ? [{ id: 'facts', label: 'Key facts' }] : []),
     ...(unfolding.length >= 2 ? [{ id: 'unfolding', label: 'How it unfolded' }] : []),
-    ...(showChapter02
+    ...(showCascade ? [{ id: 'cascade', label: 'Information cascade' }] : []),
+    ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
+    ...(showConstellation
       ? [
-          ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
-          ...(showConstellation ? [{ id: 'constellation', label: 'Evidence graph' }] : []),
+          {
+            id: 'constellation',
+            label: hasMatrix ? 'Global reach & stance' : 'Global reach',
+          },
         ]
       : []),
     { id: 'corroboration', label: 'Corroboration timeline' },
     ...(outletGroups.length >= 2 ? [{ id: 'cadence', label: 'Pickup pattern' }] : []),
-    ...(showChapter04
-      ? [
-          ...(showComparison ? [{ id: 'comparison', label: 'Newsroom comparison' }] : []),
-          ...(outletGroups.length >= 2 ? [{ id: 'framing', label: 'Headline framing' }] : []),
-        ]
-      : []),
+    ...(showFraming ? [{ id: 'framing', label: 'Framing & omissions' }] : []),
     { id: 'sources', label: 'Every source' },
     { id: 'methodology', label: story.corrections?.length ? 'Corrections & method' : 'Methodology' },
     ...(related.length > 0 ? [{ id: 'related', label: 'Related coverage' }] : []),
@@ -266,6 +296,8 @@ export default async function StoryPage({ params }: StoryPageProps) {
     .filter(Boolean)
     .join(' ')
     .replace(/[\[\u3010\uff3b]\s*\d+\s*[\]\u3011\uff3d]/g, '');
+
+  const enrichedStory: StoryDetailFull = trajectory ? { ...story, trajectory } : story;
 
   return (
     <StoryAudioProvider
@@ -285,11 +317,17 @@ export default async function StoryPage({ params }: StoryPageProps) {
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-16">
           <article className="min-w-0 max-w-3xl">
             <StoryMasthead
-              story={story}
+              story={enrichedStory}
               outletNames={outletNames}
               brokenBy={brokenBy}
               image={image}
               imageGallery={imageGallery}
+              afterTelemetry={
+                <CorroborationTrajectoryStrip
+                  trajectory={trajectory}
+                  status={story.status}
+                />
+              }
             />
             <StoryGlanceMobile
               independentCount={story.independent_count}
@@ -305,11 +343,10 @@ export default async function StoryPage({ params }: StoryPageProps) {
               />
             )}
 
-            {/* Calm, Scannable Dossier Sections */}
-            <div className="mt-10 space-y-12 sm:mt-12 sm:space-y-16">
-              {/* The Brief */}
-              <Reveal immediate as="div" className="space-y-2">
-                <ChapterHeading id="chapter-brief" label="The Brief" />
+            {/* Calm, Scannable Forensic Dossier Flow */}
+            <div className="mt-10 space-y-12 sm:mt-12 sm:space-y-14">
+              {/* The Brief & Subjective Logic Epistemic Briefing */}
+              <Reveal immediate as="div" className="space-y-4">
                 <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                   <IntelligenceBrief
                     aiSummary={story.ai_summary}
@@ -322,14 +359,28 @@ export default async function StoryPage({ params }: StoryPageProps) {
                     listenText={listenText}
                   />
                 </div>
+                {story.epistemic && (
+                  <div
+                    id="epistemic"
+                    className="scroll-mt-[calc(var(--header-h)+4rem)] pt-2"
+                  >
+                    <EpistemicGauge opinion={story.epistemic} variant="dossier" />
+                  </div>
+                )}
                 <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
                 <StoryUnfolding timeline={unfolding} />
               </Reveal>
 
-              {/* Claims & Evidence Graph */}
-              {showChapter02 && (
-                <Reveal as="div" className="space-y-4">
-                  <ChapterHeading id="chapter-evidence" label="Claims & Evidence Graph" />
+              {/* Primary Reporting Provenance & Lineage, Claim Ledger, and Global Reach / Stance Matrix */}
+              {(showCascade || claims.length > 0 || showConstellation) && (
+                <Reveal as="div" className="space-y-6">
+                  {showCascade && (
+                    <CascadeLineageGraph
+                      cascade={story.cascade}
+                      articles={articles}
+                      storyTitle={story.title}
+                    />
+                  )}
                   <ClaimLedger claims={claims} />
                   {showConstellation && (
                     <EvidenceConstellation
@@ -343,7 +394,6 @@ export default async function StoryPage({ params }: StoryPageProps) {
 
               {/* Reporting Timeline & Cadence */}
               <Reveal as="div" className="space-y-4">
-                <ChapterHeading id="chapter-timeline" label="Reporting Timeline & Cadence" />
                 <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                   <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
                 </div>
@@ -352,23 +402,19 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 </div>
               </Reveal>
 
-              {/* How Newsrooms Framed It */}
-              {showChapter04 && (
-                <Reveal as="div" className="space-y-4">
-                  <ChapterHeading id="chapter-framing" label="How Newsrooms Framed It" />
-                  <NewsroomComparison comparison={comparison} />
-                  <div id="framing" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-                    <FramingMatrix articles={articles} />
-                  </div>
+              {/* Unified Cross-Newsroom Framing, Omission & Regional Split Matrix */}
+              {showFraming && (
+                <Reveal as="div">
+                  <FramingOmissionMatrix
+                    matrix={story.framing_matrix}
+                    comparison={comparison}
+                    articles={articles}
+                  />
                 </Reveal>
               )}
 
               {/* Source Ledger, Corrections & Related Coverage */}
               <Reveal as="div" className="space-y-4">
-                <ChapterHeading
-                  id="chapter-ledger"
-                  label="Source Ledger, Corrections & Related Coverage"
-                />
                 <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                   <SourceLedger articles={articles} />
                 </div>
@@ -399,7 +445,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 brokenBy={brokenBy?.name}
                 sections={sections}
                 listenText={listenText}
-                story={story}
+                story={enrichedStory}
               />
             </div>
           </aside>

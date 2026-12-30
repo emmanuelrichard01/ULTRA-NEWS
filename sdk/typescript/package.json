@@ -1,0 +1,42 @@
+{
+  "name": "@ultranews/sdk",
+  "version": "7.0.0",
+  "description": "Zero-dependency TypeScript SDK for Ultra News — corroborated story graph, Subjective Logic epistemics (b, d, u, K), MCP 5.1.0 JSON-RPC, SSE status stream, Standard Webhooks, and offline Ed25519 + RFC 9162 Merkle receipt verification.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "keywords": [
+    "ultranews",
+    "news",
+    "verification",
+    "mcp",
+    "ed25519",
+    "merkle-tree",
+    "subjective-logic",
+    "dempster-shafer",
+    "standard-webhooks",
+    "sse"
+  ],
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

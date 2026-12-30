@@ -56,34 +56,88 @@ function Time({
   );
 }
 
+const CONFLICT_DISPUTE_THRESHOLD = 0.25;
+
+/** Format a calm monochrome wire-reprint collapse phrase when reprints were deduplicated. */
+export function wireCollapsePhrase(
+  independentCount: number,
+  originalReportingCount?: number | null
+): string | null {
+  if (
+    typeof originalReportingCount !== 'number' ||
+    !Number.isFinite(originalReportingCount) ||
+    originalReportingCount < 0
+  ) {
+    return null;
+  }
+  const original = Math.trunc(originalReportingCount);
+  if (independentCount <= 1 || original >= independentCount) return null;
+  const collapsed = independentCount - original;
+  if (collapsed <= 0) return null;
+  return original > 0
+    ? `${original} original · ${collapsed} wire collapsed`
+    : `${collapsed} wire collapsed`;
+}
+
+function isDisputedStory(story: StoryDetail): boolean {
+  const k = story.epistemic?.conflict_k;
+  return typeof k === 'number' && Number.isFinite(k) && k >= CONFLICT_DISPUTE_THRESHOLD;
+}
+
 /** Corroboration for use over photography: refractive glass pill, crisp bars. */
-export function OutletBadge({ outlets }: { outlets: number }) {
+export function OutletBadge({
+  outlets,
+  originalCount,
+  compact = false,
+}: {
+  outlets: number;
+  originalCount?: number | null;
+  compact?: boolean;
+}) {
   const filled =
     outlets <= 0 ? 0 : Math.max(1, Math.round(corroborationScale(outlets) * 4));
   const strong = outlets >= 3;
+  const collapseLabel = wireCollapsePhrase(outlets, originalCount);
+  const compactCollapseLabel =
+    collapseLabel && typeof originalCount === 'number'
+      ? originalCount > 0
+        ? `${Math.trunc(originalCount)} orig · ${outlets - Math.trunc(originalCount)} wire`
+        : `${outlets} wire`
+      : null;
+
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(14_13_12/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ec] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_10px_-2px_rgb(0_0_0/0.35)] backdrop-blur-md"
-      title={outletPhrase(outlets)}
-    >
-      <span className="flex items-end gap-[2px]" aria-hidden="true">
-        {[0, 1, 2, 3].map((i) => (
-          <span
-            key={i}
-            className="w-[2.5px] rounded-[1px]"
-            style={{
-              height: `${5 + i * 2}px`,
-              backgroundColor:
-                i < filled
-                  ? strong
-                    ? '#8ac4f4'
-                    : '#f4f1ec'
-                  : 'rgb(255 255 255 / 0.28)',
-            }}
-          />
-        ))}
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <span
+        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(14_13_12/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ec] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_10px_-2px_rgb(0_0_0/0.35)] backdrop-blur-md"
+        title={collapseLabel ? `${outletPhrase(outlets)} (${collapseLabel})` : outletPhrase(outlets)}
+      >
+        <span className="flex items-end gap-[2px]" aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className="w-[2.5px] rounded-[1px]"
+              style={{
+                height: `${5 + i * 2}px`,
+                backgroundColor:
+                  i < filled
+                    ? strong
+                      ? '#8ac4f4'
+                      : '#f4f1ec'
+                    : 'rgb(255 255 255 / 0.28)',
+              }}
+            />
+          ))}
+        </span>
+        <span className="font-data tabular-nums">{outletPhrase(outlets)}</span>
       </span>
-      <span className="font-data tabular-nums">{outletPhrase(outlets)}</span>
+      {collapseLabel && (
+        <span
+          className="font-data whitespace-nowrap rounded-[var(--radius-chip)] border border-white/16 bg-[rgb(14_13_12/0.58)] px-2 py-[2px] text-[9.5px] tabular-nums tracking-[0.02em] text-[#f4f1ec]/82 backdrop-blur-md"
+          title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
+        >
+          {compact ? compactCollapseLabel : collapseLabel}
+        </span>
+      )}
     </span>
   );
 }
@@ -178,6 +232,8 @@ export function OverlayCard({
   const category = story.categories?.[0];
   const summary = hero ? cleanExcerpt(story.summary, story.title) : '';
   const byline = outletLine(story);
+  const disputed = isDisputedStory(story);
+  const conflictK = story.epistemic?.conflict_k;
   const aspectClass = fillHeight
     ? ''
     : hero
@@ -224,8 +280,28 @@ export function OverlayCard({
               </span>
             )}
             <VideoBadge outlets={story.video_outlets ?? 0} variant="overlay" />
+            {disputed && (
+              <span
+                className="font-data inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] border border-[#ec7560]/60 bg-[rgb(14_13_12/0.72)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#f8c1b6] backdrop-blur-md"
+                title={
+                  typeof conflictK === 'number'
+                    ? `Independent desks conflict on key details (Dempster conflict K = ${conflictK.toFixed(2)})`
+                    : 'Independent desks conflict on key details'
+                }
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ec7560]"
+                />
+                Disputed
+              </span>
+            )}
           </span>
-          <OutletBadge outlets={story.independent_count} />
+          <OutletBadge
+            outlets={story.independent_count}
+            originalCount={story.original_reporting_count}
+            compact={!hero}
+          />
         </div>
 
         {/* Bottom headline & outlet attribution */}
@@ -306,6 +382,12 @@ export function StoryTile({
   const summary = showExcerpt ? cleanExcerpt(story.summary, story.title) : '';
   const byline = outletLine(story);
   const category = story.categories?.[0];
+  const collapseLabel = wireCollapsePhrase(
+    story.independent_count,
+    story.original_reporting_count
+  );
+  const disputed = isDisputedStory(story);
+  const conflictK = story.epistemic?.conflict_k;
 
   return (
     <article className={`min-w-0 ${className}`}>
@@ -328,9 +410,23 @@ export function StoryTile({
         </div>
 
         <div className="flex flex-1 flex-col p-4 sm:p-5">
-          {/* 3-second scan: Corroboration -> time */}
+          {/* 3-second scan: Corroboration -> dispute / time */}
           <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11.5px] text-[var(--foreground-subtle)]">
-            <CorroborationMeter outlets={story.independent_count} size="sm" />
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <CorroborationMeter outlets={story.independent_count} size="sm" />
+              {disputed && (
+                <span
+                  className="font-data border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
+                  title={
+                    typeof conflictK === 'number'
+                      ? `Independent desks conflict on key details (K = ${conflictK.toFixed(2)})`
+                      : 'Independent desks conflict on key details'
+                  }
+                >
+                  Disputed
+                </span>
+              )}
+            </span>
             <span className="inline-flex items-center gap-2">
               {(story.video_outlets ?? 0) > 0 && (
                 <VideoBadge outlets={story.video_outlets} />
@@ -354,20 +450,32 @@ export function StoryTile({
             </p>
           )}
 
-          {byline && (
-            <div className="mt-auto flex min-w-0 items-center gap-2 pt-3">
-              {story.sources && story.sources.length > 0 && (
-                <SourceLogoStack
-                  sources={story.sources}
-                  totalCount={story.independent_count}
-                  max={4}
-                  size="xs"
-                  showOverflow={false}
-                />
+          {(byline || collapseLabel) && (
+            <div className="mt-auto space-y-1.5 pt-3">
+              {collapseLabel && (
+                <p
+                  className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]"
+                  title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
+                >
+                  {collapseLabel}
+                </p>
               )}
-              <p className="font-data min-w-0 truncate text-[11px] text-[var(--foreground-subtle)]">
-                {byline}
-              </p>
+              {byline && (
+                <div className="flex min-w-0 items-center gap-2">
+                  {story.sources && story.sources.length > 0 && (
+                    <SourceLogoStack
+                      sources={story.sources}
+                      totalCount={story.independent_count}
+                      max={4}
+                      size="xs"
+                      showOverflow={false}
+                    />
+                  )}
+                  <p className="font-data min-w-0 truncate text-[11px] text-[var(--foreground-subtle)]">
+                    {byline}
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -402,6 +510,7 @@ export function RankedList({
       {rows.map((story, i) => {
         const gained = story.recent_outlets ?? 0;
         const total = Math.max(story.independent_count, gained, 1);
+        const disputed = isDisputedStory(story);
         return (
           <li
             key={story.slug}
@@ -439,15 +548,29 @@ export function RankedList({
                     />
                   </div>
                   <p className="font-data mt-1.5 flex items-center justify-between gap-2 text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                    <span className="font-semibold text-[var(--accent)]">
-                      +{gained} in 12h
+                    <span className="inline-flex items-center gap-2">
+                      <span className="font-semibold text-[var(--accent)]">
+                        +{gained} in 12h
+                      </span>
+                      {disputed && (
+                        <span className="border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]">
+                          Disputed
+                        </span>
+                      )}
                     </span>
                     <span>{total} outlets total</span>
                   </p>
                 </>
               ) : (
                 <div className="font-data mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--foreground-subtle)]">
-                  <CorroborationMeter outlets={story.independent_count} size="sm" />
+                  <span className="inline-flex items-center gap-2">
+                    <CorroborationMeter outlets={story.independent_count} size="sm" />
+                    {disputed && (
+                      <span className="border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]">
+                        Disputed
+                      </span>
+                    )}
+                  </span>
                   <Time iso={story.first_seen_at} />
                 </div>
               )}

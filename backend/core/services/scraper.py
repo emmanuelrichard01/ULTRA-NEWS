@@ -46,7 +46,8 @@ MAX_DEEP_FETCH_PER_RUN = 25
 MAX_FEED_ENTRIES = 40
 
 # Refuse to buffer enormous responses into memory.
-MAX_ARTICLE_BYTES = 4 * 1024 * 1024
+MAX_HTML_BYTES = 4 * 1024 * 1024
+MAX_ARTICLE_BYTES = MAX_HTML_BYTES
 
 USER_AGENT = (
     "Mozilla/5.0 (compatible; UltraNewsBot/3.0; +https://github.com/emmanuelrichard01/ULTRA-NEWS)"
@@ -268,7 +269,19 @@ def looks_like_video_page(url: str) -> bool:
         return False
 
 
-def extract_video(html: str, base_url: str) -> Optional[str]:
+def _parse_html_tree(page_html: str) -> Any:
+    """Parse HTML into an lxml tree once so metadata and body extractors can share it."""
+    if not page_html:
+        return None
+    try:
+        from lxml import html as lxml_html
+
+        return lxml_html.fromstring(page_html)
+    except Exception:
+        return None
+
+
+def extract_video(html: str, base_url: str, *, tree: Any = None) -> Optional[str]:
     """
     The video an article page carries, if any.
 
@@ -276,11 +289,9 @@ def extract_video(html: str, base_url: str) -> Optional[str]:
     video Open Graph type (the page itself), a Twitter player card, an official
     embed iframe, then a native <video> element.
     """
-    try:
-        from lxml import html as lxml_html
-
-        tree = lxml_html.fromstring(html)
-    except Exception:
+    if tree is None:
+        tree = _parse_html_tree(html)
+    if tree is None:
         return None
 
     def absolute(value: str) -> str:
@@ -722,19 +733,54 @@ class RSSScraper(BaseScraper):
             return
 
         try:
-            response = client.get(entry['url'])
-            response.raise_for_status()
-            # Guard against open-redirect SSRF targets after following redirects.
-            final_url = str(getattr(response, 'url', '') or '')
-            if final_url:
-                final_safe, final_reason = is_safe_outbound_url(final_url)
-                if not final_safe:
-                    logger.warning("Blocked unsafe redirect target (%s): %s", final_reason, final_url[:80])
+            with client.stream("GET", entry['url']) as response:
+                response.raise_for_status()
+                # Guard against open-redirect SSRF targets after following redirects.
+                final_url = str(getattr(response, 'url', '') or '')
+                if final_url:
+                    final_safe, final_reason = is_safe_outbound_url(final_url)
+                    if not final_safe:
+                        logger.warning(
+                            "Blocked unsafe redirect target (%s): %s",
+                            final_reason,
+                            final_url[:80],
+                        )
+                        return
+
+                content_type = (response.headers.get("content-type") or "").lower()
+                if content_type.startswith(
+                    (
+                        "video/",
+                        "audio/",
+                        "image/",
+                        "application/pdf",
+                        "application/zip",
+                        "application/octet-stream",
+                    )
+                ):
+                    logger.debug("Skipping binary asset %s (%s)", entry['url'][:80], content_type)
                     return
-            if len(response.content) > MAX_ARTICLE_BYTES:
-                logger.debug("Skipping oversized page %s", entry['url'][:80])
-                return
-            downloaded = response.text
+
+                declared_len = self._parse_int(response.headers.get("content-length"))
+                if declared_len is not None and declared_len > MAX_HTML_BYTES:
+                    logger.debug("Skipping oversized page %s (%d bytes)", entry['url'][:80], declared_len)
+                    return
+
+                chunks: list[bytes] = []
+                total_bytes = 0
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_HTML_BYTES:
+                        logger.debug("Skipping oversized streamed page %s", entry['url'][:80])
+                        return
+                    chunks.append(chunk)
+
+                if not chunks:
+                    return
+                encoding = response.encoding or "utf-8"
+                downloaded = b"".join(chunks).decode(encoding, errors="replace")
         except httpx.HTTPError as e:
             logger.debug("Deep-fetch failed for %s: %s", entry['url'][:80], type(e).__name__)
             return
@@ -742,11 +788,25 @@ class RSSScraper(BaseScraper):
         if not downloaded:
             return
 
+        # Parse ONE shared lxml DOM tree: extract OG image and video metadata
+        # from the pristine head/body BEFORE trafilatura prunes the tree in place.
+        tree = _parse_html_tree(downloaded)
+
+        image = self._extract_og_image(downloaded, entry['url'], tree=tree)
+        if image:
+            existing = normalize_image_url(entry.get('image_url'))
+            if not existing or score_image_url(image, from_og=True) >= score_image_url(existing):
+                entry['image_url'] = image
+        if not entry.get('video_url'):
+            entry['video_url'] = extract_video(downloaded, entry['url'], tree=tree)
+
         try:
             import trafilatura
 
             full_text = trafilatura.extract(
-                downloaded, include_comments=False, include_tables=False
+                tree if tree is not None else downloaded,
+                include_comments=False,
+                include_tables=False,
             )
             if full_text and is_interstitial_text(full_text):
                 logger.debug("Rejected bot/JS interstitial page for %s", entry['url'][:80])
@@ -760,16 +820,13 @@ class RSSScraper(BaseScraper):
         except Exception as e:
             logger.debug("Text extraction failed for %s: %s", entry['url'][:80], type(e).__name__)
 
-        image = self._extract_og_image(downloaded, entry['url'])
-        if image:
-            existing = normalize_image_url(entry.get('image_url'))
-            if not existing or score_image_url(image, from_og=True) >= score_image_url(existing):
-                entry['image_url'] = image
-        if not entry.get('video_url'):
-            entry['video_url'] = extract_video(downloaded, entry['url'])
-
     @staticmethod
-    def _extract_og_image(page_html: str, base_url: str) -> Optional[str]:
+    def _extract_og_image(
+        page_html: str,
+        base_url: str,
+        *,
+        tree: Any = None,
+    ) -> Optional[str]:
         """
         Extract the best non-placeholder editorial image from article HTML.
 
@@ -782,11 +839,9 @@ class RSSScraper(BaseScraper):
 
         from core.services.image_quality import normalize_image_url, score_image_url
 
-        try:
-            from lxml import html as lxml_html
-
-            tree = lxml_html.fromstring(page_html)
-        except Exception:
+        if tree is None:
+            tree = _parse_html_tree(page_html)
+        if tree is None:
             return None
 
         candidates: list[tuple[int, str]] = []

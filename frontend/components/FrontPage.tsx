@@ -1,6 +1,11 @@
 import Link from 'next/link';
 
-import { OverlayCard, RankedList, SectionHeader } from './cards';
+import {
+  OverlayCard,
+  RankedList,
+  SectionHeader,
+  wireCollapsePhrase,
+} from './cards';
 import BeatActivityStrip from './BeatActivityStrip';
 import CorroborationMeter from './CorroborationMeter';
 import { Reveal } from './EditorialMotion';
@@ -184,9 +189,9 @@ export default function FrontPage({
         )}
       </div>
 
-      {/* Liquid Glass live telemetry + instant claim verification ribbon */}
+      {/* Liquid Glass live telemetry + active storylines + instant claim verification ribbon */}
       <WirePulseStrip
-        stories={[...leads, ...feed]}
+        stories={[...leads, ...moving, ...feed, ...initialTopicStories]}
         briefing={briefingSummary}
         sources={sourcesSummary}
       />
@@ -202,6 +207,8 @@ export default function FrontPage({
               id="gap-heading"
               title="Confirmed, and not yet"
               description="The same hour of reporting, split by whether a second newsroom has stood it up."
+              href="/track-record"
+              linkLabel="Rolling track record"
             />
 
             {/* Proportional confirmation split meter */}
@@ -254,50 +261,78 @@ export default function FrontPage({
                     </p>
                   </div>
                   <ul className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
-                    {confirmed.map((story) => (
-                      <li
-                        key={story.slug}
-                        data-cursor="read"
-                        className="group relative flex gap-4 py-4 transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] [@media(hover:hover)_and_(pointer:fine)]:-mx-2.5 [@media(hover:hover)_and_(pointer:fine)]:rounded-[10px] [@media(hover:hover)_and_(pointer:fine)]:px-2.5 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-elevated)]"
-                      >
-                        <div className="media-frame h-[66px] w-[90px] shrink-0 overflow-hidden rounded-[8px]">
-                          <NewsImage
-                            src={story.image_url}
-                            fallbackUrls={story.image_candidates}
-                            alt=""
-                            category={story.categories?.[0]}
-                            fallbackSources={story.sources}
-                            variant="compact"
-                            showFallbackText={false}
-                            className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h4 className="text-[15px] font-medium leading-snug tracking-[-0.011em] text-[var(--foreground)]">
-                            <Link
-                              href={`/story/${story.slug}`}
-                              className="headline-link after:absolute after:inset-0 after:content-['']"
-                            >
-                              {story.title}
-                            </Link>
-                          </h4>
-                          <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--foreground-subtle)]">
-                            <CorroborationMeter
-                              outlets={story.independent_count}
-                              size="sm"
+                    {confirmed.map((story) => {
+                      const collapseLabel = wireCollapsePhrase(
+                        story.independent_count,
+                        story.original_reporting_count
+                      );
+                      const conflictK = story.epistemic?.conflict_k;
+                      const disputed =
+                        typeof conflictK === 'number' &&
+                        Number.isFinite(conflictK) &&
+                        conflictK >= 0.25;
+
+                      return (
+                        <li
+                          key={story.slug}
+                          data-cursor="read"
+                          className="group relative flex gap-4 py-4 transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] [@media(hover:hover)_and_(pointer:fine)]:-mx-2.5 [@media(hover:hover)_and_(pointer:fine)]:rounded-[10px] [@media(hover:hover)_and_(pointer:fine)]:px-2.5 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface-elevated)]"
+                        >
+                          <div className="media-frame h-[66px] w-[90px] shrink-0 overflow-hidden rounded-[8px]">
+                            <NewsImage
+                              src={story.image_url}
+                              fallbackUrls={story.image_candidates}
+                              alt=""
+                              category={story.categories?.[0]}
+                              fallbackSources={story.sources}
+                              variant="compact"
+                              showFallbackText={false}
+                              className="absolute inset-0 h-full w-full object-cover object-[50%_22%]"
                             />
-                            <span aria-hidden="true">·</span>
-                            <time
-                              className="font-data tabular-nums"
-                              dateTime={story.first_seen_at}
-                              suppressHydrationWarning
-                            >
-                              {relativeTime(new Date(story.first_seen_at))}
-                            </time>
                           </div>
-                        </div>
-                      </li>
-                    ))}
+                          <div className="min-w-0 flex-1">
+                            <h4 className="text-[15px] font-medium leading-snug tracking-[-0.011em] text-[var(--foreground)]">
+                              <Link
+                                href={`/story/${story.slug}`}
+                                className="headline-link after:absolute after:inset-0 after:content-['']"
+                              >
+                                {story.title}
+                              </Link>
+                            </h4>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--foreground-subtle)]">
+                              <CorroborationMeter
+                                outlets={story.independent_count}
+                                size="sm"
+                              />
+                              {collapseLabel && (
+                                <span
+                                  className="font-data border-l border-[var(--border-strong)] pl-2 text-[10.5px] tabular-nums text-[var(--foreground-muted)]"
+                                  title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
+                                >
+                                  {collapseLabel}
+                                </span>
+                              )}
+                              {disputed && (
+                                <span
+                                  className="font-data border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
+                                  title={`Independent desks conflict on key details (K = ${conflictK.toFixed(2)})`}
+                                >
+                                  Disputed
+                                </span>
+                              )}
+                              <span aria-hidden="true">·</span>
+                              <time
+                                className="font-data tabular-nums"
+                                dateTime={story.first_seen_at}
+                                suppressHydrationWarning
+                              >
+                                {relativeTime(new Date(story.first_seen_at))}
+                              </time>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}

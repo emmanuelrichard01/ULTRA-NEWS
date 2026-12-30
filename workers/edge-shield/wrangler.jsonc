@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ultra-news-edge",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-29",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.25
+    }
+  },
+  "r2_buckets": [
+    {
+      "binding": "SNAPSHOT_BUCKET",
+      "bucket_name": "ultra-news-audio"
+    }
+  ],
+  "vars": {
+    "ORIGIN_URL": "https://ultra-news-emc.koyeb.app"
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  }
+}

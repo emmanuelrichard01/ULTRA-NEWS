@@ -116,10 +116,14 @@ export default function FooterWireGlobe() {
 
   const currentRegion =
     GLOBE_REGIONS.find((r) => r.id === activeRegion) ?? GLOBE_REGIONS[0];
+  const hubLabel =
+    currentRegion.id === 'global'
+      ? '103 live feeds · 95 desks · 34 jurisdictions'
+      : currentRegion.hub;
   const briefingHref =
     currentRegion.briefingRegion === 'global'
       ? '/briefing'
-      : `/briefing?region=${currentRegion.briefingRegion}`;
+      : `/briefing/${currentRegion.briefingRegion}`;
 
   return (
     <div className="w-full min-w-0">
@@ -140,7 +144,7 @@ export default function FooterWireGlobe() {
                 <span>Global Wire Observatory</span>
                 <span className="mx-1.5 hidden text-[#f4f1ec]/35 sm:inline">·</span>
                 <span className="hidden font-normal text-[#f4f1ec]/55 sm:inline">
-                  {currentRegion.hub}
+                  {hubLabel}
                 </span>
               </>
             )}
@@ -200,7 +204,7 @@ export default function FooterWireGlobe() {
         <div
           ref={hostRef}
           role="img"
-          aria-label={`Interactive 3D ASCII globe centered on ${currentRegion.label} (${currentRegion.hub}). Drag to rotate or choose a region below.`}
+          aria-label={`Interactive 3D ASCII globe centered on ${currentRegion.label} (${hubLabel}). Drag to rotate or choose a region below.`}
           className="h-full w-full"
         />
       </div>

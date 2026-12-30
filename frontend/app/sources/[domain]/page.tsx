@@ -35,6 +35,20 @@ function formatRole(role: string): string {
   return role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatLeadMinutes(minutes: number | null | undefined): string {
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) {
+    return '—';
+  }
+  if (minutes < 1) return '<1m';
+  if (minutes < 60) return `${Math.round(minutes)}m`;
+  if (minutes < 24 * 60) {
+    const hours = Math.floor(minutes / 60);
+    const rem = Math.round(minutes % 60);
+    return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  return `${(minutes / 1440).toFixed(1)}d`;
+}
+
 export default async function SourceProfilePage({ params }: SourceProfilePageProps) {
   const { domain } = await params;
   const decoded = decodeURIComponent(domain);
@@ -42,7 +56,12 @@ export default async function SourceProfilePage({ params }: SourceProfilePagePro
 
   if (!profile) notFound();
 
-  const { identity, reporting_metrics: metrics, ingestion_health: health } = profile;
+  const {
+    identity,
+    reporting_metrics: metrics,
+    ingestion_health: health,
+    track_record: trackRecord,
+  } = profile;
   const maxTopicCount = Math.max(1, ...metrics.topic_specializations.map((t) => t.articles));
   const totalTopicArticles = Math.max(
     1,
@@ -348,6 +367,232 @@ export default async function SourceProfilePage({ params }: SourceProfilePagePro
 
         <p className="text-body-sm measure text-[var(--foreground-muted)]">{metrics.note}</p>
       </section>
+
+      {/* Rolling Break-First Track Record (Empirical-Bayes + Wilson 95% CI) */}
+      {trackRecord && (() => {
+        const ebRate = Math.max(0, Math.min(100, trackRecord.eb_confirmation_rate));
+        const hasCi =
+          typeof trackRecord.wilson_ci_low === 'number' &&
+          Number.isFinite(trackRecord.wilson_ci_low) &&
+          typeof trackRecord.wilson_ci_high === 'number' &&
+          Number.isFinite(trackRecord.wilson_ci_high);
+        const ciLow = hasCi
+          ? Math.max(0, Math.min(100, trackRecord.wilson_ci_low as number))
+          : null;
+        const ciHigh = hasCi
+          ? Math.max(0, Math.min(100, trackRecord.wilson_ci_high as number))
+          : null;
+        const rawRate =
+          !trackRecord.low_sample &&
+          typeof trackRecord.break_first_confirmation_rate === 'number' &&
+          Number.isFinite(trackRecord.break_first_confirmation_rate)
+            ? trackRecord.break_first_confirmation_rate
+            : null;
+        const markerColor = trackRecord.low_sample
+          ? 'var(--signal-amber)'
+          : 'var(--verified-teal)';
+
+        return (
+          <Reveal
+            as="section"
+            aria-labelledby="track-record-heading"
+            className="border-b border-[var(--border)] py-10"
+          >
+            <div className="mb-5 flex flex-wrap items-baseline justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2
+                    id="track-record-heading"
+                    className="text-display-md font-display text-[var(--foreground)]"
+                  >
+                    Break-first track record
+                  </h2>
+                  {trackRecord.low_sample && (
+                    <span className="font-data border-l-[1.5px] border-[var(--signal-amber)] pl-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--signal-amber)]">
+                      Low sample · n = {trackRecord.broken_first_total}
+                    </span>
+                  )}
+                </div>
+                <p className="text-body-sm measure mt-1 text-[var(--foreground-muted)]">
+                  Rolling 90-day record of non-syndicated stories this desk broke first, weighted
+                  with Empirical-Bayes shrinkage and Wilson 95% confidence bounds.
+                </p>
+              </div>
+              <Link
+                href="/track-record"
+                className="font-data group inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-[var(--foreground)] transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--verified-teal)]"
+              >
+                <span>Full public track record</span>
+                <ArrowRight size={12} className="nudge-arrow" />
+              </Link>
+            </div>
+
+            <EditorialCard tone="elevated" surfaceClassName="p-5 sm:p-6">
+              {trackRecord.low_sample && (
+                <p className="mb-5 border-l-2 border-[var(--signal-amber)] pl-3.5 text-[12.5px] leading-relaxed text-[var(--foreground-muted)]">
+                  <strong className="font-medium text-[var(--foreground)]">
+                    Epistemic sample-size guard:
+                  </strong>{' '}
+                  fewer than 5 original stories broken first in this rolling window (
+                  <span className="font-data tabular-nums">
+                    n = {trackRecord.broken_first_total}
+                  </span>
+                  ). Raw confirmation percentage is withheld so small samples cannot overstate
+                  reliability; the Empirical-Bayes estimate below shrinks toward the corpus
+                  baseline (τ = 15).
+                </p>
+              )}
+
+              <dl className="grid grid-cols-2 gap-6 lg:grid-cols-4 lg:gap-0 lg:divide-x lg:divide-[var(--border)]">
+                {/* 1. Broken First */}
+                <div className="min-w-0 lg:pr-6">
+                  <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                    Broken First
+                  </dt>
+                  <dd className="font-display mt-1.5 text-[34px] leading-none tabular-nums text-[var(--foreground)]">
+                    {trackRecord.broken_first_total.toLocaleString()}
+                  </dd>
+                  <dd className="font-data mt-2 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                    {trackRecord.broken_first_confirmed.toLocaleString()} confirmed (2+) ·{' '}
+                    {trackRecord.broken_first_corroborated.toLocaleString()} corroborated (3+)
+                  </dd>
+                </div>
+
+                {/* 2. Empirical-Bayes Confirmation Rate + Wilson 95% CI */}
+                <div className="min-w-0 lg:px-6">
+                  <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                    EB Confirmation
+                  </dt>
+                  <dd className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-display text-[34px] leading-none tabular-nums text-[var(--foreground)]">
+                      {ebRate.toFixed(1)}%
+                    </span>
+                    {rawRate !== null && (
+                      <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                        ({rawRate.toFixed(1)}% raw)
+                      </span>
+                    )}
+                  </dd>
+
+                  {/* Pure-SVG Wilson 95% CI & Empirical-Bayes hairline ruler */}
+                  <div className="mt-2">
+                    <svg
+                      viewBox="0 0 180 14"
+                      className="h-3.5 w-full max-w-[180px]"
+                      role="img"
+                      aria-label={
+                        ciLow !== null && ciHigh !== null
+                          ? `Empirical-Bayes confirmation rate ${ebRate.toFixed(1)}%, Wilson 95% confidence interval ${ciLow.toFixed(1)}% to ${ciHigh.toFixed(1)}%`
+                          : `Empirical-Bayes confirmation rate ${ebRate.toFixed(1)}%, no Wilson interval yet`
+                      }
+                    >
+                      <line
+                        x1="4"
+                        y1="7"
+                        x2="176"
+                        y2="7"
+                        stroke="var(--border)"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                      />
+                      <line x1="4" y1="4" x2="4" y2="10" stroke="var(--border-strong)" strokeWidth="1" />
+                      <line x1="90" y1="5" x2="90" y2="9" stroke="var(--border)" strokeWidth="1" />
+                      <line x1="176" y1="4" x2="176" y2="10" stroke="var(--border-strong)" strokeWidth="1" />
+                      {ciLow !== null && ciHigh !== null && (
+                        <>
+                          <line
+                            x1={4 + (ciLow / 100) * 172}
+                            y1="7"
+                            x2={4 + (ciHigh / 100) * 172}
+                            y2="7"
+                            stroke={markerColor}
+                            strokeWidth="3"
+                            strokeOpacity="0.32"
+                            strokeLinecap="round"
+                          />
+                          <line
+                            x1={4 + (ciLow / 100) * 172}
+                            y1="4"
+                            x2={4 + (ciLow / 100) * 172}
+                            y2="10"
+                            stroke={markerColor}
+                            strokeWidth="1"
+                            strokeOpacity="0.7"
+                          />
+                          <line
+                            x1={4 + (ciHigh / 100) * 172}
+                            y1="4"
+                            x2={4 + (ciHigh / 100) * 172}
+                            y2="10"
+                            stroke={markerColor}
+                            strokeWidth="1"
+                            strokeOpacity="0.7"
+                          />
+                        </>
+                      )}
+                      <circle
+                        cx={4 + (ebRate / 100) * 172}
+                        cy="7"
+                        r="3.2"
+                        fill={markerColor}
+                      />
+                    </svg>
+                    <p className="font-data mt-0.5 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                      {ciLow !== null && ciHigh !== null
+                        ? `Wilson 95% CI: ${ciLow.toFixed(1)}%–${ciHigh.toFixed(1)}%`
+                        : 'Wilson 95% CI: awaiting breaks'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 3. Median Lead Time */}
+                <div className="min-w-0 lg:px-6">
+                  <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                    Median Lead Time
+                  </dt>
+                  <dd className="font-display mt-1.5 text-[34px] leading-none tabular-nums text-[var(--foreground)]">
+                    {formatLeadMinutes(trackRecord.median_lead_minutes)}
+                  </dd>
+                  <dd className="font-data mt-2 text-[11px] text-[var(--foreground-subtle)]">
+                    {trackRecord.median_lead_minutes !== null
+                      ? 'ahead of 2nd independent desk'
+                      : 'awaiting confirmed breaks'}
+                  </dd>
+                </div>
+
+                {/* 4. Original Reporting % */}
+                <div className="min-w-0 lg:pl-6">
+                  <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
+                    Original Reporting
+                  </dt>
+                  <dd className="font-display mt-1.5 text-[34px] leading-none tabular-nums text-[var(--foreground)]">
+                    {trackRecord.original_reporting_rate.toFixed(1)}%
+                  </dd>
+                  <dd className="font-data mt-2 text-[11px] tabular-nums text-[var(--foreground-subtle)]">
+                    {trackRecord.total_articles_window.toLocaleString()} articles ·{' '}
+                    {trackRecord.correction_count} corr · {trackRecord.retraction_count} retr
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3.5 text-[11.5px]">
+                <p className="measure text-[var(--foreground-subtle)]">
+                  Measures subsequent independent pickup within Ultra News&rsquo;s monitored
+                  corpus — not absolute truth. Niche-beat and regional exclusives naturally have
+                  lower cross-desk pickup.
+                </p>
+                <Link
+                  href="/track-record"
+                  className="font-data group inline-flex shrink-0 items-center gap-1 text-[var(--accent)] hover:underline"
+                >
+                  Compare all desks
+                  <ArrowRight size={12} className="nudge-arrow" />
+                </Link>
+              </div>
+            </EditorialCard>
+          </Reveal>
+        );
+      })()}
 
       {/* Below the Fold: 2-Column Beat Footprint + Feed Health Telemetry */}
       <div className="grid gap-8 border-b border-[var(--border)] py-10 lg:grid-cols-2">

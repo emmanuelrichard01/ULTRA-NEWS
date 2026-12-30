@@ -45,9 +45,14 @@ const TOPICS = Object.entries(CATEGORY_MAP).map(([slug, info]) => ({
 
 const EVIDENCE_LINKS = [
   {
+    name: 'Track Record',
+    href: '/track-record',
+    description: 'Rolling confirmation funnel & break-first ledger',
+  },
+  {
     name: 'Source Transparency',
     href: '/sources',
-    description: '56 monitored feeds & originality profiles',
+    description: '103 live feeds across 95 independent desks',
   },
   {
     name: 'Corrections Ledger',
@@ -57,18 +62,19 @@ const EVIDENCE_LINKS = [
   {
     name: 'Methodology & Evals',
     href: '/methodology',
-    description: 'Open epistemic rules & 13/13 eval gates',
+    description: 'Subjective logic, receipts & live evals',
   },
 ] as const;
 
 const PROTOCOL_LINKS = [
   { name: 'RSS & OPML', href: '/rss' },
-  { name: 'MCP 5.0.0', href: '/methodology#mcp' },
+  { name: 'MCP 5.1.0', href: '/methodology#mcp' },
   { name: 'How it works', href: '/about' },
 ] as const;
 
 const SECONDARY_LABELS: Record<string, string> = {
   '/developing': 'Developing',
+  '/track-record': 'Track Record',
   '/sources': 'Sources',
   '/corrections': 'Corrections',
   '/methodology': 'Methodology',
@@ -205,7 +211,10 @@ export default function Navbar() {
               />
 
               {PRIMARY_LINKS.map((item) => {
-                const active = pathname === item.href;
+                const active =
+                  item.href === '/briefing'
+                    ? pathname === '/briefing' || pathname.startsWith('/briefing/')
+                    : pathname === item.href;
                 return (
                   <Link
                     key={item.href}
@@ -523,13 +532,17 @@ export default function Navbar() {
                 <Link
                   href="/briefing"
                   onClick={() => setMenuOpen(false)}
-                  aria-current={pathname === '/briefing' ? 'page' : undefined}
+                  aria-current={
+                    pathname === '/briefing' || pathname.startsWith('/briefing/')
+                      ? 'page'
+                      : undefined
+                  }
                   className="flex items-center justify-between gap-3 py-3 transition-colors"
                 >
                   <span className="min-w-0">
                     <span
                       className={`block text-[15px] leading-snug ${
-                        pathname === '/briefing'
+                        pathname === '/briefing' || pathname.startsWith('/briefing/')
                           ? 'font-medium text-[var(--foreground)]'
                           : 'text-[var(--foreground)]/90'
                       }`}
@@ -540,7 +553,7 @@ export default function Navbar() {
                       Today&rsquo;s confirmed stories &amp; studio audio
                     </span>
                   </span>
-                  {pathname === '/briefing' && (
+                  {(pathname === '/briefing' || pathname.startsWith('/briefing/')) && (
                     <span
                       aria-hidden="true"
                       className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--verified-teal)]"
@@ -646,7 +659,7 @@ function MobileDateline() {
       <span suppressHydrationWarning>{dateLabel ?? '\u00A0'}</span>
       <span className="font-data inline-flex items-center gap-1.5">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--verified-teal)]" />
-        56 feeds
+        103 live feeds · 95 desks
       </span>
     </div>
   );

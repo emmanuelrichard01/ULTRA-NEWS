@@ -20,17 +20,23 @@ import { corroborationScale } from './corroboration';
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
-export const INK = '#111214';
-export const PAPER = '#fbfaf8';
-export const MUTED = '#5b616b';
-export const SUBTLE = '#8a8f98';
-export const RULE = '#e4e2dc';
+export const INK = '#141210';
+export const PAPER = '#f6f4f0';
+export const MUTED = '#57524b';
+export const SUBTLE = '#7d776d';
+export const RULE = '#ded9cf';
+export const BORDER_STRONG = '#c8c2b6';
+export const SURFACE = '#eeebe5';
+export const SURFACE_ELEVATED = '#fbfaf7';
 export const BRAND_BLUE = '#2563eb';
+export const VERIFIED_TEAL = '#17557f';
+export const SIGNAL_AMBER = '#b0701a';
+export const WIRE_RED = '#b3311d';
 
 const LEVEL_COLOR = {
   single: SUBTLE,
-  confirmed: '#b0701a',
-  corroborated: '#17557f',
+  confirmed: SIGNAL_AMBER,
+  corroborated: VERIFIED_TEAL,
 } as const;
 
 export function levelColor(outlets: number): string {
@@ -43,6 +49,28 @@ export function corroborationSentence(outlets: number): string {
   if (outlets >= 3) return `Corroborated by ${outlets} independent newsrooms`;
   if (outlets === 2) return 'Confirmed by 2 independent newsrooms';
   return 'Reported by one newsroom — not yet confirmed';
+}
+
+export function truncateProofHash(hash?: string | null): string | null {
+  if (!hash) return null;
+  const clean = hash.replace(/^sha256:/i, '').trim();
+  if (!clean) return null;
+  if (clean.length <= 16) return `sha256:${clean}`;
+  return `sha256:${clean.slice(0, 10)}…${clean.slice(-4)}`;
+}
+
+export function formatUtcStamp(iso?: string | null): string {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return 'UTC';
+  const day = date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${day} · ${hh}:${mm} UTC`;
 }
 
 /**
@@ -60,13 +88,11 @@ export function loadOgFonts() {
     const load = (file: string) => readFile(join(dir, file));
     fontsPromise = Promise.all([
       load('InstrumentSerif-Regular.woff'),
-      load('InstrumentSerif-Italic.woff'),
       load('Geist-Regular.woff'),
       load('Geist-Medium.woff'),
       load('IBMPlexMono-Medium.woff'),
-    ]).then(([serif, serifItalic, sans, sansMedium, mono]) => [
+    ]).then(([serif, sans, sansMedium, mono]) => [
       { name: 'Serif', data: serif, weight: 400, style: 'normal' },
-      { name: 'Serif', data: serifItalic, weight: 400, style: 'italic' },
       { name: 'Sans', data: sans, weight: 400, style: 'normal' },
       { name: 'Sans', data: sansMedium, weight: 500, style: 'normal' },
       { name: 'Mono', data: mono, weight: 500, style: 'normal' },
@@ -89,12 +115,28 @@ export function LogoMark({ size = 44, tile = INK }: { size?: number; tile?: stri
   );
 }
 
-export function Wordmark({ color = INK, size = 30 }: { color?: string; size?: number }) {
+export function Wordmark({
+  color = INK,
+  size = 30,
+  tile = INK,
+}: {
+  color?: string;
+  size?: number;
+  tile?: string;
+}) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-      <LogoMark size={size * 1.4} />
-      <div style={{ display: 'flex', fontFamily: 'Serif', fontSize: size, color, letterSpacing: '-0.02em' }}>
-        Ultra&nbsp;<span style={{ fontStyle: 'italic', opacity: 0.6 }}>News</span>
+      <LogoMark size={Math.round(size * 1.4)} tile={tile} />
+      <div
+        style={{
+          display: 'flex',
+          fontFamily: 'Serif',
+          fontSize: size,
+          color,
+          letterSpacing: '-0.02em',
+        }}
+      >
+        Ultra News
       </div>
     </div>
   );
@@ -120,6 +162,92 @@ export function Meter({ outlets, scale = 1 }: { outlets: number; scale?: number 
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * Satori-safe archival tri-mass Subjective Logic simplex bar (b + u + d = 1).
+ *
+ * Uncertainty `u` uses mathematically clipped 45-degree diagonal lines rather
+ * than `<pattern>`/`<clipPath>` so Satori renders identical hatched geometry
+ * across Node and Edge runtimes.
+ */
+export function TriMassBar({
+  belief,
+  uncertainty,
+  disbelief,
+  width = 1072,
+  height = 14,
+}: {
+  belief: number;
+  uncertainty: number;
+  disbelief: number;
+  width?: number;
+  height?: number;
+}) {
+  const safeB = Number.isFinite(belief) ? Math.max(0, belief) : 0;
+  const safeU = Number.isFinite(uncertainty) ? Math.max(0, uncertainty) : 0;
+  const safeD = Number.isFinite(disbelief) ? Math.max(0, disbelief) : 0;
+  const sum = safeB + safeU + safeD;
+
+  const normB = sum > 0 ? safeB / sum : 0;
+  const normD = sum > 0 ? safeD / sum : 0;
+
+  const bW = Math.round(normB * width);
+  const dW = Math.round(normD * width);
+  const uW = Math.max(0, width - bW - dW);
+  const uStart = bW;
+  const uEnd = bW + uW;
+
+  const step = 9;
+  const hatchLines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  if (uW > 3) {
+    // Line equation x(y) = offset + (height - y): slope -1 (45° rising left-to-right).
+    for (let offset = uStart - height; offset <= uEnd; offset += step) {
+      // Intersect segment from (offset, height) to (offset + height, 0) with [uStart, uEnd].
+      const xAtBottom = offset;
+      const xAtTop = offset + height;
+      const clampedX1 = Math.max(uStart, xAtBottom);
+      const clampedX2 = Math.min(uEnd, xAtTop);
+      if (clampedX2 <= clampedX1) continue;
+      const y1 = height - (clampedX1 - offset);
+      const y2 = height - (clampedX2 - offset);
+      hatchLines.push({ x1: clampedX1, y1, x2: clampedX2, y2 });
+    }
+  }
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+      <rect x="0" y="0" width={width} height={height} rx="3" fill={SURFACE} />
+      {bW > 0 && <rect x="0" y="0" width={bW} height={height} fill={VERIFIED_TEAL} />}
+      {uW > 0 && (
+        <g>
+          <rect x={uStart} y="0" width={uW} height={height} fill={SURFACE} />
+          {hatchLines.map((ln, idx) => (
+            <line
+              key={idx}
+              x1={ln.x1}
+              y1={ln.y1}
+              x2={ln.x2}
+              y2={ln.y2}
+              stroke="#aca598"
+              strokeWidth="1.2"
+            />
+          ))}
+        </g>
+      )}
+      {dW > 0 && <rect x={uEnd} y="0" width={dW} height={height} fill={WIRE_RED} />}
+      <rect
+        x="0.5"
+        y="0.5"
+        width={width - 1}
+        height={height - 1}
+        rx="2.5"
+        fill="none"
+        stroke={BORDER_STRONG}
+        strokeWidth="1"
+      />
+    </svg>
   );
 }
 
@@ -168,9 +296,8 @@ export function hostLabel(siteUrl: string): string {
 }
 
 /**
- * A card with a large title and up to three numbered stories under it, each
- * with its meter. Shared by the Briefing and topic cards, which make the same
- * promise: here is what is confirmed, and how well.
+ * A card with a large upright serif title and up to three stories under it,
+ * each with its corroboration meter. Shared by the Briefing and topic cards.
  */
 export function ListCard({
   kicker,
@@ -180,9 +307,11 @@ export function ListCard({
 }: {
   kicker: string;
   title: string;
+  /** Optional trailing word kept for caller compatibility — rendered upright, never italic-split. */
   italic?: string;
   stories: { title: string; outlets: number }[];
 }) {
+  const heading = italic ? `${title} ${italic}` : title;
   return (
     <div
       style={{
@@ -199,28 +328,79 @@ export function ListCard({
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Wordmark size={26} />
-        <div style={{ display: 'flex', fontFamily: 'Mono', fontSize: 17, letterSpacing: '0.12em', textTransform: 'uppercase', color: SUBTLE }}>
+        <div
+          style={{
+            display: 'flex',
+            fontFamily: 'Mono',
+            fontSize: 17,
+            letterSpacing: '0.12em',
+            textTransform: 'uppercase',
+            color: SUBTLE,
+          }}
+        >
           {kicker}
         </div>
       </div>
 
-      <div style={{ display: 'flex', fontFamily: 'Serif', fontSize: 92, lineHeight: 1, letterSpacing: '-0.03em' }}>
-        {title}
-        {italic && <span style={{ fontStyle: 'italic', color: MUTED }}>&nbsp;{italic}</span>}
+      <div
+        style={{
+          display: 'flex',
+          fontFamily: 'Serif',
+          fontSize: 92,
+          lineHeight: 1,
+          letterSpacing: '-0.03em',
+          color: INK,
+        }}
+      >
+        {heading}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', borderTop: `2px solid ${INK}` }}>
         {stories.slice(0, 3).map((s, i) => (
           <div
             key={i}
-            style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '13px 0', borderBottom: i < Math.min(stories.length, 3) - 1 ? `1px solid ${RULE}` : 'none' }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 20,
+              padding: '13px 0',
+              borderBottom: i < Math.min(stories.length, 3) - 1 ? `1px solid ${RULE}` : 'none',
+            }}
           >
-            <div style={{ display: 'flex', width: 44, fontFamily: 'Serif', fontStyle: 'italic', fontSize: 30, color: SUBTLE }}>
+            <div
+              style={{
+                display: 'flex',
+                width: 38,
+                fontFamily: 'Mono',
+                fontSize: 18,
+                color: SUBTLE,
+              }}
+            >
               {String(i + 1).padStart(2, '0')}
             </div>
-            <div style={{ display: 'block', flex: 1, fontSize: 25, fontWeight: 500, letterSpacing: '-0.01em', lineClamp: 1 }}>{s.title}</div>
+            <div
+              style={{
+                display: 'block',
+                flex: 1,
+                fontSize: 25,
+                fontWeight: 500,
+                letterSpacing: '-0.01em',
+                lineClamp: 1,
+              }}
+            >
+              {s.title}
+            </div>
             <Meter outlets={s.outlets} scale={0.7} />
-            <div style={{ display: 'flex', width: 110, justifyContent: 'flex-end', fontFamily: 'Mono', fontSize: 17, color: levelColor(s.outlets) }}>
+            <div
+              style={{
+                display: 'flex',
+                width: 112,
+                justifyContent: 'flex-end',
+                fontFamily: 'Mono',
+                fontSize: 17,
+                color: levelColor(s.outlets),
+              }}
+            >
               {s.outlets} {s.outlets === 1 ? 'outlet' : 'outlets'}
             </div>
           </div>
@@ -229,3 +409,4 @@ export function ListCard({
     </div>
   );
 }
+

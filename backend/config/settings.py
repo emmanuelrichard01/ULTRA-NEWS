@@ -281,6 +281,10 @@ if os.environ.get("CACHE_BACKEND", "redis").lower() == "locmem":
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
             "LOCATION": "ultranews",
+            "OPTIONS": {
+                "MAX_ENTRIES": 256,
+                "CULL_FREQUENCY": 3,
+            },
         }
     }
 else:
@@ -391,20 +395,39 @@ CELERY_BEAT_SCHEDULE = {
 RETENTION_ENABLED = os.environ.get('RETENTION_ENABLED', '1') == '1'
 
 # Full extracted text. Only needed to embed and to synthesise, both within hours.
-RETENTION_RAW_DOCUMENT_DAYS = int(os.environ.get('RETENTION_RAW_DOCUMENT_DAYS', '14'))
+RETENTION_RAW_DOCUMENT_DAYS = int(os.environ.get('RETENTION_RAW_DOCUMENT_DAYS', '3'))
 
 # Body HTML and vectors on old articles. Clustering only looks back 7 days, so
 # these are index weight long before this horizon. The article row survives.
-RETENTION_ARTICLE_PAYLOAD_DAYS = int(os.environ.get('RETENTION_ARTICLE_PAYLOAD_DAYS', '45'))
+RETENTION_ARTICLE_PAYLOAD_DAYS = int(os.environ.get('RETENTION_ARTICLE_PAYLOAD_DAYS', '14'))
 
 # Single-source stories nobody else ever picked up. Set to 0 to keep them.
 RETENTION_UNCORROBORATED_STORY_DAYS = int(
-    os.environ.get('RETENTION_UNCORROBORATED_STORY_DAYS', '90')
+    os.environ.get('RETENTION_UNCORROBORATED_STORY_DAYS', '30')
 )
 # Borderline clustering telemetry rows (auto_borderline); editorial gold labels
 # are retained for calibration & regression benchmarks.
 RETENTION_CLUSTERING_LOG_DAYS = int(
     os.environ.get('RETENTION_CLUSTERING_LOG_DAYS', '14')
+)
+# V7 auxiliary table & archive vector retention horizons sized for Neon 512 MB.
+RETENTION_STATUS_EVENT_DAYS = int(
+    os.environ.get('RETENTION_STATUS_EVENT_DAYS', '90')
+)
+RETENTION_ALERT_DELIVERY_DAYS = int(
+    os.environ.get('RETENTION_ALERT_DELIVERY_DAYS', '30')
+)
+RETENTION_BRIEFING_SNAPSHOT_DAYS = int(
+    os.environ.get('RETENTION_BRIEFING_SNAPSHOT_DAYS', '3')
+)
+RETENTION_ARTICLE_VERSION_DAYS = int(
+    os.environ.get('RETENTION_ARTICLE_VERSION_DAYS', '60')
+)
+RETENTION_CORRECTION_VERSION_DAYS = int(
+    os.environ.get('RETENTION_CORRECTION_VERSION_DAYS', '365')
+)
+RETENTION_STORY_ARCHIVE_VECTOR_DAYS = int(
+    os.environ.get('RETENTION_STORY_ARCHIVE_VECTOR_DAYS', '90')
 )
 
 # ==========================================================================

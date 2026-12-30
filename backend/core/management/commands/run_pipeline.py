@@ -58,6 +58,15 @@ class Command(BaseCommand):
             help='Pre-generate cached studio MP3s for up to N top corroborated briefing stories '
                  'using the configured TTS provider chain (0 disables).',
         )
+        parser.add_argument(
+            '--trajectory-max-stories', type=int, default=150, metavar='N',
+            help='Bounded fast incremental V7 trajectory backfill over the last 7 days '
+                 '(4 scalar SQL queries, 0 disables).',
+        )
+        parser.add_argument(
+            '--run-retention', action='store_true',
+            help='Run Neon 512 MB tiered retention cleanup after ingestion/clustering.',
+        )
 
     def handle(self, *args, **options):
         from django.conf import settings
@@ -164,6 +173,25 @@ class Command(BaseCommand):
 
         synthesized = self._synthesize(options['synthesize'])
 
+        # Bounded incremental V7 trajectory backfill (4 scalar SQL queries,
+        # <1s, zero TOAST/vector egress) so every active story carries complete
+        # corroboration milestones even after migrations or reconciler merges.
+        traj_cap = max(0, int(options.get('trajectory_max_stories') or 0))
+        traj_note = ""
+        if traj_cap > 0:
+            try:
+                from core.lifecycle import backfill_story_trajectories
+
+                traj = backfill_story_trajectories(days=7, max_stories=traj_cap)
+                if traj.get("events_created"):
+                    traj_note = f", {traj['events_created']} trajectory events synced"
+                self.stdout.write(
+                    f"  trajectories: scanned {traj['stories_scanned']} stories, "
+                    f"created {traj['events_created']} events"
+                )
+            except Exception as e:  # noqa: BLE001 - trajectory sync must never break ingestion
+                self.stderr.write(f"  trajectory sync skipped: {str(e)[:140]}")
+
         # The Briefing is derived from the clusters just written; building it
         # here means the $0 cron deployment (no Celery beat) still has one.
         from core.services.briefing import get_briefing_optional
@@ -188,13 +216,28 @@ class Command(BaseCommand):
             if story_audio_ready:
                 audio_note += f", {story_audio_ready} story briefs voiced"
 
+        retention_note = ""
+        if options.get('run_retention'):
+            self.stdout.write("Applying tiered retention policy…")
+            try:
+                from core.retention import RetentionIncomplete, run_retention
+
+                ret = run_retention(dry_run=False)
+                retention_note = (
+                    f", retention pruned {ret.get('raw_documents_purged', 0)} raw docs"
+                )
+            except RetentionIncomplete as e:
+                self.stderr.write(f"  retention partial: {e.result}")
+            except Exception as e:  # noqa: BLE001 - retention must never fail a healthy ingest
+                self.stderr.write(f"  retention skipped: {str(e)[:140]}")
+
         elapsed = time.monotonic() - started
         self.stdout.write(self.style.SUCCESS(
             f"Pipeline complete in {elapsed:.1f}s — "
             f"ingested {ingested} articles, {clustered.lower()}{reconcile_note}, "
             f"momentum updated on {momentum['updated']} stories "
             f"({momentum['zeroed']} decayed to zero), "
-            f"{synthesized} briefs written{audio_note}"
+            f"{synthesized} briefs written{traj_note}{audio_note}{retention_note}"
         ))
 
         # Exit non-zero when *every* source failed. Without a metrics scraper on
@@ -277,6 +320,7 @@ class Command(BaseCommand):
             )
             .exclude(synthesis_status=Story.SynthesisStatus.PENDING)
             .filter(eligible)
+            .defer('embedding', 'cascade_dag', 'framing_matrix')
             .order_by('-independent_count', '-last_updated_at')[:limit * 4]
         )
 
@@ -318,7 +362,12 @@ class Command(BaseCommand):
             return 0
 
         voiced = 0
-        stories_by_slug = {s.slug: s for s in Story.objects.filter(slug__in=slugs)}
+        stories_by_slug = {
+            s.slug: s
+            for s in Story.objects.filter(slug__in=slugs).defer(
+                'embedding', 'cascade_dag', 'framing_matrix'
+            )
+        }
         for slug in slugs:
             story = stories_by_slug.get(slug)
             if not story:

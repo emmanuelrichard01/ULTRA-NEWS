@@ -22,7 +22,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import wave
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -62,6 +65,10 @@ MAX_TTS_CLIP_CHARS = 3200
 MAX_TTS_DAILY_CLIPS = int(os.environ.get("MAX_TTS_DAILY_CLIPS", "250"))
 TTS_CLIP_R2_META_TTL = 86400
 TTS_CLIP_EPHEMERAL_TTL = 1800
+# Dedicated bounded fallback LRU when R2 is unconfigured/unreachable so raw MP3
+# bytes never bloat Django's shared LocMemCache past Koyeb's 512 MB RAM budget.
+MAX_EPHEMERAL_AUDIO_BYTES = 12 * 1024 * 1024
+MAX_EPHEMERAL_AUDIO_ENTRIES = 10
 _CLIP_ID_RE = re.compile(r"\A[a-f0-9]{16}\Z")
 
 TTS_CONTEXT_STYLES: dict[str, str] = {
@@ -750,10 +757,85 @@ def prepare_clip_segments(
     return _chunk_clip_paragraphs(capped)
 
 
+_EPHEMERAL_AUDIO_LOCK = threading.Lock()
+# Maps clip_id -> (expires_monotonic, mp3_bytes)
+_EPHEMERAL_AUDIO_LRU: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
+_EPHEMERAL_AUDIO_TOTAL_BYTES = 0
+
+
+def _prune_expired_ephemeral_unlocked(now_mono: float) -> None:
+    global _EPHEMERAL_AUDIO_TOTAL_BYTES
+    expired_keys = [
+        cid for cid, (exp, _payload) in _EPHEMERAL_AUDIO_LRU.items() if exp <= now_mono
+    ]
+    for cid in expired_keys:
+        _exp, old_bytes = _EPHEMERAL_AUDIO_LRU.pop(cid)
+        _EPHEMERAL_AUDIO_TOTAL_BYTES = max(0, _EPHEMERAL_AUDIO_TOTAL_BYTES - len(old_bytes))
+
+
+def _put_ephemeral_clip_bytes(
+    clip_id: str,
+    mp3_bytes: bytes,
+    *,
+    ttl: int = TTS_CLIP_EPHEMERAL_TTL,
+) -> bool:
+    """
+    Store fallback MP3 bytes inside a dedicated bounded in-process LRU capped
+    strictly at MAX_EPHEMERAL_AUDIO_ENTRIES (10) and MAX_EPHEMERAL_AUDIO_BYTES
+    (12 MB), keeping heavy binary audio out of Django's shared LocMemCache.
+    """
+    global _EPHEMERAL_AUDIO_TOTAL_BYTES
+    size = len(mp3_bytes)
+    if size <= 0 or size > MAX_EPHEMERAL_AUDIO_BYTES:
+        return False
+
+    now_mono = time.monotonic()
+    expires_at = now_mono + max(1, ttl)
+    with _EPHEMERAL_AUDIO_LOCK:
+        _prune_expired_ephemeral_unlocked(now_mono)
+        existing = _EPHEMERAL_AUDIO_LRU.pop(clip_id, None)
+        if existing is not None:
+            _EPHEMERAL_AUDIO_TOTAL_BYTES = max(
+                0, _EPHEMERAL_AUDIO_TOTAL_BYTES - len(existing[1])
+            )
+        while _EPHEMERAL_AUDIO_LRU and (
+            len(_EPHEMERAL_AUDIO_LRU) >= MAX_EPHEMERAL_AUDIO_ENTRIES
+            or _EPHEMERAL_AUDIO_TOTAL_BYTES + size > MAX_EPHEMERAL_AUDIO_BYTES
+        ):
+            _old_id, (_old_exp, old_bytes) = _EPHEMERAL_AUDIO_LRU.popitem(last=False)
+            _EPHEMERAL_AUDIO_TOTAL_BYTES = max(
+                0, _EPHEMERAL_AUDIO_TOTAL_BYTES - len(old_bytes)
+            )
+        _EPHEMERAL_AUDIO_LRU[clip_id] = (expires_at, mp3_bytes)
+        _EPHEMERAL_AUDIO_TOTAL_BYTES += size
+    return True
+
+
+def _get_ephemeral_clip_bytes(clip_id: str) -> Optional[bytes]:
+    global _EPHEMERAL_AUDIO_TOTAL_BYTES
+    now_mono = time.monotonic()
+    with _EPHEMERAL_AUDIO_LOCK:
+        entry = _EPHEMERAL_AUDIO_LRU.get(clip_id)
+        if entry is None:
+            return None
+        expires_at, mp3_bytes = entry
+        if expires_at <= now_mono:
+            _EPHEMERAL_AUDIO_LRU.pop(clip_id, None)
+            _EPHEMERAL_AUDIO_TOTAL_BYTES = max(
+                0, _EPHEMERAL_AUDIO_TOTAL_BYTES - len(mp3_bytes)
+            )
+            return None
+        _EPHEMERAL_AUDIO_LRU.move_to_end(clip_id)
+        return mp3_bytes
+
+
 def get_cached_tts_clip_bytes(clip_id: str) -> Optional[bytes]:
     """Return ephemeral mastered MP3 bytes for a validated 16-hex clip ID."""
     if not isinstance(clip_id, str) or not _CLIP_ID_RE.match(clip_id):
         return None
+    lru_bytes = _get_ephemeral_clip_bytes(clip_id)
+    if lru_bytes:
+        return lru_bytes
     data = cache.get(f"tts_clip_bytes:{clip_id}")
     if isinstance(data, (bytes, bytearray)) and data:
         return bytes(data)
@@ -792,10 +874,10 @@ def synthesize_spoken_clip(
     short briefs. Uses the same Gemini 3.8 Flash TTS (`Charon`) -> Kokoro
     fallback chain and -16 LUFS ffmpeg mastering pipeline as `/briefing`.
 
-    Uses a 2-tier cache (Cloudflare R2 CDN when configured, Django cache
-    ephemeral MP3 fallback otherwise) keyed deterministically by version,
-    context, voice hint, and normalized text. Never embeds style prompts in
-    the spoken transcript.
+    Uses a 2-tier cache (Cloudflare R2 CDN when configured, bounded 12 MB
+    in-process LRU ephemeral MP3 fallback otherwise) keyed deterministically by
+    version, context, voice hint, and normalized text. Never embeds style
+    prompts in the spoken transcript.
     """
     providers = _resolve_providers(provider)
     if not providers:
@@ -817,13 +899,15 @@ def synthesize_spoken_clip(
     ).hexdigest()
 
     meta_key = f"tts_clip_meta:{clip_id}"
-    bytes_key = f"tts_clip_bytes:{clip_id}"
 
     # 2-tier cache hit check — never consumes daily budget.
     cached_meta = cache.get(meta_key)
     if isinstance(cached_meta, dict) and cached_meta.get("url"):
         cached_url = str(cached_meta["url"])
-        if cached_url.startswith(("http://", "https://")) or cache.get(bytes_key):
+        if (
+            cached_url.startswith(("http://", "https://"))
+            or get_cached_tts_clip_bytes(clip_id) is not None
+        ):
             return {**cached_meta, "cached": True}
 
     lock_key = f"tts_clip_lock:{clip_id}"
@@ -890,7 +974,10 @@ def synthesize_spoken_clip(
                 public_url = None
 
         if not public_url:
-            cache.set(bytes_key, mastered.mp3_bytes, timeout=TTS_CLIP_EPHEMERAL_TTL)
+            if not _put_ephemeral_clip_bytes(
+                clip_id, mastered.mp3_bytes, ttl=TTS_CLIP_EPHEMERAL_TTL
+            ):
+                return None
             public_url = f"/api/v1/tts/clip/{clip_id}.mp3"
             meta_ttl = TTS_CLIP_EPHEMERAL_TTL
 
@@ -1153,7 +1240,7 @@ def ensure_story_audio(
         if (
             isinstance(cached_meta, dict)
             and cached_meta.get("url")
-            and cache.get(f"tts_clip_bytes:{ephemeral_clip_id}")
+            and get_cached_tts_clip_bytes(ephemeral_clip_id) is not None
         ):
             return cached_meta
 
@@ -1220,13 +1307,15 @@ def ensure_story_audio(
             return audio_meta
 
         # Ephemeral fallback when R2 is unconfigured or unreachable: serve
-        # mastered studio MP3 from Django cache without persisting ephemeral
-        # URLs into `story.ai_summary['audio']`.
-        cache.set(
-            f"tts_clip_bytes:{ephemeral_clip_id}",
+        # mastered studio MP3 from the bounded 12 MB / 10-entry LRU without
+        # bloating Django's shared LocMemCache or persisting ephemeral URLs
+        # into `story.ai_summary['audio']`.
+        if not _put_ephemeral_clip_bytes(
+            ephemeral_clip_id,
             mastered.mp3_bytes,
-            timeout=TTS_CLIP_EPHEMERAL_TTL,
-        )
+            ttl=TTS_CLIP_EPHEMERAL_TTL,
+        ):
+            return None
         audio_meta = {
             "url": f"/api/v1/tts/clip/{ephemeral_clip_id}.mp3",
             "format": "audio/mpeg",

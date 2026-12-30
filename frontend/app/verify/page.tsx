@@ -16,14 +16,7 @@ export const metadata: Metadata = {
 
 export const revalidate = 300;
 
-interface VerifyPageProps {
-  searchParams?: Promise<{ q?: string }>;
-}
-
-export default async function VerifyPage({ searchParams }: VerifyPageProps) {
-  const resolved = searchParams ? await searchParams : {};
-  const initialQuery = typeof resolved.q === 'string' ? resolved.q.slice(0, 500) : '';
-
+export default async function VerifyPage() {
   const briefing = await fetchBriefing();
   const topStory = briefing?.items?.[0];
   const secondStory = briefing?.items?.[1];
@@ -81,8 +74,9 @@ export default async function VerifyPage({ searchParams }: VerifyPageProps) {
         </div>
       </header>
 
-      <VerifyWorkbench initialQuery={initialQuery} examples={examples} />
+      <VerifyWorkbench examples={examples} />
     </div>
   );
 }
+
 

@@ -6,7 +6,7 @@ import { useState, type FormEvent } from 'react';
 
 import { Reveal } from './EditorialMotion';
 import { useGlassPointer } from './LiquidGlass';
-import type { StoryDetail } from '@/lib/types';
+import { topicHue, type StoryDetail } from '@/lib/types';
 
 export interface WireBriefingSummary {
   itemCount: number;
@@ -27,6 +27,17 @@ interface WirePulseStripProps {
   sources?: WireSourcesSummary | null;
 }
 
+interface ActiveStorylineChip {
+  slug: string;
+  title: string;
+  storyCount: number;
+  maxOutlets: number;
+  latestAt: number;
+  category?: string;
+}
+
+const CONFLICT_DISPUTE_THRESHOLD = 0.25;
+
 function formatDuration(sec?: number | null): string | null {
   if (!sec || !Number.isFinite(sec) || sec <= 0) return null;
   const whole = Math.round(sec);
@@ -40,15 +51,56 @@ function providerTag(provider?: string | null): string {
   return 'Voice Desk';
 }
 
+function extractActiveStorylines(stories: StoryDetail[]): ActiveStorylineChip[] {
+  const bySlug = new Map<string, ActiveStorylineChip>();
+  for (const story of stories) {
+    const slug = story.storyline_slug?.trim();
+    const title = story.storyline_title?.trim();
+    if (!slug || !title) continue;
+
+    const ts = new Date(story.last_updated_at || story.first_seen_at).getTime();
+    const safeTs = Number.isFinite(ts) ? ts : 0;
+    const existing = bySlug.get(slug);
+    if (existing) {
+      existing.storyCount += 1;
+      existing.maxOutlets = Math.max(existing.maxOutlets, story.independent_count);
+      if (safeTs > existing.latestAt) {
+        existing.latestAt = safeTs;
+      }
+      if (!existing.category && story.categories?.[0]) {
+        existing.category = story.categories[0];
+      }
+    } else {
+      bySlug.set(slug, {
+        slug,
+        title,
+        storyCount: 1,
+        maxOutlets: story.independent_count,
+        latestAt: safeTs,
+        category: story.categories?.[0],
+      });
+    }
+  }
+
+  return [...bySlug.values()]
+    .sort((a, b) => {
+      if (b.storyCount !== a.storyCount) return b.storyCount - a.storyCount;
+      if (b.maxOutlets !== a.maxOutlets) return b.maxOutlets - a.maxOutlets;
+      return b.latestAt - a.latestAt;
+    })
+    .slice(0, 4);
+}
+
 /**
  * WirePulseStrip — Liquid Glass live telemetry command ribbon + instant atomic
  * claim verification bar on the front page.
  *
- * Anchors four live signals directly from the API (zero fabricated stats):
+ * Anchors live signals directly from the API (zero fabricated stats):
  *   1. Today's audio briefing status & one-click jump (`data-cursor="listen"`)
  *   2. Source registry uptime linking into the transparency directory
- *   3. Live corroboration mix across the current wire run
+ *   3. Live corroboration mix, collapsed wire-reprint count & conflict signal
  *   4. Inline claim verification form submitting straight to `/verify?q=...`
+ *   5. Active multi-day Storylines & Public Track Record verification rail
  */
 export default function WirePulseStrip({
   stories,
@@ -69,6 +121,28 @@ export default function WirePulseStrip({
   const corroborated = unique.filter((s) => s.independent_count >= 3).length;
   const developing = unique.filter((s) => s.independent_count === 2).length;
   const single = unique.filter((s) => s.independent_count <= 1).length;
+
+  const collapsedWireTotal = unique.reduce((acc, s) => {
+    if (
+      typeof s.original_reporting_count === 'number' &&
+      Number.isFinite(s.original_reporting_count) &&
+      s.original_reporting_count >= 0 &&
+      s.independent_count > 1 &&
+      s.original_reporting_count < s.independent_count
+    ) {
+      return acc + (s.independent_count - Math.trunc(s.original_reporting_count));
+    }
+    return acc;
+  }, 0);
+
+  const disputedCount = unique.filter(
+    (s) =>
+      typeof s.epistemic?.conflict_k === 'number' &&
+      Number.isFinite(s.epistemic.conflict_k) &&
+      s.epistemic.conflict_k >= CONFLICT_DISPUTE_THRESHOLD
+  ).length;
+
+  const activeStorylines = extractActiveStorylines(unique);
 
   const corrPct = (corroborated / total) * 100;
   const devPct = (developing / total) * 100;
@@ -153,7 +227,7 @@ export default function WirePulseStrip({
                   />
                   {sources.activeFeeds}/{sources.totalFeeds} feeds
                   <span className="font-normal text-[var(--foreground-subtle)]">
-                    · {sources.publisherCount} publishers
+                    · {sources.publisherCount} desks
                   </span>
                 </span>
               </Link>
@@ -167,11 +241,11 @@ export default function WirePulseStrip({
                 Wire corroboration mix
               </span>
               <Link
-                href="/record"
-                data-cursor="read"
+                href="/track-record"
+                data-cursor="inspect"
                 className="font-data text-[10.5px] font-medium text-[var(--foreground-muted)] transition-colors duration-200 ease-[var(--ease-out)] hover:text-[var(--verified-teal)]"
               >
-                The Record →
+                Track record →
               </Link>
             </div>
             <div
@@ -207,7 +281,7 @@ export default function WirePulseStrip({
                 />
               )}
             </div>
-            <div className="font-data mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[10.5px] tabular-nums text-[var(--foreground-muted)]">
+            <div className="font-data mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] tabular-nums text-[var(--foreground-muted)]">
               <span className="inline-flex items-center gap-1">
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-[var(--verified-teal)]"
@@ -238,6 +312,16 @@ export default function WirePulseStrip({
                 </strong>{' '}
                 single
               </span>
+              {collapsedWireTotal > 0 && (
+                <span className="border-l border-[var(--border-strong)] pl-2.5 text-[var(--foreground-subtle)]">
+                  {collapsedWireTotal} wire collapsed
+                </span>
+              )}
+              {disputedCount > 0 && (
+                <span className="border-l-[1.5px] border-[var(--wire-red)] pl-2 font-semibold text-[var(--wire-red)]">
+                  {disputedCount} disputed
+                </span>
+              )}
             </div>
           </div>
 
@@ -272,6 +356,75 @@ export default function WirePulseStrip({
               </button>
             </div>
           </form>
+        </div>
+
+        {/* 4. Flat hairline verification & active multi-day Storylines strip */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-[var(--border)] pt-3.5">
+          {activeStorylines.length > 0 ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="font-data shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+                Active storylines
+              </span>
+              <ul className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+                {activeStorylines.map((storyline) => (
+                  <li key={storyline.slug} className="min-w-0">
+                    <Link
+                      href={`/storyline/${storyline.slug}`}
+                      data-cursor="read"
+                      className="group inline-flex max-w-[17rem] items-center gap-1.5 text-[12px] text-[var(--foreground-muted)] transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--foreground)]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: storyline.category
+                            ? topicHue(storyline.category)
+                            : 'var(--verified-teal)',
+                        }}
+                      />
+                      <span className="truncate font-medium text-[var(--foreground)] group-hover:underline group-hover:decoration-[var(--border-strong)] group-hover:underline-offset-2">
+                        {storyline.title}
+                      </span>
+                      <span className="font-data shrink-0 text-[10px] tabular-nums text-[var(--foreground-subtle)]">
+                        {storyline.storyCount > 1
+                          ? `${storyline.storyCount} stories`
+                          : `${storyline.maxOutlets} desks`}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-[12px] leading-snug text-[var(--foreground-muted)]">
+              Wire reprints collapse to their original desk; every corroborated claim carries
+              Subjective Logic belief, conflict mass, and an Ed25519 receipt.
+            </p>
+          )}
+
+          <div className="font-data flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--foreground-muted)]">
+            <Link
+              href="/track-record"
+              data-cursor="inspect"
+              className="font-medium text-[var(--foreground)] transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--verified-teal)]"
+            >
+              Public track record →
+            </Link>
+            <Link
+              href="/verify"
+              data-cursor="verify"
+              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--foreground)]"
+            >
+              Verify workbench
+            </Link>
+            <Link
+              href="/methodology"
+              data-cursor="read"
+              className="hidden transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--foreground)] sm:inline"
+            >
+              Methodology
+            </Link>
+          </div>
         </div>
       </div>
     </Reveal>

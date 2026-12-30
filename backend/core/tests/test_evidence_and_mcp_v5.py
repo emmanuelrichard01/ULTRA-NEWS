@@ -349,14 +349,14 @@ def test_mcp_v5_manifest_and_strict_argument_validation():
     assert init["result"]["serverInfo"]["name"] == "ultra-news"
     assert init["result"]["capabilities"]["prompts"] == {"listChanged": False}
 
-    # Discovery lists all 13 tools, 3 resources, 4 templates, 5 prompts
-    assert len(TOOLS) == 13
-    assert len(RESOURCES) == 3
-    assert len(RESOURCE_TEMPLATES) == 4
+    # Discovery preserves all 13 v5 tools, 3 resources, 4 templates, 5 prompts (additive in v5.1+)
+    assert len(TOOLS) >= 13
+    assert len(RESOURCES) >= 3
+    assert len(RESOURCE_TEMPLATES) >= 4
     assert len(PROMPTS) == 5
 
     tpl_res = server.handle_message({"jsonrpc": "2.0", "id": 2, "method": "resources/templates/list"})
-    assert len(tpl_res["result"]["resourceTemplates"]) == 4
+    assert len(tpl_res["result"]["resourceTemplates"]) >= 4
 
     prompts_res = server.handle_message({"jsonrpc": "2.0", "id": 3, "method": "prompts/list"})
     assert len(prompts_res["result"]["prompts"]) == 5

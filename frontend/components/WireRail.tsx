@@ -98,15 +98,12 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
         data-cursor="ask"
         className="ai-border overflow-hidden rounded-[var(--radius-card)] bg-[var(--surface-elevated)] p-5 shadow-[var(--shadow-sm)]"
       >
-        <p className="flex items-center gap-2 text-[var(--accent)]">
-          <AskSparkle />
-          <span className="text-label">Ask the wire room</span>
-        </p>
         <h2
           id="rail-ask"
-          className="font-display mt-2.5 text-[25px] leading-tight text-[var(--foreground)]"
+          className="font-display flex items-start gap-2 text-[25px] leading-tight text-[var(--foreground)]"
         >
-          Ask what the coverage actually says.
+          <AskSparkle className="mt-1.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <span>Ask what the coverage actually says.</span>
         </h2>
         <p className="text-body-sm mt-2 text-[var(--foreground-muted)]">
           Answers cite stories on the wire by number and flag anything resting
@@ -181,8 +178,16 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
           ))}
         </ul>
         <p className="mt-4 border-t border-[var(--border)] pt-3 text-[11.5px] leading-snug text-[var(--foreground-subtle)]">
-          Newsrooms, not articles: five updates from one publisher count once. A
-          high count measures agreement, not truth.{' '}
+          Newsrooms, not articles: wire reprints and multiple feeds from one
+          publisher collapse to one origin. A high count measures agreement, not
+          truth.{' '}
+          <Link
+            href="/track-record"
+            className="text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"
+          >
+            Track record
+          </Link>
+          <span aria-hidden="true"> · </span>
           <Link
             href="/about"
             className="text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"

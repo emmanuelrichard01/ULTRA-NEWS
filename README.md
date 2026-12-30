@@ -1,142 +1,196 @@
-# ULTRA-NEWS — Evidence-First Corroborated News Intelligence Platform & Remote MCP 5.0.0 Server
+# ULTRA-NEWS — Epistemic News Verification Engine, Cryptographic Provenance & Remote MCP 5.1.0 Server
 
-> **Stories, not articles — verified across independent reporting origins, stripped of syndicated wire-copy echo chambers, decomposed into atomic claims, and queryable live by both humans and AI agents over Streamable HTTP MCP 5.0.0.**
+> **Events, not articles — resolved across 103 global newsroom and primary institutional feeds, stripped of syndicated wire echo chambers via directed cascade DAGs, evaluated with Hierarchical Subjective Logic `(b, d, u, K)`, signed as offline-verifiable Ed25519 + RFC 9162 Merkle receipts (`ultranews-receipt-v1`), and queryable live over Streamable HTTP MCP `5.1.0`.**
 
-[![Live App](https://img.shields.io/badge/live-ultra--news.vercel.app-0f766e.svg)](https://ultra-news.vercel.app)
-[![Remote MCP 5.0.0](https://img.shields.io/badge/MCP_5.0.0-Streamable_HTTP_Zero--Auth-1d4ed8.svg)](https://ultra-news-emc.koyeb.app/api/v1/mcp)
+[![Live Web](https://img.shields.io/badge/live-ultra--news.vercel.app-0f766e.svg)](https://ultra-news.vercel.app)
+[![Remote MCP 5.1.0](https://img.shields.io/badge/MCP_5.1.0-2026--07--28_Streamable_HTTP-1d4ed8.svg)](https://ultra-news-emc.koyeb.app/api/v1/mcp)
+[![Global Corpus](https://img.shields.io/badge/corpus-103_feeds_·_95_desks_·_34_jurisdictions-0f766e.svg)](backend/core/source_registry.py)
+[![Crypto Receipts](https://img.shields.io/badge/receipts-Ed25519_+_RFC_9162_(5_runtimes)-15803d.svg)](backend/core/services/crypto_receipt.py)
+[![Clustering F1](https://img.shields.io/badge/clustering_F1-0.918_(0%25_FMR)-15803d.svg)](docs/engineering/two-stage-news-clustering.md)
 [![Eval Gates](https://img.shields.io/badge/eval_gates-13%2F13_strict-0f766e.svg)](https://ultra-news-emc.koyeb.app/api/v1/methodology/evals)
-[![Clustering F1](https://img.shields.io/badge/clustering_F1-0.909_(0%25_FMR)-15803d.svg)](docs/engineering/two-stage-news-clustering.md)
-[![Python](https://img.shields.io/badge/python-3.11-blue.svg)](backend/requirements.txt)
-[![Next.js](https://img.shields.io/badge/next.js-16_App_Router-black.svg)](frontend/package.json)
-[![PostgreSQL](https://img.shields.io/badge/postgres-16_+_pgvector-336791.svg)](backend/core/models.py)
 [![License: MIT](https://img.shields.io/badge/license-MIT-gray.svg)](#license)
 
 ---
 
 ## Why ULTRA-NEWS Exists
 
-Modern news feeds and AI news assistants break on three compounding failures:
+News aggregators and LLM search wrappers fail at three structural fault lines:
 
-1. **Syndication echo chambers:** Ten newspapers reprinting identical AP, Reuters, AFP, or NAN wire copy look like ten independent confirmations unless syndication lineage is collapsed before counting.
-2. **Official-statement inflation:** When a government ministry or corporate press desk issues a claim and four newsrooms quote it, standard aggregators treat the echo as corroborated fact instead of a single interested-party assertion.
-3. **Ungrounded AI chat:** Generic RAG over raw articles blends single-source rumors with multi-newsroom reporting, lets one viral event crowd out context, and hallucinates verdicts when an event is absent from its index.
+1. **Syndication echo chambers:** Ten newspapers reprinting one Associated Press or Reuters wire dispatch look like ten independent confirmations unless reporting lineage, cross-outlet citations, and corporate parent ownership are collapsed before fusion.
+2. **Official-statement inflation & Zadeh's paradox:** When four outlets quote one ministry press release, standard RAG treats a single interested-party assertion as corroborated consensus; when two outlets flatly contradict each other, naive Dempster normalization divides by $1 - K$ and hides the dispute.
+3. **Unverifiable server claims & opaque framing labels:** Most news-AI pipelines emit unsigned summaries, assign black-box partisan labels that penalize paywalled RSS excerpts for "omitting" deep-body text, and hallucinate `"false"` when an event simply has not appeared in monitored feeds.
 
-**ULTRA-NEWS** fixes all three deterministically in PostgreSQL 16 + `pgvector`: articles are grouped via two-stage event verification into `Story` clusters, syndicated wire copies are collapsed into single reporting origins (`independence_group_id`), claims are evaluated atomically (`StoryClaim` + `ClaimEvidence`) with strict sensitive-claim restraint, material article edits and corrections are archived immutably (`ArticleVersion`), and absence from monitored feeds is always surfaced transparently as `not_seen_on_wire` — never `"false"`.
+**ULTRA-NEWS V7** solves these deterministically in PostgreSQL 16 + `pgvector` and pure, zero-ORM domain kernels:
+
+- **Global Multi-Origin Corpus:** **103 live feeds · 95 independent publisher domains · 92 distinct parent organizations · 34 countries/jurisdictions** (Wires: **5**, Primary Institutions: **23**, Americas: **37** including **3** Latin America regional desks, Europe: **20**, Global: **14**, Africa: **12** across **6** countries, Asia: **11**, Middle East: **6**, Oceania: **3**).
+- **Causal Lineage & Epistemic Calculus:** Reconstructs a **Directed Information Cascade DAG** (explicit cross-outlet attribution + `external_origin` virtual scoop nodes + quote-stripped asymmetric 5-gram containment), fuses evidence via **Hierarchical Subjective Logic** (idempotent intra-group **ABF** + order-invariant inter-group **CBF** + exact binary-frame **Dempster Conflict Mass `K`** immune to Zadeh's paradox + single-non-primary ceiling $b \le 0.55$), and audits cross-desk emphasis via **Length-Guarded Framing & Omission JSD** (`headline + 80 words` universal window vs `>= 200`-word full-body subset).
+- **5-Runtime Cryptographic Receipt Conformance (`ultranews-receipt-v1`):** Every story dossier and claim check commits article hashes, claims, `(b, d, u, K)` opinions, and negative feed `coverage_health` into an **RFC 9162 domain-separated SHA-256 Merkle tree** signed with **Ed25519** over **RFC 8785 JCS** — verified bit-for-bit across **Python**, **Browser TypeScript WebCrypto**, **`#![forbid(unsafe_code)]` Rust** (`ultranews-proof`, 870 KB binary + independent Subjective Logic auditor), **zero-dependency Go 1.24** (`wirectl`), and **Cloudflare Edge Shield** (`<1ms` edge verification).
+- **Epistemic Restraint:** Absence from monitored feeds is always surfaced as `not_seen_on_wire` — never `"false"`. Material headline edits, corrections, and retractions append immutable `ArticleVersion` and `StoryStatusEvent` records.
 
 ### Live Production Endpoints
 
-| Surface | Live URL | Notes |
+| Surface | Live URL | Capabilities |
 | :--- | :--- | :--- |
-| **Web Application (Vercel)** | [ultra-news.vercel.app](https://ultra-news.vercel.app) | Next.js 16 App Router ISR · Liquid Glass broadsheet UI |
-| **Backend API (Koyeb)** | [ultra-news-emc.koyeb.app/api/v1/docs](https://ultra-news-emc.koyeb.app/api/v1/docs) | Django Ninja OpenAPI · REST + Wire Room v2 SSE |
-| **Remote MCP 5.0.0 (Streamable HTTP)** | `https://ultra-news-emc.koyeb.app/api/v1/mcp` | Read-only · Zero auth · 13 tools, 3 resources, 4 templates, 5 prompts |
-| **Broadcast Audio CDN (Cloudflare R2)** | `https://ultra-news-audio.emma-moghalu.workers.dev` | `-16 LUFS` chaptered MP3 · HTTP 206 seeking · Podcast RSS |
-| **Live Public Eval Scorecard** | [api/v1/methodology/evals](https://ultra-news-emc.koyeb.app/api/v1/methodology/evals) | Real-time JSON output of `manage.py run_evals` (13/13 gates) |
-| **Agent Discovery & Feeds** | [`/llms.txt`](https://ultra-news.vercel.app/llms.txt) · [Watchlist RSS](https://ultra-news-emc.koyeb.app/api/v1/feeds/watch.xml?q=Nigeria&min_sources=2&original_only=1) · [Podcast RSS](https://ultra-news-emc.koyeb.app/api/v1/feeds/briefing-audio.xml) | Zero-auth XML & Markdown discovery |
+| **Web Application (Vercel)** | [ultra-news.vercel.app](https://ultra-news.vercel.app) | Next.js 16 App Router Static ISR · Archival broadsheet UI + pure-SVG forensic instruments |
+| **REST & SSE API (Koyeb / Edge Shield)** | [ultra-news-emc.koyeb.app/api/v1/docs](https://ultra-news-emc.koyeb.app/api/v1/docs) | Django Ninja v7 OpenAPI · Postgres `Last-Event-ID` SSE (`/stream`) · Wire Room v2 (`/ask`) |
+| **Remote MCP `5.1.0` (Streamable HTTP)** | `https://ultra-news-emc.koyeb.app/api/v1/mcp` | Zero-auth · Read-only · `2026-07-28` + `2025-11-25` + `2025-03-26` + `2024-11-05` · **17 tools, 7 resources, 5 prompts** |
+| **Ed25519 Receipt Issuer JWKS** | [api/v1/.well-known/ultranews-issuer.json](https://ultra-news-emc.koyeb.app/api/v1/.well-known/ultranews-issuer.json) | RFC 8037 OKP Ed25519 public keyset for offline `ultranews-receipt-v1` auditing |
+| **Agent & API Discovery** | [/.well-known/mcp/server-card.json](https://ultra-news-emc.koyeb.app/api/v1/.well-known/mcp/server-card.json) · [/.well-known/api-catalog](https://ultra-news-emc.koyeb.app/api/v1/.well-known/api-catalog) | MCP Server Card + RFC 9727 `application/linkset+json` API Catalog |
+| **Agent Markdown & LLM Indices** | [`/llms.txt`](https://ultra-news.vercel.app/llms.txt) · [`/llms-full.txt`](https://ultra-news.vercel.app/llms-full.txt) · [`/briefing.md`](https://ultra-news.vercel.app/briefing.md) · [`/track-record.md`](https://ultra-news.vercel.app/track-record.md) | `Accept: text/markdown` & `.md` routes (~80% fewer tokens than HTML) + `X-Markdown-Tokens` budget header |
+| **Public Track Record** | [ultra-news.vercel.app/track-record](https://ultra-news.vercel.app/track-record) | Rolling corroboration funnel, latency quantiles (`p25/p50/p75/p90`), Empirical-Bayes + Wilson 95% CI break-first ledger |
+| **Broadcast Audio CDN (Cloudflare R2)** | `https://ultra-news-audio.emma-moghalu.workers.dev` | Gemini 3.8 Flash TTS → Kokoro-82M ONNX failover · `-16 LUFS` chaptered MP3 · HTTP `206` · Podcast RSS |
+| **Live Public Eval Scorecard** | [api/v1/methodology/evals](https://ultra-news-emc.koyeb.app/api/v1/methodology/evals) | Real-time JSON output of `manage.py run_evals --strict` (13/13 editorial & security gates) |
 
 ---
 
-## Measured Systems & ML Proof
+## Verified Systems & Mathematical Proof
 
-| Dimension | Baseline (V3) | V5 Production (Measured) | How to Reproduce |
-| :--- | :--- | :--- | :--- |
-| **Event Clustering (62-pair eval)** | F1 `0.609` · Precision `0.875` · FMR `6.2%` | **F1 `0.909` · Precision `1.000` · FMR `0.0%`** | `make eval` (CI-enforced gate) |
-| **Editorial & Security Gates** | Manual spot checks | **`13/13` passing (`0.0%` false corroboration)** | `python manage.py run_evals --strict` |
-| **Syndication & Origin Collapse** | All domains counted equally | Collapses **AP/Reuters/AFP/NAN/Bloomberg** datelines + shingle containment `>= 0.45` | [`core/syndication.py`](backend/core/syndication.py) |
-| **Primary-Source Separation** | `0` primary feeds | **56 monitored feeds (11 Tier-0 primary):** Fed, SEC, ECB, BoE, UK Gov, BIS, WHO, DeepMind, Hugging Face, OpenAI, Anthropic | [`core/source_registry.py`](backend/core/source_registry.py) |
-| **AI Agent Access (MCP 5.0.0)** | None | **Streamable HTTP** (`/api/v1/mcp`) + stdio bridge · **13 tools**, **3 resources**, **4 templates**, **5 prompts** | [`backend/core/mcp.py`](backend/core/mcp.py) · [`server.json`](server.json) |
-| **Studio Broadcast Audio** | Browser speech only | **Gemini 3.8 Flash TTS → Kokoro-82M ONNX** failover → FFmpeg `-16 LUFS` → Cloudflare R2 | [`core/services/briefing_audio.py`](backend/core/services/briefing_audio.py) |
-| **Production Test & Ops Rigor** | 180 tests · `locmem` split-brain | **`314+` Postgres+pgvector pytest tests** (zero-network guard) · `CorpusState` + `BriefingSnapshot` · **`$0/mo`** | `make test` · [Postmortem](docs/engineering/zero-dollar-ai-pipeline-postmortem.md) |
-
----
-
-## Live Production Surfaces
-
-| Route | Surface | What It Delivers |
+| Subsystem | V7 Production Specification (Verified in Code) | Implementation & Reproduction |
 | :--- | :--- | :--- |
-| [`/`](https://ultra-news.vercel.app/) | **The Wire** | Front-page broadsheet bento, `WirePulseStrip` (live audio status, corroboration mix, registry uptime, inline claim check), `BeatActivityStrip` (7-day sparklines across 9 beats), confirmed-vs-unconfirmed split, and topic browser. |
-| `/story/[slug]` | **Story Verification Dossier** | 3-lens interactive pure-SVG `EvidenceConstellation` (*Coverage Lineage* Bézier origin flow, *Global Reach* coverage map, *Claim × Newsroom Stance Matrix*), dual-series `CoverageCadence` pickup curve, atomic `ClaimLedger`, `FramingMatrix` with interactive Keyword Lens, studio Kokoro-82M/Gemini chaptered audio player, dual event/publication timeline, corrections log, and Markdown/JSON export. |
-| [`/record`](https://ultra-news.vercel.app/record) | **The Record** | Corroboration-weighted archive (`independent_count` desc) with `EditionIntelligenceHeader` Corroboration Depth Distribution, aggregate Originality Index, and Beat Share breakdown. |
-| [`/developing`](https://ultra-news.vercel.app/developing) | **Developing** | 12-hour velocity-ranked feed (`momentum_outlets`) paired with a log-scaled **Momentum Scatter / Velocity Radar** and **Crossing Watch** tracking 2-outlet stories nearing The Record (`3+`). |
-| [`/verify`](https://ultra-news.vercel.app/verify) | **Claim Verification Workbench** | Atomic verification workbench decomposing compound headlines into sub-claims with an SVG Evidence Balance Gauge, 3 qualitative Dimension Cards (`evidence_strength`, `freshness`, `coverage_completeness`), `?q=` shareable links, recent check history, and Markdown/JSON export. |
-| [`/briefing`](https://ultra-news.vercel.app/briefing) | **The Briefing** | Hourly global + 7 regional corroborated digests (`africa`, `nigeria`, `europe`, `americas`, `asia`, `middle-east`, `oceania`), `BriefingVisualSummary` originality/beat/chapter index, synced chaptered studio audio player, and edition diffs (`+ NEW`, `▲ +N outlets`, `− rotated out`). |
-| [`/sources/[domain]`](https://ultra-news.vercel.app/rss) | **Publisher Transparency Profiles** | Individual newsroom profiles (`/sources/bbci.co.uk`, etc.) plus `/rss` directory showing parent organization, region, `articles_broken_first`, `corroboration_rate`, `original_reporting_rate`, captured corrections, topic beats, and separated feed health. |
-| [`/corrections`](https://ultra-news.vercel.app/corrections) | **Corrections & Retractions Ledger** | Immutable, filterable public archive (`correction`, `retraction`, `title_update`, `material_edit`) preserving prior headlines and editor notes rather than silently overwriting them. |
-| [`/methodology`](https://ultra-news.vercel.app/methodology) | **Methodology & Live Eval Scorecard** | Open epistemic spec (`evidence-graph-v1`), status & sensitive-claim rules, known corpus limits, and live **13/13** public evaluation scorecard hydrated from `GET /api/v1/methodology/evals`. |
-| `/admin/editorial` | **Editorial Review Console** | `noindex` protected console (`X-Admin-Key` constant-time session auth) for cluster split/merge, manual brief re-synthesis, source identity overrides, and live rolling audit trail (`GET /api/v1/admin/editorial/audit`). |
+| **Global & Tier-0 Primary Corpus** | **103 live feeds · 95 independent `publisher_domain`s · 92 `parent_organization`s · 34 countries/jurisdictions** (5 wires, 23 primary institutions, 23 major newsrooms, 24 specialist, 28 regional) | [`core/source_registry.py`](backend/core/source_registry.py) · `python manage.py validate_sources --max-age-days 30` |
+| **V6 4-Stage Event Resolution** | **Pair Precision `1.000` · Recall `0.849` · F1 `0.918` · `0.0%` FMR · Wave B-Cubed F1 `0.952` · Wave Purity `1.000`** across 72 labeled pairs + 3 multi-event waves + `Storyline` sagas | [`core/clustering.py`](backend/core/clustering.py) · [`core/reconciliation.py`](backend/core/reconciliation.py) · `make eval` |
+| **Hierarchical Subjective Logic** | 4-factor Shafer discounting ($\alpha \le 0.95$) → intra-group idempotent **ABF** → inter-group **CBF** `(b, d, u)` + exact $O(\|G\|)$ binary-frame **Dempster `K`** (no $1-K$ division) + single-org ceiling $b \le 0.55$ + 4-pathway scoped contradiction detector | [`core/services/epistemics.py`](backend/core/services/epistemics.py) |
+| **Directed Cascade DAG** | Explicit cross-outlet attribution (overrides feed clock skew) + `ext:<slug>` virtual external scoop nodes + quote-stripped asymmetric 5-gram containment ($\ge 0.55$ wire copy, $\ge 0.25$ secondary citation) + 12 wire dateline agencies | [`core/cascade.py`](backend/core/cascade.py) · [`core/syndication.py`](backend/core/syndication.py) |
+| **Length-Guarded Framing & JSD** | Universal `headline + 80 words` comparison window vs `>= 200`-word full-body omission (`not_comparable` guard for paywalled excerpts), inverted-pyramid entity $\text{JSD}_2 \in [0,1]$, interval numeric spread $> 15\%$, hedging index $\in [-1,1]$ | [`core/services/framing.py`](backend/core/services/framing.py) |
+| **5-Runtime Crypto Receipts** | `ultranews-receipt-v1`: RFC 8785 JCS + RFC 9162 `0x00`/`0x01` split-promote SHA-256 Merkle tree + Ed25519 verified identically in **Python**, **Browser WebCrypto TS**, **Rust** (`870 KB` `#![forbid(unsafe_code)]`), **Go 1.24** (`0` deps), and **Cloudflare Edge Shield** (`<1ms`) | [`core/services/crypto_receipt.py`](backend/core/services/crypto_receipt.py) · [`rust/ultranews-proof`](rust/ultranews-proof) · [`go/wirectl`](go/wirectl) · [`workers/edge-shield`](workers/edge-shield) |
+| **Living Trajectory & Track Record** | Monotonic `StoryStatusEvent` ledger + coalesced 100-client Postgres `Last-Event-ID` SSE (`0` idle DB queries) + Empirical-Bayes ($\tau = 15$) & Wilson 95% CI break-first ledger | [`core/lifecycle.py`](backend/core/lifecycle.py) · [`api/stream.py`](backend/api/stream.py) · [`core/services/track_record.py`](backend/core/services/track_record.py) |
+| **Capacity, Egress & Test Rigor** | **`>90%` Neon egress reduction** (zero duplicate `Article.content`, `.defer()` projections, pure Static ISR, Edge Shield SWR + R2 failover) · **`13/13` strict eval gates** · **`540+` zero-network pytest tests** · **`$0/mo`** live footprint | `python manage.py run_evals --strict` · `python manage.py db_report` · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 
 ---
 
-## The Wire Room v2 (Ask AI Investigative Desk)
+## V7 System Architecture Overview
 
-Accessible from any page via `Cmd/Ctrl + K` or scoped to an individual story dossier, **The Wire Room v2** (`POST /api/v1/ask`) turns raw RAG into an inspectable investigative workflow:
+Full mathematical derivations, ER schemas, Neon 512 MB / 1 GB & Koyeb 512 MB RAM capacity budgets, SSE sequence flows, and explicit epistemic non-claims live in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)**.
 
-- **4 Analytical Research Modes:**
-  - **`Brief`** (`synthesize`) — Grounded multi-outlet wire synthesis with explicit corroboration weighting.
-  - **`Fact-Check`** (`verify`) — Runs `verify_claim_atomic()` over retrieved clusters and emits an **inline Atomic Claim Verdict Card** (status, evidence strength, syndication warnings, sub-claim rows) above the streamed analysis.
-  - **`Framing`** (`framing`) — Side-by-side newsroom word-choice, emphasis, and slant audit across independent publishers.
-  - **`Timeline`** (`timeline`) — Chronological separation of real-world event sequence versus newsroom filing cadence.
-- **Corroboration Threshold Floor:** Real-time composer toggle (`Any wire` `1+` · `2+ Confirmed` · `3+ Record`) restricting retrieval before synthesis.
-- **Live SSE Pipeline Telemetry:** Streams real pipeline stages (`parse` → `retrieve` → `audit` → `verify` → `synthesize`), an **Evidence Audit provenance bar** (`original_origins` vs `wire_reprints` collapsed + regional reach), clickable `[n]` citations with hover previews, deterministic zero-hallucination follow-up chips (5-turn thread), and plain abstention when the wire does not yet cover a topic.
-- **Keyless Extractive Mode:** Runs completely without an LLM key (or degrades gracefully on provider outage) by returning structured extractive digests directly from retrieved clusters.
+```mermaid
+flowchart TD
+    ING["103 Live Feeds (95 Domains, 92 Parent Orgs, 34 Jurisdictions, SSRF + 4 MiB Stream Guard)"]
+    CLU["V6 4-Stage Event Resolution (bge-small 384d HNSW + Cross-Encoder + Flash-Lite + Graph Reconciler)"]
+    DAG["Directed Cascade DAG (Cross-Outlet Attribution, ext: Virtual Origins, Quote-Stripped 5-Grams)"]
+    SL["Hierarchical Subjective Logic (Shafer Discount -> Intra-Group ABF -> Inter-Group CBF + Dempster K)"]
+    FRM["Length-Guarded Framing Engine (Headline+80w vs >=200w JSD_2, Interval Spread, Hedging Index)"]
+    RCPT["Cryptographic Receipts (ultranews-receipt-v1: RFC 8785 JCS + RFC 9162 Merkle + Ed25519)"]
+    PG[("PostgreSQL 16 + pgvector (Story, StoryClaim, StoryStatusEvent, CorpusState)")]
+    EDGE["Cloudflare Edge Shield Worker (300+ PoP SWR Cache + R2 Cold-Failover + sub-1ms Edge Verify)"]
+    SRV["Next.js 16 Static ISR · Remote MCP 5.1.0 (17 Tools) · Postgres SSE · Agent Markdown · Webhooks"]
+    VER["5 Independent Verifiers: Python · Browser WebCrypto · Rust ultranews-proof · Go wirectl · Edge Worker"]
+
+    ING --> CLU --> DAG --> SL --> FRM --> RCPT --> PG
+    PG --> EDGE --> SRV
+    RCPT --> VER
+```
 
 ---
 
-## Remote MCP 5.0.0 Server Quickstart
+## Web Verification Surfaces & Forensic Instruments
 
-ULTRA-NEWS hosts a public, **zero-authentication, strictly read-only** Model Context Protocol server (`v5.0.0`, Streamable HTTP `2025-03-26` & `2024-11-05`) at:
+| Route | Surface | Forensic Instruments Delivered |
+| :--- | :--- | :--- |
+| [`/`](https://ultra-news.vercel.app/) | **The Wire** | Broadsheet front page with `LiveTicker` (`EventSource` on `/api/v1/stream?min_sources=2` with `visibilitychange` slot release), `WirePulseStrip`, collapsed wire-reprint badges (`N original · M wire collapsed`), `--wire-red` `Disputed` (`K >= 0.25`) markers, and active `Storyline` threads. |
+| `/story/[slug]` | **Story Verification Dossier** | `CorroborationTrajectoryStrip` (milestone lag rail), `EpistemicGauge` (`(b, u, d)` archival tri-mass simplex bar + 45° hatched uncertainty + Conflict `K` notch + expandable Shafer/ABF/CBF math ledger), `CascadeLineageGraph` (log-lag causal DAG with collapsed wire pools & shared-owner brackets), `FramingOmissionMatrix` (3-tab length-guarded omission, regional $\text{JSD}_2$ split & numeric discrepancies), atomic `ClaimLedger`, chaptered studio audio, and `VerificationReceiptModal` (*"Verify locally in browser"* via WebCrypto + `.md` / `.receipt.json` export). |
+| `/storyline/[slug]` | **Developing Storyline Sagas** | Macro multi-day narrative threads linking distinct corroborated atomic `Story` clusters without fusing their atomic claim ledgers. |
+| [`/track-record`](https://ultra-news.vercel.app/track-record) | **Public Track Record** | Pure Static ISR (`revalidate = 300`) asymmetric bento: pure-SVG Corroboration Funnel, dimensional `p25/p50/p75/p90` confirmation latency quantile ruler, inverted ink stability monolith, live `StoryStatusEvent` promotions, and sortable Empirical-Bayes ($\tau = 15$) + Wilson 95% CI Publisher Break-First Ledger with `low_sample` guard (`n < 5`). |
+| [`/verify`](https://ultra-news.vercel.app/verify) | **Claim Verification Workbench** | Pure Static ISR workbench with `?q=` client permalink sync, atomic sub-claim decomposition, `EpistemicGauge`, signed `ultranews-receipt-v1` receipt even on `not_seen_on_wire` checks, dynamic 1200×630 shareable Proof Card PNG (`/api/og/verify?q=...`), and 4-beat token-native interactive specimen. |
+| [`/briefing`](https://ultra-news.vercel.app/briefing) · `/briefing/[region]` | **The Briefing** | Pure Static ISR (`revalidate = 120`) hourly global and 7 pre-rendered regional editions (`africa`, `americas`, `europe`, `asia`, `middle-east`, `oceania`, `nigeria`) with synced `-16 LUFS` chaptered studio audio and edition diffs. |
+| [`/record`](https://ultra-news.vercel.app/record) · [`/developing`](https://ultra-news.vercel.app/developing) | **The Record & Developing** | Corroboration-weighted archive (`independent_count` desc) and 12-hour velocity-ranked feed (`momentum_outlets`) with Velocity Radar and Crossing Watch (`2 -> 3+` origins). |
+| [`/sources`](https://ultra-news.vercel.app/sources) · `/sources/[domain]` | **Publisher Transparency Profiles** | Registry of 95 publisher domains across 34 jurisdictions separating feed ingestion health from rolling 90-day Empirical-Bayes break-first confirmation rate, Wilson 95% CI ruler, median lead time, originality %, and logged corrections. |
+| [`/rss#watchlist`](https://ultra-news.vercel.app/rss#watchlist) | **Feeds & Zero-Account Watchlists** | `WatchlistWorkspace` persisted in `localStorage` with `#watchlist=<base64url>` stateless sharing, live debounced matching-story preview, custom Watchlist RSS, Standard Webhooks HMAC config generator, and one-click combined **OPML 2.0** export. |
+| [`/corrections`](https://ultra-news.vercel.app/corrections) | **Corrections & Retractions Ledger** | Pure Static ISR archive of immutable `ArticleVersion` records (`correction`, `retraction`, `material_edit`, `title_update`) with instant client filtering. |
+| [`/methodology`](https://ultra-news.vercel.app/methodology) | **Methodology & Dimensional Blueprint** | Interactive pure-SVG monochrome technical drawing (`MethodologyBlueprint`) detailing all 6 V7 pipeline stages, formulas, resource budgets, and live `13/13` eval scorecard. |
+| `/admin/editorial` | **Editorial Review Console** | `noindex` constant-time `X-Admin-Key` console for cluster split/merge (feeding `ClusteringDecisionLog` gold calibration pairs), manual brief synthesis, source overrides, and rolling 100-entry audit log. |
+
+### The Wire Room v2 (`Cmd/Ctrl + K` Investigative Desk — `POST /api/v1/ask`)
+
+Accessible globally or scoped to a single story dossier with four analytical modes (`Brief` / `synthesize`, `Fact-Check` / `verify`, `Framing` / `framing`, `Timeline` / `timeline`), real-time corroboration floors (`1+` · `2+ Confirmed` · `3+ Record`), live SSE stage telemetry (`parse` → `retrieve` → `audit` → `verify` → `synthesize`), Evidence Audit origin-vs-reprint provenance bar, `[n]` citations, and first-class **keyless extractive fallback** when no LLM API key is configured.
+
+---
+
+## 5-Runtime Cryptographic Receipt Conformance (`ultranews-receipt-v1`)
+
+Every story (`/api/v1/stories/{slug}/receipt`) and claim check (`POST /api/v1/verify`) produces a deterministic `ultranews-receipt-v1` bundle signed with Ed25519 and pinned to `/api/v1/.well-known/ultranews-issuer.json` (RFC 8037 OKP JWKS). Five independent implementations verify receipts with 100% byte-for-byte parity:
+
+| Runtime | Location | Footprint & Verification Capabilities |
+| :--- | :--- | :--- |
+| **1. Python Signer & Verifier** | [`backend/core/services/crypto_receipt.py`](backend/core/services/crypto_receipt.py) · [`sdk/python`](sdk/python) | Signs via `cryptography` (or HKDF-SHA256 key derived from `SECRET_KEY`); stateless verification in `<1 ms` with zero DB queries. |
+| **2. Browser TypeScript WebCrypto** | [`frontend/lib/cryptoVerify.ts`](frontend/lib/cryptoVerify.ts) · [`sdk/typescript`](sdk/typescript) | Zero-dependency `globalThis.crypto.subtle` verifier powering *"Verify locally in browser"* on every dossier and `/verify` check. |
+| **3. Memory-Safe Rust CLI & Crate** | [`rust/ultranews-proof`](rust/ultranews-proof) | `#![forbid(unsafe_code)]`, **870 KB** stripped release binary (`ed25519_dalek::verify_strict`), RFC 9162 inclusion proof generator, **plus** independent Subjective Logic `(b, d, u, K)` recomputation auditor (`--audit-epistemics`). |
+| **4. Zero-Dependency Go 1.24 CLI** | [`go/wirectl`](go/wirectl) | Pure Go 1.24 stdlib (`zero` external modules in `go.mod`): `verify-receipt`, 103-feed TCP-socket SSRF-guarded `probe`, `Last-Event-ID` SSE `watch`, and `mcp-stdio` bridge. |
+| **5. Cloudflare Edge Shield Worker** | [`workers/edge-shield`](workers/edge-shield) | `<1 ms` edge `POST /api/v1/receipts/verify` across 300+ Cloudflare PoPs against edge-cached JWKS, plus SWR read caching and R2 `STALE-R2-FALLBACK` cold failover. |
+
+### Copy-Paste Offline Verification Commands
+
+```bash
+# 1. Fetch a live signed story receipt and the issuer's Ed25519 JWKS
+SLUG=$(curl -fsS https://ultra-news-emc.koyeb.app/api/v1/briefing | jq -r '.items[0].slug')
+curl -fsS "https://ultra-news-emc.koyeb.app/api/v1/stories/${SLUG}/receipt" -o story.receipt.json
+curl -fsS "https://ultra-news-emc.koyeb.app/api/v1/.well-known/ultranews-issuer.json" -o issuer.jwks.json
+
+# 2. Verify + audit Subjective Logic (b, d, u, K) math independently in Rust (#![forbid(unsafe_code)])
+cd rust/ultranews-proof && cargo build --release && cd ../..
+./rust/ultranews-proof/target/release/ultranews-proof verify story.receipt.json \
+  --jwks issuer.jwks.json --audit-epistemics --json
+./rust/ultranews-proof/target/release/ultranews-proof inclusion story.receipt.json --leaf 0
+
+# 3. Verify in pure zero-dependency Go 1.24 + audit all 103 live feeds with socket-level SSRF guard
+cd go/wirectl && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o wirectl ./cmd/wirectl && cd ../..
+./go/wirectl/wirectl verify-receipt story.receipt.json --jwks issuer.jwks.json --json
+./go/wirectl/wirectl probe --registry backend/core/source_registry.py --workers 32 --max-age-days 30
+
+# 4. Verify via standalone Python CLI recipe or Cloudflare Edge Shield test runner
+python3 examples/verify-receipt-offline.py story.receipt.json --jwks issuer.jwks.json
+node workers/edge-shield/test/verify.mjs
+```
+
+---
+
+## Remote MCP `5.1.0` Server & Agent-Native Discovery
+
+ULTRA-NEWS hosts a public, **zero-authentication, strictly read-only** Model Context Protocol server (`v5.1.0`, negotiating protocol versions `2026-07-28`, `2025-11-25`, `2025-03-26`, and `2024-11-05`) over Streamable HTTP:
 
 ```text
 https://ultra-news-emc.koyeb.app/api/v1/mcp
 ```
 
-Registry & directory descriptors live in root [`server.json`](server.json), [`smithery.yaml`](smithery.yaml), and [`docs/engineering/MCP_DIRECTORY_SUBMISSIONS.md`](docs/engineering/MCP_DIRECTORY_SUBMISSIONS.md).
+- **Discovery Descriptors:**
+  - MCP Server Card: `https://ultra-news-emc.koyeb.app/api/v1/.well-known/mcp/server-card.json`
+  - RFC 9727 API Catalog Linkset: `https://ultra-news-emc.koyeb.app/api/v1/.well-known/api-catalog`
+  - LLM Context Guides: `https://ultra-news.vercel.app/llms.txt` & `https://ultra-news.vercel.app/llms-full.txt`
+  - Markdown Content Negotiation (~80% token savings): send `Accept: text/markdown` to `/`, `/briefing`, `/story/{slug}`, `/track-record`, `/methodology` (or `/api/v1/stories/{slug}` and `/api/v1/briefing`), or request `.md` suffixes directly (`/wire.md`, `/briefing.md`, `/story/{slug}.md`, `/track-record.md`, `/methodology.md`).
 
-### Live MCP 5.0.0 Capabilities (`backend/core/mcp.py`)
+### Live MCP `5.1.0` Capabilities (`backend/core/mcp.py`)
 
-**13 Read-Only Tools** (all annotated `readOnlyHint: true`, `idempotentHint: true`, strict JSON-RPC `-32602` validation):
+**17 Read-Only Tools** (all `readOnlyHint: true`, `idempotentHint: true`, `additionalProperties: false`, strict JSON-RPC `-32602` validation, emitting both text `content` and typed `structuredContent`):
 
-| Tool | Purpose |
-| :--- | :--- |
-| `get_wire_briefing` | Today's corroborated Wire Room Briefing (`2+` independent newsrooms) with origin/reprint split, coverage health, changes since prior snapshot, and developing watch list (`region`, `topic`, `hours`). |
-| `search_verified_stories` | Hybrid semantic + structured search across the corroborated story graph (`query`, `topic`, `region`, `min_independent`, `hours`, `from`, `to`, `include_wire_reprints`, `limit`, `offset`). |
-| `get_story_dossier` | Complete verification dossier by `slug`: consensus lead, atomic claims, newsroom comparison, dual timeline, discrepancies, open questions, corrections, and contributing articles. |
-| `check_claim_corroboration` | Decomposes and verifies a `claim` across independent reporting origins; returns legacy status (`corroborated`, `developing`, `single_source_unconfirmed`, `not_seen_on_wire`), expanded status, atomic `sub_claims`, strength, and syndication warnings. |
-| `list_source_trust` | Lists monitored newsrooms and Tier-0 primary institutions with separated ingestion health and Trust Graph metrics (`source_type`, `region`, `include_unhealthy`, `limit`). |
-| `compare_newsroom_coverage` | Compares agreed facts, material disagreements vs editorial emphasis, primary sources, and syndication lineage for a story `slug` (optional `outlets` filter). |
-| `get_event_timeline` | Returns separated Event Timeline (when developments happened) and Publication/Update Timeline (when newsrooms filed or revised), plus captured corrections for a `slug`. |
-| `get_claim_evidence` | Returns atomic claims for a story `slug` (optional `claim_id`) with traceable per-article evidence spans, `stance`, `directness`, `evidence_class`, and `independence_group_id`. |
-| `get_source_profile` | Multidimensional publisher profile by `domain` (e.g., `bbci.co.uk`) or source name: parent org, region, historical corroboration/originality rates, corrections, and feed health. |
-| `get_story_updates` | Material changes on a story `slug` since an ISO-8601 `since` timestamp (new independent reports, primary documents, headline edits, corrections, wire pickups). |
-| `get_regional_briefing` | Corroborated regional/country briefing (`region`: `global`, `africa`, `nigeria`, `europe`, `americas`, `asia`, `middle-east`, `oceania`; optional `topic`, `hours`). |
-| `get_corrections_and_retractions` | Captured article corrections, retractions, headline updates, and material edits across the wire or filtered by `story_slug` and `reason`. |
-| `get_methodology` | Machine-readable epistemic specification (`evidence-graph-v1`), claim status rules, independence policy, sensitive-claim caps, and known limitations. |
+| # | Tool | Purpose |
+| :---: | :--- | :--- |
+| 1 | `get_wire_briefing` | Corroborated Wire Room Briefing (`2+` independent newsrooms) with origin/reprint split, coverage health, snapshot diffs, and watch list (`region`, `topic`, `hours`, `limit`). |
+| 2 | `search_verified_stories` | Hybrid semantic + lexical search across the story graph (`query`, `topic`, `region`, `min_independent`, `hours`, `from`, `to`, `include_wire_reprints`, `limit`, `offset`). |
+| 3 | `get_story_dossier` | Complete verification dossier by `slug`: consensus lead, Subjective Logic `(b, d, u, K)`, Cascade DAG, Framing Matrix, trajectory, atomic claims, dual timeline, corrections, and articles. |
+| 4 | `check_claim_corroboration` | Decomposes and verifies a `claim` across independent reporting origins; returns status (`corroborated`, `developing`, `single_source_unconfirmed`, `not_seen_on_wire`), expanded status, `(b, d, u, K)`, `sub_claims`, and signed receipt. |
+| 5 | `list_source_trust` | Lists monitored newsrooms and Tier-0 primary institutions with separated ingestion health and Trust Graph metrics (`source_type`, `region`, `include_unhealthy`, `limit`). |
+| 6 | `compare_newsroom_coverage` | Compares agreed facts, material disagreements vs editorial emphasis, length-guarded `framing_matrix`, primary-source alignment, and syndication lineage for `slug`. |
+| 7 | `get_event_timeline` | Separated Event Timeline (real-world developments) vs Publication/Update Timeline (newsroom filing & revision cadence) plus corrections for `slug`. |
+| 8 | `get_claim_evidence` | Atomic claims for `slug` (optional `claim_id`) with traceable per-article evidence spans, `stance`, `directness`, `evidence_class`, `(b, d, u, K)`, and `independence_group_id`. |
+| 9 | `get_source_profile` | Publisher profile by `domain` (e.g., `bbci.co.uk`): parent org, country, rolling 90d Empirical-Bayes break-first track record, Wilson 95% CI, originality %, corrections, and feed health. |
+| 10 | `get_story_updates` | Material changes on `slug` since an ISO-8601 `since` timestamp (new independent origins, primary documents, headline edits, corrections, wire pickups). |
+| 11 | `get_regional_briefing` | Corroborated regional/country briefing (`region`: `global`, `africa`, `nigeria`, `europe`, `americas`, `asia`, `middle-east`, `oceania`; optional `topic`, `hours`, `limit`). |
+| 12 | `get_corrections_and_retractions` | Immutable ledger of captured corrections, retractions, headline updates, and material edits (`story_slug`, `reason`, `limit`). |
+| 13 | `get_methodology` | Machine-readable epistemic specification (`evidence-graph-v1` + `subjective-logic-abf-cbf-v1`), claim status rules, sensitive-claim caps, and known corpus limits. |
+| 14 | `get_story_trajectory` | Chronological `StoryStatusEvent` milestones (`created`, `developing`, `corroborated`, `primary_added`, `dispute_detected`, `correction`, `merged`, `split`) and confirmation latencies for `slug`. |
+| 15 | `get_wire_track_record` | Rolling corroboration funnel, latency quantiles (`p25/p50/p75/p90`), and Empirical-Bayes + Wilson 95% CI publisher break-first ledger (`days`, `region`, `min_sample`). |
+| 16 | `get_story_cascade_and_framing` | Directed Information Cascade & Scoop-Origin DAG alongside the deterministic length-guarded cross-newsroom Framing, Omission & JSD Matrix for `slug`. |
+| 17 | `get_verification_receipt` | Signed, offline-verifiable `ultranews-receipt-v1` Ed25519 + RFC 9162 Merkle cryptographic bundle for `slug`. |
 
-- **3 Static Resources:** `ultranews://briefing/latest`, `ultranews://sources/trust`, `ultranews://methodology/current`
-- **4 Resource Templates:** `ultranews://stories/{slug}/dossier`, `ultranews://stories/{slug}/comparison`, `ultranews://stories/{slug}/timeline`, `ultranews://sources/{domain}/profile`
-- **5 Prompts:** `global_wire_briefing`, `compare_newsrooms`, `investigate_claim`, `nigeria_west_africa_briefing`, `story_changes_since_yesterday`
+- **7 Resource Surfaces** (`5` static resources via `resources/list`: `ultranews://briefing/latest`, `ultranews://sources/trust`, `ultranews://methodology/current`, `ultranews://track-record/current`, `ultranews://issuer/keys`; plus `6` parameterized story & publisher URI templates via `resources/templates/list`: `ultranews://stories/{slug}/dossier`, `ultranews://stories/{slug}/comparison`, `ultranews://stories/{slug}/timeline`, `ultranews://story/{slug}/trajectory`, `ultranews://story/{slug}/receipt`, `ultranews://sources/{domain}/profile`).
+- **5 Prompts:** `global_wire_briefing`, `compare_newsrooms`, `investigate_claim`, `nigeria_west_africa_briefing`, `story_changes_since_yesterday`.
 
 ### Client Configurations (Copy-Paste)
 
-#### Claude Desktop
+#### Claude Code CLI / Cursor (`.cursor/mcp.json`) / Windsurf
 
-Connect directly via **Settings → Connectors → Add custom connector** with URL `https://ultra-news-emc.koyeb.app/api/v1/mcp`, or add the zero-dependency stdio bridge to `claude_desktop_config.json` (no Postgres or Django required locally):
-
-```json
-{
-  "mcpServers": {
-    "ultra-news": {
-      "command": "python3",
-      "args": ["/path/to/ULTRA-NEWS/tools/ultranews-mcp/ultranews_mcp.py"],
-      "env": {
-        "ULTRANEWS_MCP_URL": "https://ultra-news-emc.koyeb.app/api/v1/mcp"
-      }
-    }
-  }
-}
+```bash
+claude mcp add --transport http ultra-news https://ultra-news-emc.koyeb.app/api/v1/mcp
 ```
-
-#### Cursor (`.cursor/mcp.json`)
 
 ```json
 {
@@ -148,155 +202,171 @@ Connect directly via **Settings → Connectors → Add custom connector** with U
 }
 ```
 
-#### Windsurf (`~/.codeium/windsurf/mcp_config.json`)
+*(For Windsurf `~/.codeium/windsurf/mcp_config.json`, use `"serverUrl"` in place of `"url"`. Ready-to-copy files also live in [`examples/cursor-mcp.json`](examples/cursor-mcp.json) and [`examples/claude-desktop-mcp.json`](examples/claude-desktop-mcp.json).)*
+
+#### Claude Desktop (Direct Connector or Zero-Dependency `wirectl` Static Binary Bridge)
+
+Connect via **Settings → Connectors → Add custom connector** with `https://ultra-news-emc.koyeb.app/api/v1/mcp`, or use the single-binary Go `wirectl mcp-stdio` bridge (or Python `tools/ultranews-mcp/ultranews_mcp.py` bridge) with zero database or Node.js runtime required:
 
 ```json
 {
   "mcpServers": {
     "ultra-news": {
-      "serverUrl": "https://ultra-news-emc.koyeb.app/api/v1/mcp"
+      "command": "/path/to/ULTRA-NEWS/go/wirectl/wirectl",
+      "args": ["mcp-stdio", "--endpoint", "https://ultra-news-emc.koyeb.app/api/v1/mcp"]
     }
   }
 }
 ```
 
-#### Claude Code CLI
+#### Verify Live MCP `5.1.0` Over `curl` (JSON-RPC 2.0 · `2026-07-28`)
 
 ```bash
-claude mcp add --transport http ultra-news https://ultra-news-emc.koyeb.app/api/v1/mcp
-```
+# 1. Inspect capabilities & all 17 read-only tools
+curl -fsS https://ultra-news-emc.koyeb.app/api/v1/mcp \
+  | jq '{name, version, protocolVersions, readOnly, tools: (.tools | length), resources: (.resources | length), templates: (.resourceTemplates | length), prompts: (.prompts | length)}'
 
-#### Self-Hosted Local Stdio (Direct Database)
-
-```json
-{
-  "mcpServers": {
-    "ultra-news": {
-      "command": "python",
-      "args": ["backend/manage.py", "run_mcp"],
-      "env": {
-        "DATABASE_URL": "postgresql://postgres:postgres@localhost:5432/ultranews",
-        "SECRET_KEY": "your-secret-key"
-      }
-    }
-  }
-}
-```
-
-#### Verify Live MCP Over `curl` (JSON-RPC 2.0)
-
-```bash
-# 1. Inspect capabilities & all 13 tools
-curl -fsS https://ultra-news-emc.koyeb.app/api/v1/mcp | jq '{name, version, readOnly, tools: (.tools | length)}'
-
-# 2. Initialize MCP 2025-03-26 session
+# 2. Initialize MCP 2026-07-28 session
 curl -fsS -X POST https://ultra-news-emc.koyeb.app/api/v1/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl-check","version":"1.0"}}}' | jq .
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"curl-audit","version":"1.0"}}}' | jq .
 
-# 3. Call check_claim_corroboration live
+# 3. Verify a claim atomically with Subjective Logic (b, d, u, K)
 curl -fsS -X POST https://ultra-news-emc.koyeb.app/api/v1/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_claim_corroboration","arguments":{"claim":"Federal Reserve holds interest rates steady"}}}' | jq '.result.structuredContent | {verdict, expanded_status, evidence_strength, note}'
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_claim_corroboration","arguments":{"claim":"Federal Reserve holds interest rates steady"}}}' \
+  | jq '.result.structuredContent | {verdict, expanded_status, epistemic, proof_hash}'
 ```
 
 ---
 
-## Architecture & CI Quality Gates
+## Zero-Dependency SDKs (`sdk/`) & Production Agent Recipes (`examples/`)
 
-Full system design, ER diagrams, SSE sequence flows, and security boundaries are documented in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)**.
+Both official SDKs wrap REST v1, MCP `5.1.0` JSON-RPC, `Last-Event-ID` SSE streaming, Standard Webhooks HMAC-SHA256 verification, and offline `ultranews-receipt-v1` Ed25519 + RFC 9162 Merkle auditing with **zero mandatory runtime dependencies**.
 
-```mermaid
-flowchart TD
-    ING["Ingestion (56 Feeds, SSRF Guard, ETag 304, Trafilatura, nh3, ArticleVersion)"]
-    CLU["Two-Stage Clustering (bge-small-en-v1.5 384d + pgvector HNSW + Stage-2 Verifier)"]
-    EVID["Evidence Graph v5 (Syndication Collapse, StoryClaim + ClaimEvidence, Trust Graph)"]
-    AUDIO["Studio Broadcast Audio (Gemini 3.8 TTS -> Kokoro-82M ONNX -> FFmpeg -16 LUFS -> R2)"]
-    PG[("PostgreSQL 16 + pgvector + CorpusState + BriefingSnapshot")]
-    API["Django Ninja API (Koyeb 512MB) + Next.js 16 ISR (Vercel)"]
-    OUT["Web Dossiers · Wire Room v2 SSE · MCP 5.0.0 · Watchlist/Podcast RSS · Alerts"]
+### TypeScript / JavaScript SDK ([`sdk/typescript`](sdk/typescript) — Node 18+, Bun, Deno, Workers, Browser)
 
-    ING --> CLU --> EVID --> PG
-    EVID --> AUDIO --> PG
-    PG --> API --> OUT
+```ts
+import { UltraNewsClient, verifyReceiptOffline } from './sdk/typescript/src';
+
+const client = new UltraNewsClient({ baseUrl: 'https://ultra-news-emc.koyeb.app' });
+const briefing = await client.getBriefing({ region: 'global', limit: 5 });
+const dossier = await client.getStory(briefing.items[0].slug);
+
+console.log(dossier.title, dossier.epistemic); // { belief, disbelief, uncertainty, conflict_k, label }
+
+const [receipt, jwks] = await Promise.all([
+  client.getStoryReceipt(dossier.slug),
+  client.getIssuerJwks(),
+]);
+const audit = await verifyReceiptOffline(receipt, jwks);
+console.log('Ed25519 + RFC 9162 Merkle valid:', audit.valid);
 ```
 
-### Enforced GitHub Actions CI Gates ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
+### Python SDK ([`sdk/python`](sdk/python) — Python 3.10+ stdlib, optional `[crypto]` Ed25519)
 
-1. **Pinned Python Lint:** `ruff==0.16.1` against `backend/pyproject.toml`.
-2. **Schema Integrity:** `python manage.py makemigrations --check --dry-run` against live PostgreSQL 16 + `pgvector`.
-3. **Full Integration Suite (`314+` tests):** `python -m pytest -q --create-db` with an autouse zero-network socket guard (`backend/conftest.py`) that fails any unmocked outbound TCP call.
-4. **Two-Stage Clustering Benchmark (62 labeled pairs):** `python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.85` (currently `1.000` Precision, `0.909` F1, `0.0%` FMR).
-5. **Editorial & Security Launch Gate (13/13 checks):** `python manage.py run_evals --strict` enforcing zero false corroboration, wire-copy collapse, official-statement separation, sensitive-claim caps, immutable correction classification, SSRF/URL canonicalization, and strict MCP v5 `-32602` validation.
-6. **Frontend Verification:** `npx tsc --noEmit`, `npm run lint`, and `npm run build` on Node 20.
+```python
+from ultranews import UltraNewsClient, verify_receipt_offline
+
+client = UltraNewsClient()
+briefing = client.get_briefing(region="global", limit=5)
+slug = briefing["items"][0]["slug"]
+
+dossier = client.get_story(slug)
+receipt = client.get_story_receipt(slug)
+audit = verify_receipt_offline(receipt, client.get_issuer_jwks())
+print(dossier["title"], dossier.get("epistemic"), "valid=", audit.valid)
+```
+
+### Executable Recipes in [`examples/`](examples/)
+
+| Recipe | Purpose |
+| :--- | :--- |
+| [`examples/vercel-ai-sdk-agent.ts`](examples/vercel-ai-sdk-agent.ts) | MCP `5.1.0` research agent gating claims on `(b, d, u, K)`, escalating automatically to `compare_newsroom_coverage` when `conflict_k >= 0.25`, and enforcing `not_seen_on_wire` non-falsehood. |
+| [`examples/python-research-agent.py`](examples/python-research-agent.py) | End-to-end Python investigative agent pulling dossiers, inspecting Subjective Logic simplex posture, and auditing Ed25519 receipts offline. |
+| [`examples/webhook-receiver.ts`](examples/webhook-receiver.ts) | Web-Standard `Request -> Response` webhook handler verifying Standard Webhooks (`webhook-signature`) & `X-UltraNews-Signature` over raw bytes with 300s replay & `webhook-id` idempotency ring. |
+| [`examples/verify-receipt-offline.py`](examples/verify-receipt-offline.py) | Standalone offline `.receipt.json` CLI verifier against `/.well-known/ultranews-issuer.json` or local `--jwks` (exit codes `0` / `2` / `1`). |
+| [`examples/claude-desktop-mcp.json`](examples/claude-desktop-mcp.json) · [`examples/cursor-mcp.json`](examples/cursor-mcp.json) | Drop-in MCP `5.1.0` host configurations. |
 
 ---
 
-## REST & Feed API Overview
+## REST, SSE, Markdown & Feed API Overview
 
-All endpoints live under `/api/v1/` (public reads metered at `60 req/min` per IP; `X-Internal-Token` exempts Next.js build/ISR reads only and never `/ask`):
+All endpoints live under `/api/v1/` (public GET responses carry edge `Cache-Control` + `Vary: Accept`; public reads metered at `60 req/min` per IP; `X-Internal-Token` exempts Next.js ISR builds from read throttling only and never `/ask`):
 
 | Endpoint | Method | Auth | Description |
 | :--- | :---: | :---: | :--- |
-| `/stories` · `/stories/{slug}` · `/stories/{slug}/related` | GET | — | Story editions (`sort=latest\|momentum\|significance`, `min_sources`, `category`, `q`), full dossiers, and semantic related clusters. |
-| `/stories/{slug}/comparison` · `/updates` · `/audio` | GET | — | Newsroom coverage comparison, material updates since timestamp, and cached studio story audio. |
-| `/verify` | POST | — | Atomic claim decomposition & corroboration check against independent reporting origins. |
+| `/stories` · `/stories/{slug}` · `/stories/{slug}/related` | GET | — | Story editions (`sort=latest\|momentum\|significance`, `min_sources`, `category`, `q`), full V7 dossiers (`epistemic`, `cascade`, `framing_matrix`, `trajectory`, `verification_receipt`, `Accept: text/markdown` negotiated), and related clusters. |
+| `/stories/{slug}/trajectory` · `/receipt` · `/markdown` | GET | — | Monotonic `StoryStatusEvent` trajectory & confirmation lags, signed `ultranews-receipt-v1` bundle, and direct `text/markdown` dossier (`X-Markdown-Tokens`). |
+| `/stories/{slug}/comparison` · `/updates` · `/audio` | GET | — | Newsroom coverage + length-guarded `framing_matrix`, material updates since timestamp, and cached studio story MP3. |
+| `/storylines` · `/storylines/{slug}` | GET | — | Macro multi-day developing `Storyline` sagas grouping related atomic `Story` clusters (`<= 4` SQL queries, generation-cached). |
+| `/track-record` | GET | — | Rolling corroboration funnel, latency quantiles (`p25/p50/p75/p90`), recent transitions, and Empirical-Bayes + Wilson 95% CI break-first ledger (`days`, `region`, `min_sample`). |
+| `/verify` · `/receipts/verify` | POST | — | Atomic claim decomposition + signed receipt (`/verify`), and stateless `<1 ms` zero-DB cryptographic receipt verification (`/receipts/verify`). |
 | `/ask` | POST | — | **Wire Room v2** streamed SSE investigative desk (`mode=synthesize\|verify\|framing\|timeline`, `min_outlets`, `region`, `story`, `history`). |
-| `/briefing` | GET | — | Global and regional corroborated briefings (`region`, `topic`, `hours`), chaptered R2 audio, and edition diffs. |
-| `/sources` · `/sources/{domain}/profile` | GET | — | Source registry and multidimensional publisher transparency profiles. |
-| `/corrections` | GET | — | Immutable ledger of captured corrections, retractions, headline updates, and material edits. |
-| `/methodology` · `/methodology/evals` | GET | — | Machine-readable epistemic specification and live 13/13 evaluation scorecard JSON. |
-| `/mcp` | GET/POST | — | Remote MCP 5.0.0 Streamable HTTP discovery (`GET`) and JSON-RPC 2.0 (`POST`). |
-| `/feeds/{wire,developing,record}.xml` · `/feeds/topic/{slug}.xml` · `/feeds/watch.xml` · `/feeds/briefing-audio.xml` | GET | — | Edition RSS, per-topic RSS, custom Watchlist RSS (`?q=...&min_sources=2&original_only=1`), and iTunes Podcast RSS. |
-| `/health/live` · `/health` · `/metrics` | GET | — / Token | Liveness (`200`), deep readiness (`503` when degraded), and access-controlled Prometheus metrics. |
-| `/admin/trigger-ingest` | POST | OIDC JWT | Triggers ingestion from GitHub Actions pinned to `GITHUB_OIDC_REPOSITORY`. |
-| `/admin/seed-db` · `/admin/editorial/audit` · `/admin/stories/{slug}/split` · `/admin/stories/merge` · `/admin/stories/{slug}/synthesize` · `/admin/sources/{domain}/override` | GET/POST | `X-Admin-Key` | Constant-time protected editorial review operations with rolling audit trail. |
+| `/stream` | GET | — | Coalesced shared-snapshot Postgres SSE stream (`Last-Event-ID`, `?min_sources=`, `?event_type=`, max 100 concurrent connections, 0 DB queries when idle). |
+| `/briefing` · `/briefing/markdown` | GET | — | Global and regional corroborated briefings (`region`, `topic`, `hours`), chaptered R2 audio, snapshot diffs, and `text/markdown` edition. |
+| `/sources` · `/sources/{domain}/profile` | GET | — | 103-feed source registry and publisher transparency profiles enriched with 90-day Empirical-Bayes break-first `track_record`. |
+| `/corrections` · `/methodology` · `/methodology/evals` | GET | — | Immutable revision/retraction ledger, machine-readable epistemic spec, and live `13/13` evaluation scorecard JSON. |
+| `/.well-known/ultranews-issuer.json` · `/receipts/public-key` | GET | — | RFC 8037 OKP Ed25519 public keyset (JWKS) for offline receipt verification (`max-age=3600`). |
+| `/.well-known/mcp/server-card.json` · `/.well-known/api-catalog` | GET | — | MCP `5.1.0` Server Card and RFC 9727 `application/linkset+json` API Catalog. |
+| `/mcp` | GET/POST | — | Remote MCP `5.1.0` Streamable HTTP discovery (`GET`) and JSON-RPC 2.0 (`POST`, `2026-07-28`). |
+| `/feeds/{wire,developing,record}.xml` · `/feeds/topic/{slug}.xml` · `/feeds/watch.xml` · `/feeds/briefing-audio.xml` | GET | — | Edition RSS, per-topic RSS, corroboration-gated Watchlist RSS (`?q=...&min_sources=2&original_only=1`), and iTunes Podcast RSS. |
+| `/health/live` · `/health` · `/metrics` | GET | — / Token | Process liveness (`200`), deep readiness (`503` when degraded), and access-controlled Prometheus metrics. |
+| `/admin/trigger-ingest` | POST | OIDC JWT | Triggers ingestion from GitHub Actions pinned strictly to `GITHUB_OIDC_REPOSITORY`. |
+| `/admin/seed-db` · `/admin/editorial/audit` · `/admin/stories/{slug}/split` · `/admin/stories/merge` · `/admin/stories/{slug}/synthesize` · `/admin/clustering/decisions` · `/admin/sources/{domain}/override` | GET/POST | `X-Admin-Key` | Constant-time protected editorial review operations updating centroids, cascade lineage, `StoryStatusEvent`, and rolling audit trail. |
 
 ---
 
-## Local Development & Self-Hosting
+## Local Development, CI Quality Gates & Self-Hosting
 
-### 1. Docker Compose Quickstart (PostgreSQL 16 + pgvector + Redis + Next.js)
+### 1. Docker Compose Quickstart (PostgreSQL 16 + `pgvector` + Redis + Next.js 16)
 
 ```bash
 git clone https://github.com/emmanuelrichard01/ULTRA-NEWS.git
 cd ULTRA-NEWS
 cp .env.example .env
 
-make setup     # build images, start services, run migrations, seed 56 sources
-make pipeline  # synchronous ingest -> cluster -> momentum -> briefing (no worker needed)
+make setup     # build images, start services, run migrations, seed 103 sources
+make pipeline  # synchronous ingest -> V6 cluster/reconcile -> V7 cascade/epistemics/trajectory -> briefing
 ```
 
 - **Frontend:** `http://localhost:3000`
 - **API OpenAPI Docs:** `http://localhost:8000/api/v1/docs`
-- **Local MCP Discovery:** `http://localhost:8000/api/v1/mcp`
+- **Local MCP `5.1.0` Discovery:** `http://localhost:8000/api/v1/mcp`
 
-**AI & Audio are completely optional.** Without API keys, `/ask` and `/briefing` run in deterministic extractive mode and audio falls back to in-browser Web Speech. To enable hosted LLM synthesis, set a free Groq key (`LLM_PROVIDER=groq`, `LLM_API_KEY=<key>`); to enable studio broadcast audio, set `TTS_PROVIDER=auto` (Gemini 3.8 Flash TTS with automatic Apache-2.0 Kokoro-82M ONNX fallback) plus `AUDIO_STORAGE_URL` and `AUDIO_UPLOAD_TOKEN`.
+**AI & Audio are completely optional.** Without API keys, `/ask` and `/briefing` run in deterministic extractive mode, framing/cascade/Subjective-Logic/receipt engines run 100% locally in pure Python, and audio falls back to normalized Web Speech.
 
-### 2. Essential Developer Commands
+### 2. Verification, Benchmark & Operations Commands
 
 ```bash
 make help               # List all Makefile targets
-make pipeline           # Synchronous ingest -> cluster -> momentum -> synthesis
-make eval               # 62-pair two-stage clustering benchmark
-make test               # Full backend pytest + frontend tsc/eslint
-make lint               # ruff + tsc + eslint
-make mcp                # Run local stdio MCP 5.0.0 server
+make pipeline           # Synchronous ingest -> cluster -> reconcile -> epistemics -> synthesis
+make eval               # 72-pair + 3-wave B-Cubed V6 clustering benchmark
+make test               # Full backend pytest (zero-network socket guard) + frontend tsc/eslint
+make lint               # ruff==0.16.1 + tsc --noEmit + eslint
+make mcp                # Run local stdio MCP 5.1.0 server
 make trust              # Recompute Source Trust Graph metrics
-make sources            # Validate all feeds in core/source_registry.py
-make retention          # Dry-run tiered retention report
+make sources            # Validate all 103 feeds (with 30-day freshness guard)
+make retention          # Dry-run cap-safe tiered retention report
 
 # Direct backend management commands (inside backend/)
-python manage.py run_evals --strict            # 13/13 editorial & security launch gate
-python manage.py db_report                     # Live vs total Postgres usage vs budget
-python manage.py generate_briefing_audio       # Master & upload -16 LUFS briefing MP3
-python manage.py import_opml presets/nigeria-macro-tech.opml
-python manage.py dispatch_alerts --dry-run     # Preview Telegram/Slack/Discord alerts
+python manage.py run_evals --strict                         # 13/13 editorial & security launch gate
+python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.88 --fail-under-bcubed-f1 0.90
+python manage.py backfill_trajectory --days 30              # Idempotent StoryStatusEvent reconstruction
+python manage.py db_report                                  # Physical vs live Postgres MB vs budget
+python manage.py generate_briefing_audio                    # Master & upload -16 LUFS briefing MP3
+python manage.py dispatch_alerts --dry-run                  # Preview signed Standard Webhooks / alerts
+
+# Polyglot verifiers, SDKs & Edge Shield
+(cd rust/ultranews-proof && cargo test && cargo clippy --all-targets -- -D warnings)
+(cd go/wirectl && go vet ./... && go test -race ./...)
+npx --prefix frontend tsc --noEmit -p sdk/typescript/tsconfig.json
+node workers/edge-shield/test/verify.mjs
 ```
 
-### 3. Personal Intelligence: Curated OPML 2.0 Packs & Watchlist Alerts
+### 3. Curated OPML 2.0 Packs & Signed Standard Webhooks Alerts
 
-Turn any self-hosted instance into a domain-specific intelligence engine in one command (54 live-verified feeds across 4 packs in [`presets/`](presets/README.md)):
+Import domain-specific OPML 2.0 packs (`presets/`) or export your own via `manage.py export_opml`:
 
 ```bash
 python manage.py import_opml presets/nigeria-macro-tech.opml
@@ -305,22 +375,18 @@ python manage.py import_opml presets/global-central-banks-primary.opml --source-
 python manage.py import_opml presets/global-geopolitics.opml
 ```
 
-Configure `WATCHLIST_RULES` plus `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` (or `SLACK_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL` / `ALERT_WEBHOOK_URL`) to receive deduplicated, corroboration-gated alerts via `manage.py dispatch_alerts` (`AlertDelivery`).
+Configure `WATCHLIST_RULES` (supporting `triggers`: `corroboration_reached`, `dispute_detected`, `correction_issued`, `primary_source_added`, `original_only`, `escalate_delta`, and `quiet_hours_utc`) alongside `ALERT_WEBHOOK_URL` + `ALERT_WEBHOOK_SECRET` (`whsec_<base64>` or UTF-8 secret) or `TELEGRAM_BOT_TOKEN` / `SLACK_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL`. Outbound webhooks enforce `https://` + DNS-resolution SSRF protection and emit Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64>`) and `X-UltraNews-Signature: sha256=<hex>`.
 
 ### 4. Key Environment Variables (Full List in [`.env.example`](.env.example))
 
 | Scope | Variables | Purpose |
 | :--- | :--- | :--- |
 | **Core Backend** | `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `DATABASE_URL`, `REDIS_URL`, `FRONTEND_URL` | Fails closed on startup when `DEBUG=0` and `SECRET_KEY` is unset. |
-| **Security & Auth** | `ADMIN_API_KEY`, `GITHUB_OIDC_REPOSITORY`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `TRUST_PROXY_HEADERS` | Constant-time editorial admin auth, repo-pinned OIDC ingest, SSR read rate-limit exemption, ISR cache purges. |
-| **LLM Synthesis** | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_FALLBACK_MODELS`, `MAX_ASK_DAILY_REQUESTS` | Presets: `groq` (default), `cerebras`, `openrouter`, `gemini`, `openai`, `ollama`, `none`. |
-| **Broadcast Audio** | `TTS_PROVIDER` (`auto`\|`gemini`\|`kokoro`\|`none`), `GEMINI_API_KEY` / `TTS_API_KEY`, `AUDIO_STORAGE_URL`, `AUDIO_UPLOAD_TOKEN`, `AUDIO_RETENTION_HOURS` | Gemini 3.8 Flash TTS with Kokoro-82M ONNX failover to Cloudflare R2 (`48h` default retention). |
-| **Storage Budget** | `DATABASE_BUDGET_MB`, `RETENTION_RAW_DOCUMENT_DAYS`, `RETENTION_ARTICLE_PAYLOAD_DAYS`, `RETENTION_UNCORROBORATED_STORY_DAYS` | Tuned to `512 MB` (`3d` / `14d` / `10d`) on Neon free tier; `14d` / `45d` / `90d` defaults for VPS. |
-| **Frontend** | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `IMAGE_HOST_ALLOWLIST` | Keep `INTERNAL_API_TOKEN` server-only (never `NEXT_PUBLIC_`); never set image allowlist to `**`. |
-
-### 5. Zero-Cost Production Deployment
-
-The production stack runs live at zero monthly spend across **GitHub Actions** (hourly `:17` pipeline + Kokoro/Gemini audio mastering), **Neon** (PostgreSQL 16 + `pgvector`), **Koyeb** (512 MB Django Ninja API + MCP 5.0.0), **Cloudflare R2** (audio CDN worker), and **Vercel** (Next.js 16 ISR). See **[`GO-LIVE.md`](GO-LIVE.md)** and **[`DEPLOYMENT.md`](DEPLOYMENT.md)** for exact setup steps.
+| **Crypto & Webhooks** | `RECEIPT_ED25519_PRIVATE_KEY`, `ALERT_WEBHOOK_SECRET`, `ALERT_WEBHOOK_URL` | Optional explicit Ed25519 key (otherwise derived deterministically via `HKDF-SHA256` from `SECRET_KEY`, leaking zero secret bits in JWKS); Standard Webhooks HMAC-SHA256 secret. |
+| **Security & Auth** | `ADMIN_API_KEY`, `GITHUB_OIDC_REPOSITORY`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `TRUST_PROXY_HEADERS` | Constant-time editorial admin auth, repo-pinned OIDC ingest, SSR read rate-limit exemption, ISR tag purges. |
+| **LLM & Audio** | `LLM_PROVIDER`, `LLM_API_KEY`, `TTS_PROVIDER` (`auto`\|`gemini`\|`kokoro`\|`none`), `GEMINI_API_KEY`, `AUDIO_STORAGE_URL`, `AUDIO_UPLOAD_TOKEN` | Pluggable LLM synthesis (`groq`, `cerebras`, `openrouter`, `gemini`, `openai`, `ollama`, `none`); Gemini 3.8 Flash TTS with Kokoro-82M ONNX failover to Cloudflare R2. |
+| **Storage Budget** | `DATABASE_BUDGET_MB`, `RETENTION_RAW_DOCUMENT_DAYS`, `RETENTION_ARTICLE_PAYLOAD_DAYS`, `RETENTION_UNCORROBORATED_STORY_DAYS`, `RETENTION_STATUS_EVENT_DAYS` | Cap-safe retention (`DELETE -> VACUUM -> batched UPDATE`) keeping live heap + HNSW/GIN indexes `< 290 MB` inside Neon's `512 MB` budget. |
+| **Frontend** | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `IMAGE_HOST_ALLOWLIST` | Keep `INTERNAL_API_TOKEN` server-only (never `NEXT_PUBLIC_`); explicit publisher CDN allowlist (never `**`). |
 
 ---
 
@@ -328,15 +394,15 @@ The production stack runs live at zero monthly spend across **GitHub Actions** (
 
 | Document | Covers |
 | :--- | :--- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | End-to-end v5 pipeline, Evidence Graph ER model, Wire Room v2 SSE, Studio Audio, MCP 5.0.0 & CI eval gates |
-| [`docs/engineering/two-stage-news-clustering.md`](docs/engineering/two-stage-news-clustering.md) | Why cosine similarity fails at news clustering and how Stage-2 lifted F1 from `0.609` → `0.909` (0% FMR) |
-| [`docs/engineering/zero-dollar-ai-pipeline-postmortem.md`](docs/engineering/zero-dollar-ai-pipeline-postmortem.md) | 6 production failures diagnosed and fixed across Neon, Koyeb, Vercel, and GitHub Actions |
-| [`docs/engineering/MCP_DIRECTORY_SUBMISSIONS.md`](docs/engineering/MCP_DIRECTORY_SUBMISSIONS.md) | Official MCP Registry, Smithery, Glama, mcp.so, and Awesome MCP submission playbook & PR templates |
-| [`docs/AI.md`](docs/AI.md) | Embeddings, hybrid retrieval, Wire Room prompts, fallback chains, and epistemic limits |
-| [`docs/incidents/2026-09-neon-capacity.md`](docs/incidents/2026-09-neon-capacity.md) | Neon 512 MB storage & transfer incident postmortem, tiered retention, and compaction runbook |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Expanding the 62-pair clustering benchmark, golden editorial evals, and curated OPML packs |
-| [`GO-LIVE.md`](GO-LIVE.md) · [`DEPLOYMENT.md`](DEPLOYMENT.md) | Step-by-step zero-cost deployment and standard Docker/Celery production topologies |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`docs/SOP.md`](docs/SOP.md) | Explicit non-goals, architectural trade-offs, and engineering conventions |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Complete V7 architecture, Subjective Logic / Cascade / Framing / Merkle-Ed25519 math, Neon 512 MB & Koyeb 512 MB capacity & `>90%` egress math, and explicit Epistemic Guarantees & Non-Claims |
+| [`rust/ultranews-proof/README.md`](rust/ultranews-proof/README.md) | `#![forbid(unsafe_code)]` Rust offline Ed25519 + RFC 9162 Merkle verifier & independent Subjective Logic auditor |
+| [`go/wirectl/README.md`](go/wirectl/README.md) | Zero-dependency Go 1.24 operations CLI: SSRF-guarded 103-feed prober, offline receipt verifier, SSE watcher, and `mcp-stdio` bridge |
+| [`workers/edge-shield/README.md`](workers/edge-shield/README.md) | Cloudflare Edge Shield Worker: 300+ PoP SWR cache, R2 `STALE-R2-FALLBACK` cold failover, and `<1 ms` edge receipt verification |
+| [`sdk/typescript/README.md`](sdk/typescript/README.md) · [`sdk/python/README.md`](sdk/python/README.md) | Zero-dependency TypeScript (`@ultranews/sdk`) and Python (`ultranews`) client SDKs |
+| [`docs/engineering/two-stage-news-clustering.md`](docs/engineering/two-stage-news-clustering.md) | Why raw cosine similarity fails at news event resolution and how multi-stage verification eliminated false merges |
+| [`docs/engineering/zero-dollar-ai-pipeline-postmortem.md`](docs/engineering/zero-dollar-ai-pipeline-postmortem.md) | Production failures diagnosed and fixed across Neon, Koyeb, Vercel, and GitHub Actions |
+| [`docs/incidents/2026-09-neon-capacity.md`](docs/incidents/2026-09-neon-capacity.md) | Neon 512 MB storage & transfer incident postmortem, cap-safe retention ordering, and compaction runbook |
+| [`docs/AI.md`](docs/AI.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`GO-LIVE.md`](GO-LIVE.md) · [`DEPLOYMENT.md`](DEPLOYMENT.md) | Embeddings, retrieval prompts, eval expansion playbook, and zero-cost vs Docker/Celery production topologies |
 
 ---
 

@@ -7,8 +7,10 @@ import CategoryPill from './CategoryPill';
 import NewsImage from './NewsImage';
 import SourceChain from './SourceChain';
 import FramingCompare, { type Framing } from './FramingCompare';
+import { wireCollapsePhrase } from './cards';
 import { relativeTime } from '@/lib/time';
 import { cleanExcerpt } from '@/lib/text';
+import type { EpistemicOpinion } from '@/lib/types';
 
 /**
  * StoryCard — the feed's primary unit.
@@ -26,6 +28,8 @@ import { cleanExcerpt } from '@/lib/text';
  * readers, and forces `e.preventDefault()` calls throughout to stop the link
  * firing when a button is pressed.
  */
+
+const CONFLICT_DISPUTE_THRESHOLD = 0.25;
 
 export interface StoryCardProps {
   title: string;
@@ -45,6 +49,15 @@ export interface StoryCardProps {
   sourceCount: number;
   /** Distinct publishers — the number corroboration is measured in. */
   independentCount?: number;
+  /** Distinct publishers contributing non-syndicated original reporting. */
+  originalReportingCount?: number | null;
+  /** Subjective Logic opinion & conflict mass (surfaces Disputed hairline when conflict_k >= 0.25). */
+  epistemic?: EpistemicOpinion | null;
+  /** Direct Dempster conflict mass shortcut when full epistemic opinion is omitted. */
+  conflictK?: number | null;
+  /** Optional parent developing Storyline link. */
+  storylineSlug?: string | null;
+  storylineTitle?: string | null;
   sources?: string[];
   categories?: string[];
   framingPreview?: Framing[];
@@ -69,6 +82,11 @@ export default function StoryCard({
   timestampPrefix,
   sourceCount,
   independentCount,
+  originalReportingCount = null,
+  epistemic = null,
+  conflictK = null,
+  storylineSlug = null,
+  storylineTitle = null,
   sources = [],
   categories = [],
   framingPreview = [],
@@ -81,6 +99,17 @@ export default function StoryCard({
   const dateObj = typeof timestamp === 'string' ? new Date(timestamp) : timestamp;
   const outlets = independentCount ?? sources.length ?? 1;
   const href = `/story/${slug}`;
+
+  const collapseLabel = wireCollapsePhrase(outlets, originalReportingCount);
+  const resolvedConflictK =
+    typeof conflictK === 'number' && Number.isFinite(conflictK)
+      ? conflictK
+      : typeof epistemic?.conflict_k === 'number' &&
+          Number.isFinite(epistemic.conflict_k)
+        ? epistemic.conflict_k
+        : null;
+  const disputed =
+    resolvedConflictK !== null && resolvedConflictK >= CONFLICT_DISPUTE_THRESHOLD;
 
   const time = (
     <time
@@ -141,8 +170,21 @@ export default function StoryCard({
         className="group relative border-b border-[var(--border)] py-3.5 transition-[background-color,transform] duration-150 ease-[var(--ease-out)] last:border-0 active:scale-[0.99] [@media(hover:hover)_and_(pointer:fine)]:-mx-2.5 [@media(hover:hover)_and_(pointer:fine)]:rounded-[10px] [@media(hover:hover)_and_(pointer:fine)]:px-2.5 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[var(--surface)]/75"
       >
         <div className="mb-1.5 flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <CorroborationMeter outlets={outlets} size="sm" showLabel={false} />
+            {collapseLabel && (
+              <span className="font-data text-[10px] tabular-nums text-[var(--foreground-subtle)]">
+                {collapseLabel}
+              </span>
+            )}
+            {disputed && (
+              <span
+                className="font-data border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
+                title={`Independent desks conflict on key details (K = ${resolvedConflictK.toFixed(2)})`}
+              >
+                Disputed
+              </span>
+            )}
             <VideoBadge outlets={videoOutlets} />
           </div>
           {time}
@@ -161,7 +203,7 @@ export default function StoryCard({
 
   // ------------------------------------------------------------ standard
   // 3-second scan sequence:
-  //   1. Corroboration badge + momentum + primary beat + time
+  //   1. Corroboration badge + wire-collapse / dispute / momentum + beat + time
   //   2. Display serif headline
   //   3. Concise 2-line excerpt
   //   4. Outlet chain (who broke it & who followed) + optional framing compare
@@ -202,7 +244,7 @@ export default function StoryCard({
           )}
 
           <div className="min-w-0 flex-1">
-            {/* Step 1: Trust signal + momentum + beat + recency */}
+            {/* Step 1: Trust signal + wire collapse + dispute + momentum + beat + recency */}
             <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                 {rank !== undefined && (
@@ -214,6 +256,22 @@ export default function StoryCard({
                   </span>
                 )}
                 <CorroborationMeter outlets={outlets} size="sm" />
+                {collapseLabel && (
+                  <span
+                    className="font-data inline-flex shrink-0 items-center border-l border-[var(--border-strong)] pl-2.5 text-[10.5px] tabular-nums text-[var(--foreground-muted)]"
+                    title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
+                  >
+                    {collapseLabel}
+                  </span>
+                )}
+                {disputed && (
+                  <span
+                    className="font-data inline-flex shrink-0 items-center border-l-[1.5px] border-[var(--wire-red)] pl-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
+                    title={`Independent desks conflict on key details (Dempster conflict K = ${resolvedConflictK.toFixed(2)})`}
+                  >
+                    Disputed
+                  </span>
+                )}
                 {momentum}
                 {categories.slice(0, 1).map((cat) => (
                   <CategoryPill key={cat} label={cat} size="xs" />
@@ -240,9 +298,25 @@ export default function StoryCard({
               </p>
             )}
 
-            {/* Step 4: Outlet sequence + optional framing comparison */}
+            {/* Step 4: Outlet sequence + optional storyline / framing comparison */}
             <div className="mt-3 flex flex-col gap-1.5">
-              {attribution('inline')}
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                {attribution('inline')}
+                {storylineSlug && storylineTitle && (
+                  <Link
+                    href={`/storyline/${storylineSlug}`}
+                    className="font-data relative z-10 inline-flex max-w-full shrink-0 items-center gap-1.5 truncate text-[10.5px] text-[var(--foreground-subtle)] transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--foreground)]"
+                    title={`Part of ongoing storyline: ${storylineTitle}`}
+                  >
+                    <span className="uppercase tracking-[0.06em] text-[var(--foreground-subtle)]">
+                      Storyline:
+                    </span>
+                    <span className="truncate font-medium text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2">
+                      {storylineTitle}
+                    </span>
+                  </Link>
+                )}
+              </div>
               {framingPreview.length > 0 && (
                 <FramingCompare framings={framingPreview} />
               )}
