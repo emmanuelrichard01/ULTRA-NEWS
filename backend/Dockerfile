@@ -36,17 +36,12 @@ COPY --chown=appuser:appgroup . .
 # backend, both workers and beat — ran as root.
 USER appuser
 
-# Bake the embedding model into the image.
-#
-# It was previously fetched on first use, which put a ~130 MB download on the
-# critical path of the first request after every deploy and made startup depend
-# on HuggingFace being reachable. Downloading it here moves that cost into the
-# build, where it is cached, and makes the image self-contained: the container
-# needs no third-party host to become healthy.
+# Bake the low-RAM multilingual-e5-small artifacts (118 MB int8 ONNX + 5.1 MB
+# SentencePiece model) into the image so cold boots need zero HuggingFace calls
+# and stay comfortably within 512 MB RAM (~274 MB model RSS, ~365 MB total).
 RUN python -c "\
-from fastembed import TextEmbedding; \
-TextEmbedding(model_name='BAAI/bge-small-en-v1.5'); \
-print('embedding model cached')"
+from core.embeddings import prefetch_embedding_model; \
+print('embedding model cached:', prefetch_embedding_model())"
 
 # Worker count is environment, not policy — set WEB_CONCURRENCY to raise it.
 # Gunicorn and uvicorn both read that variable natively, so there is no

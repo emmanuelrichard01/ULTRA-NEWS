@@ -77,13 +77,13 @@ jobs:
       # The embedding model is a large download; cache it across runs.
       # Both paths: huggingface_hub owns the download, fastembed keeps its own
       # copy, and which one is consulted has moved between versions.
-      - name: Cache fastembed model
+      - name: Cache multilingual embedding model
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/huggingface
             ~/.cache/fastembed
-          key: fastembed-bge-small-en-v1.5-v2
+          key: multilingual-e5-small-v1
 
       - name: Install ffmpeg for broadcast audio tests
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
@@ -101,9 +101,8 @@ jobs:
       - name: Prefetch embedding model
         run: |
           python -c "
-          from fastembed import TextEmbedding
-          TextEmbedding(model_name='BAAI/bge-small-en-v1.5')
-          print('embedding model ready')
+          from core.embeddings import prefetch_embedding_model
+          print('embedding model ready:', prefetch_embedding_model())
           "
       - name: Check for model changes with no migration
         run: python manage.py makemigrations --check --dry-run

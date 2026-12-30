@@ -39,8 +39,10 @@ CLUSTER_WAVES_PATH = Path(__file__).resolve().parents[2] / "evals" / "clustering
 
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:
+    from core.embeddings import calibrate_cosine
+
     denom = float(np.linalg.norm(a) * np.linalg.norm(b))
-    return float(np.dot(a, b) / denom) if denom else 0.0
+    return calibrate_cosine(float(np.dot(a, b) / denom)) if denom else 0.0
 
 
 def _metrics(preds: list[bool], labels: list[bool]) -> dict:
@@ -391,9 +393,11 @@ class Command(BaseCommand):
             compact["cluster_waves"] = cluster_report
             self.stdout.write(json.dumps(compact, indent=2))
         else:
+            from core.embeddings import get_embedding_model_name
+
             s1, s2 = report["stage1"], report["two_stage"]
             self.stdout.write(self.style.MIGRATE_HEADING(
-                f"Pairwise Clustering Benchmark ({report['pair_count']} labeled pairs · BAAI/bge-small-en-v1.5)"
+                f"Pairwise Clustering Benchmark ({report['pair_count']} labeled pairs · {get_embedding_model_name()})"
             ))
             self.stdout.write(
                 f"{'Pipeline':<24} {'Precision':>10} {'Recall':>10} {'F1':>10} {'FMR':>10} {'TP/FP/FN/TN':>16}"

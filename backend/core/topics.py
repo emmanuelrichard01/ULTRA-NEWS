@@ -81,7 +81,7 @@ MAX_TOPICS_PER_ARTICLE = 2
 # A clean gap. The gate sits inside it, leaning toward recall — a missing topic
 # is recoverable, and dropping real coverage is the failure that made the
 # keyword matcher useless.
-TOPIC_DISTINCTIVENESS_MIN = 0.055
+TOPIC_DISTINCTIVENESS_MIN = 0.043
 
 # Absolute-score floor, kept only as a coarse sanity bound. The distinctiveness
 # gate above is what actually does the work.
@@ -122,7 +122,7 @@ TOPICS: tuple[Topic, ...] = (
         name="Politics",
         description="Elections, government, policy and power.",
         prototypes=(
-            "Elections, campaigns, voting and party politics.",
+            "Elections, electoral campaigns, ballot voting and party politics.",
             "Government legislation, policy decisions and parliamentary debate.",
             "Presidents, prime ministers, cabinets and political appointments.",
             "Supreme court constitutional rulings, election law, impeachment and legislative oversight.",
@@ -229,11 +229,12 @@ def _build_prototypes():
     if model is None:
         return None, []
 
+    embed_fn = model.embed_query if hasattr(type(model), "embed_query") else model.embed
     slugs, vectors = [], []
     for topic in TOPICS:
         if not topic.prototypes:
             continue
-        embedded = np.array(list(model.embed(list(topic.prototypes))), dtype=float)
+        embedded = np.array(list(embed_fn(list(topic.prototypes))), dtype=float)
         centroid = embedded.mean(axis=0)
         norm = np.linalg.norm(centroid)
         if norm == 0:
@@ -275,9 +276,14 @@ def score_topics(embedding) -> list[tuple[str, float]]:
     if norm == 0:
         return []
 
+    from core.embeddings import calibrate_cosine
+
     similarities = matrix @ (vector / norm)
-    ranked = sorted(zip(slugs, similarities, strict=True), key=lambda pair: -pair[1])
-    return [(slug, float(score)) for slug, score in ranked]
+    ranked = sorted(
+        ((slug, calibrate_cosine(float(score))) for slug, score in zip(slugs, similarities, strict=True)),
+        key=lambda pair: -pair[1],
+    )
+    return ranked
 
 
 def distinctiveness(ranked: list[tuple[str, float]]) -> float:

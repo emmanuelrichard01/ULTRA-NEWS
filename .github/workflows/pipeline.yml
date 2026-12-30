@@ -40,6 +40,11 @@ on:
         required: false
         default: false
         type: boolean
+      reembed_days:
+        description: 'Optional: re-embed active articles from last N days with the current model (0 = skip)'
+        required: false
+        default: '0'
+        type: string
 
 # A run that overruns its slot must not race the next one: two clusterers
 # embedding the same pending articles would create duplicate stories.
@@ -123,7 +128,7 @@ jobs:
             ~/.cache/huggingface
             ~/.cache/fastembed
             ~/.cache/kokoro
-          key: fastembed-bge-small-minilm-l12-kokoro-v2
+          key: multilingual-e5-small-minilm-l12-kokoro-v1
 
       - run: pip install -r requirements.txt
 
@@ -145,6 +150,10 @@ jobs:
         run: |
           python manage.py migrate --noinput
           python -c "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); django.setup(); from core.seeding import sync_registry_if_changed; print(sync_registry_if_changed() or 'registry unchanged')"
+
+      - name: Re-embed active corpus with multilingual-e5-small (on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.reembed_days != '' && inputs.reembed_days != '0' }}
+        run: python manage.py reembed_corpus --days "${{ inputs.reembed_days }}" --batch-size 128
 
       - name: Backfill v5 evidence graph & source metadata (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.backfill_evidence == true }}

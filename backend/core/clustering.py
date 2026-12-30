@@ -44,18 +44,33 @@ _embedding_model = None
 
 def get_embedding_model():
     global _embedding_model
-    if _embedding_model is None and TextEmbedding is not None:
-        # 384-dimensional efficient model; threads=2 bounds ONNX arena RAM on 512 MB hosts.
-        _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5", threads=2)
+    if _embedding_model is None:
+        from core.embeddings import load_embedding_model
+
+        # 384-dimensional multilingual-e5-small (SentencePiece + int8 ONNX,
+        # ~274 MB RSS, 100 languages); threads=2 bounds ONNX RAM on 512 MB hosts.
+        _embedding_model = load_embedding_model(threads=2)
     return _embedding_model
 
 
 def embed_text(text: str) -> list[float] | None:
-    """Embed a single string, or return None when embeddings are unavailable."""
+    """Embed a single document/passage string, or return None when embeddings are unavailable."""
     model = get_embedding_model()
     if not model or not text or not text.strip():
         return None
     embeddings = list(model.embed([text]))
+    if not embeddings:
+        return None
+    return [float(x) for x in embeddings[0]]
+
+
+def embed_query(text: str) -> list[float] | None:
+    """Embed a search/verification query using E5's asymmetric `query: ` prefix when supported."""
+    model = get_embedding_model()
+    if not model or not text or not text.strip():
+        return None
+    fn = model.embed_query if hasattr(type(model), "embed_query") else model.embed
+    embeddings = list(fn([text]))
     if not embeddings:
         return None
     return [float(x) for x in embeddings[0]]
@@ -180,7 +195,7 @@ class TokenOverlapScorer:
 
 
 class EmbeddingScorer:
-    """Phase 3+: Semantic embedding clustering via fastembed."""
+    """Phase 3+: Semantic embedding clustering via multilingual-e5-small."""
     def similarity(self, candidate: Article, existing: Story) -> float:
         window = timedelta(hours=72)
         if abs(candidate.published_date - existing.first_seen_at) > window:
@@ -189,14 +204,7 @@ class EmbeddingScorer:
         if candidate.embedding is None or existing.embedding is None:
             return 0.0
 
-        a = np.asarray(candidate.embedding, dtype=float)
-        b = np.asarray(existing.embedding, dtype=float)
-        norm_a = np.linalg.norm(a)
-        norm_b = np.linalg.norm(b)
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-
-        return float(np.dot(a, b) / (norm_a * norm_b))
+        return _cosine_lists(candidate.embedding, existing.embedding)
 
 
 def compute_tier(
@@ -245,12 +253,14 @@ def compute_tier(
 def _cosine_lists(a, b) -> float:
     if np is None or a is None or b is None:
         return 0.0
+    from core.embeddings import calibrate_cosine
+
     va = np.asarray(a, dtype=float)
     vb = np.asarray(b, dtype=float)
     if va.shape != vb.shape:
         return 0.0
     denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
-    return float(np.dot(va, vb) / denom) if denom > 0 else 0.0
+    return calibrate_cosine(float(np.dot(va, vb) / denom)) if denom > 0 else 0.0
 
 
 def _set_hnsw_search_params() -> None:
@@ -367,6 +377,8 @@ def _candidate_stories_hybrid(article: Article) -> list[_HybridCandidate]:
 
     by_story_id: dict[int, _HybridCandidate] = {}
 
+    from core.embeddings import calibrate_cosine
+
     # Channel A1: Story centroid HNSW
     centroid_qs = (
         Story.objects.filter(first_seen_at__gte=recent_window, embedding__isnull=False)
@@ -375,7 +387,7 @@ def _candidate_stories_hybrid(article: Article) -> list[_HybridCandidate]:
         .order_by('_distance')[:ANN_CANDIDATE_LIMIT]
     )
     for story in centroid_qs:
-        cos = max(0.0, 1.0 - float(story._distance))
+        cos = calibrate_cosine(1.0 - float(story._distance))
         by_story_id[story.id] = _HybridCandidate(
             story=story,
             raw_cosine=cos,
@@ -403,7 +415,7 @@ def _candidate_stories_hybrid(article: Article) -> list[_HybridCandidate]:
         for sid, dist, m_title, m_excerpt in member_rows:
             if sid is None:
                 continue
-            cos = max(0.0, 1.0 - float(dist))
+            cos = calibrate_cosine(1.0 - float(dist))
             if sid in by_story_id:
                 cand = by_story_id[sid]
                 if cos > cand.raw_cosine:

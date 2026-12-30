@@ -21,6 +21,7 @@ PyJWT[crypto]>=2.8.0
 pytest-django>=4.8.0
 pgvector>=0.2.5
 fastembed>=0.2.6
+sentencepiece>=0.2.0
 # Public Suffix List, for resolving a feed URL to its registrable domain.
 # Corroboration counts distinct publishers, so getting this wrong either merges
 # rival outlets or lets one newsroom corroborate itself.

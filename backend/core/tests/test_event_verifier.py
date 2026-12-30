@@ -127,8 +127,61 @@ def test_dec_28_production_non_latin_unk_collapse_false_merge_is_blocked():
     assert is_non_latin_script("Macron meets Erdoğan in Zürich over €100m café deal") is False
     assert is_non_latin_script("Some Chinese developers adopt ‘No Claude’ licence (無Claude)") is False
 
-    verdict = verify_event_match(cricket, snowfall, cosine_sim=0.967)
+    verdict = verify_event_match(cricket, snowfall, cosine_sim=0.967, allow_non_latin=False)
     assert verdict.matched is False
     assert verdict.stage == "non_latin_guard"
     assert "non_latin_unk_collapse_guard" in verdict.reasons
+
+    # Under the live multilingual-e5-small model, Devanagari headlines no longer
+    # collapse to [UNK]: cricket vs snowfall stays well below the match floor.
+    model = get_embedding_model()
+    if model is not None:
+        from core.clustering import _cosine_lists
+
+        vecs = list(model.embed([cricket, snowfall]))
+        cal_cos = _cosine_lists(vecs[0], vecs[1])
+        assert cal_cos < 0.70, f"Unrelated Devanagari headlines collapsed to {cal_cos:.3f}"
+
+
+def test_multilingual_cross_lingual_corroboration_and_separation():
+    """
+    Phase 3 multilingual-e5-small guard:
+      - Same real-world event reported in French, Spanish, German, Arabic,
+        Portuguese, Japanese, Hindi, Ukrainian, and Swahili must align closely
+        with the English wire headline in the shared 384-d space.
+      - Unrelated cross-lingual headlines must remain cleanly separated.
+    """
+    model = get_embedding_model()
+    if model is None:
+        pytest.skip("embedding model unavailable")
+
+    from core.clustering import _cosine_lists
+
+    same_event_pairs = [
+        ("FR", "European Central Bank cuts interest rates by 25 basis points", "La Banque centrale européenne abaisse ses taux d'intérêt de 25 points de base"),
+        ("ES", "Mexico central bank holds benchmark rate steady", "El banco central de México mantiene estable su tasa de referencia"),
+        ("DE", "Germany approves €50 billion defense modernization package", "Deutschland billigt 50-Milliarden-Euro-Paket zur Modernisierung der Bundeswehr"),
+        ("PT", "Brazil announces new Amazon deforestation protection fund", "Brasil anuncia novo fundo de proteção contra o desmatamento na Amazônia"),
+        ("AR", "UN Security Council holds emergency meeting on Gaza ceasefire", "مجلس الأمن الدولي يعقد جلسة طارئة حول وقف إطلاق النار في غزة"),
+        ("HI", "India launches lunar south pole research mission", "भारत ने चंद्रमा के दक्षिणी ध्रुव के लिए अनुसंधान मिशन लॉन्च किया"),
+        ("SW", "Floods displace thousands in Kenya after heavy rains", "Mafuriko yawaacha maelfu bila makao nchini Kenya baada ya mvua kubwa"),
+        ("JA", "Earthquake of magnitude 6.5 strikes off Japan coast", "日本の沿岸沖でマグニチュード6.5の地震が発生"),
+        ("UK", "Ukraine signs new air defense agreement with allies", "Україна підписала нову угоду про ППО із союзниками"),
+    ]
+    unrelated_pairs = [
+        ("EN-JA", "European Central Bank cuts interest rates by 25 basis points", "日本の沿岸沖でマグニチュード6.5の地震が発生"),
+        ("EN-HI", "UN Security Council holds emergency meeting on Gaza ceasefire", "भारत ने चंद्रमा के दक्षिणी ध्रुव के लिए अनुसंधान मिशन लॉन्च किया"),
+        ("EN-AR", "Floods displace thousands in Kenya after heavy rains", "مجلس الأمن الدولي يعقد جلسة طارئة حول وقف إطلاق النار في غزة"),
+    ]
+
+    for lang, en, foreign in same_event_pairs:
+        vecs = list(model.embed([en, foreign]))
+        cos = _cosine_lists(vecs[0], vecs[1])
+        assert cos >= 0.65, f"Cross-lingual same-event {lang} collapsed to calibrated cos={cos:.3f}"
+
+    for lang, en, foreign in unrelated_pairs:
+        vecs = list(model.embed([en, foreign]))
+        cos = _cosine_lists(vecs[0], vecs[1])
+        assert cos < 0.55, f"Unrelated cross-lingual {lang} scored too high: {cos:.3f}"
+
 

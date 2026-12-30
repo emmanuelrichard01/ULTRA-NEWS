@@ -161,10 +161,12 @@ def _cosine(a, b) -> float:
         return 0.0
     import numpy as np
 
+    from core.embeddings import calibrate_cosine
+
     va = np.asarray(a, dtype=float)
     vb = np.asarray(b, dtype=float)
     denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
-    return float(va @ vb / denom) if denom else 0.0
+    return calibrate_cosine(float(va @ vb / denom)) if denom else 0.0
 
 
 def _term_present(term: str, text_lower: str) -> bool:
@@ -623,8 +625,10 @@ def retrieve_stories(
             bucket['seen_article_ids'].add(article.id)
             _collect(bucket, article, FRAMING_HEADLINES_PER_STORY)
 
+    from core.embeddings import calibrate_cosine
+
     for article in dense_candidates:
-        _add_candidate(article, 1.0 - float(article._distance))
+        _add_candidate(article, calibrate_cosine(1.0 - float(article._distance)))
 
     for article in lexical_candidates:
         sim = _cosine(query_vector, getattr(article, 'embedding', None))

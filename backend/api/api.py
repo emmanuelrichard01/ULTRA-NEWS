@@ -2465,7 +2465,8 @@ def ask_the_wire_room(request, payload: AskRequest):
     texts = [query]
     if history:
         texts.append(f"{history[-1]['q']}\n{query}")
-    embeddings = [[float(x) for x in e] for e in model.embed(texts)]
+    embed_fn = model.embed_query if hasattr(type(model), "embed_query") else model.embed
+    embeddings = [[float(x) for x in e] for e in embed_fn(texts)]
     query_vector = embeddings[0]
     retrieval_vector = embeddings[-1]
 

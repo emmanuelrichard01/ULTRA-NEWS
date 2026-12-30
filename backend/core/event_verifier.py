@@ -196,15 +196,15 @@ def clean_headline_for_embedding(title: str, excerpt: str = "") -> str:
 # ---------------------------------------------------------------------------
 _ENTITY_ALIAS_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ent:cbn", ("cbn", "central bank of nigeria", "apex bank", "cardoso")),
-    ("ent:fed", ("federal reserve", "the fed", "fed", "fomc", "jerome powell", "powell")),
-    ("ent:ecb", ("european central bank", "ecb", "christine lagarde", "lagarde")),
-    ("ent:boe", ("bank of england", "boe", "andrew bailey")),
-    ("ent:imf", ("imf", "international monetary fund")),
-    ("ent:who", ("world health organization", "who")),
-    ("ent:un", ("united nations", "u.n.", "un security council")),
+    ("ent:fed", ("federal reserve", "the fed", "fed", "fomc", "jerome powell", "powell", "reserva federal", "réserve fédérale")),
+    ("ent:ecb", ("european central bank", "ecb", "bce", "ezb", "christine lagarde", "lagarde", "banque centrale européenne", "banco central europeo", "europäische zentralbank")),
+    ("ent:boe", ("bank of england", "boe", "andrew bailey", "banque d'angleterre")),
+    ("ent:imf", ("imf", "fmi", "iwf", "international monetary fund", "fonds monétaire international", "fondo monetario internacional")),
+    ("ent:who", ("world health organization", "who", "oms", "منظمة الصحة العالمية")),
+    ("ent:un", ("united nations", "u.n.", "un security council", "onu", "nations unies", "naciones unidas", "vereinte nationen", "الأمم المتحدة", "مجلس الأمن")),
     ("ent:sec", ("securities and exchange commission", "u.s. sec", "sec")),
     ("ent:ftc", ("federal trade commission", "ftc")),
-    ("ent:opec", ("opec+", "opec")),
+    ("ent:opec", ("opec+", "opec", "opep", "أوبك")),
     ("ent:nnpc", ("nnpcl", "nnpc", "nigerian national petroleum")),
     ("ent:openai", ("openai", "sam altman", "chatgpt")),
     ("ent:anthropic", ("anthropic", "dario amodei", "claude")),
@@ -214,25 +214,29 @@ _ENTITY_ALIAS_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ent:microsoft", ("microsoft", "satya nadella")),
     ("ent:nvidia", ("nvidia", "jensen huang")),
     ("ent:tesla", ("tesla", "elon musk", "spacex")),
-    ("ent:us", ("united states", "u.s.", "white house", "pentagon", "state department", "washington")),
-    ("ent:uk", ("united kingdom", "u.k.", "britain", "british", "downing street", "westminster")),
-    ("ent:eu", ("european union", "brussels")),
-    ("ent:nigeria", ("nigeria", "nigerian", "abuja", "lagos", "tinubu", "owerri", "imo state", "in imo", "xejet", "xe jet")),
+    ("ent:us", ("united states", "u.s.", "white house", "pentagon", "state department", "washington", "états-unis", "estados unidos", "vereinigte staaten", "الولايات المتحدة")),
+    ("ent:uk", ("united kingdom", "u.k.", "britain", "british", "downing street", "westminster", "royaume-uni", "reino unido", "großbritannien", "بريطانيا")),
+    ("ent:eu", ("european union", "brussels", "union européenne", "unión europea", "europäische union", "الاتحاد الأوروبي")),
+    ("ent:nigeria", ("nigeria", "nigerian", "abuja", "lagos", "tinubu", "owerri", "imo state", "in imo", "xejet", "xe jet", "نيجيريا")),
     ("ent:imo_owerri", ("owerri", "imo state", "in imo", "xejet", "xe jet", "sam mbakwe")),
-    ("ent:ukraine", ("ukraine", "ukrainian", "kyiv", "zelensky", "zelenskyy")),
-    ("ent:russia", ("russia", "russian", "moscow", "kremlin", "putin")),
+    ("ent:ukraine", ("ukraine", "ukrainian", "kyiv", "zelensky", "zelenskyy", "ucrania", "україна", "україни", "київ", "أوكرانيا")),
+    ("ent:russia", ("russia", "russian", "moscow", "kremlin", "putin", "russie", "rusia", "russland", "росія", "روسيا")),
     ("ent:finland", ("finland", "finnish", "helsinki", "stubb")),
-    ("ent:cuba", ("cuba", "cuban", "havana", "diaz-canel", "díaz-canel")),
-    ("ent:china", ("china", "chinese", "beijing", "xi jinping")),
-    ("ent:brazil", ("brazil", "brazilian", "brasilia", "lula")),
-    ("ent:israel", ("israel", "israeli", "tel aviv", "netanyahu", "idf")),
-    ("ent:iran", ("iran", "iranian", "tehran")),
-    ("ent:gaza", ("gaza", "hamas", "rafah")),
-    ("ent:canada", ("canada", "canadian", "ottawa", "winnipeg")),
+    ("ent:cuba", ("cuba", "cuban", "havana", "diaz-canel", "díaz-canel", "la havane", "la habana")),
+    ("ent:china", ("china", "chinese", "beijing", "xi jinping", "chine", "pékin", "pekín", "الصين", "中国")),
+    ("ent:brazil", ("brazil", "brazilian", "brasilia", "lula", "brasil", "brésil", "brasilien", "البرازيل")),
+    ("ent:israel", ("israel", "israeli", "tel aviv", "netanyahu", "idf", "israël", "إسرائيل")),
+    ("ent:iran", ("iran", "iranian", "tehran", "téhéran", "teherán", "إيران")),
+    ("ent:gaza", ("gaza", "hamas", "rafah", "غزة")),
+    ("ent:canada", ("canada", "canadian", "ottawa", "winnipeg", "canadá")),
     ("ent:serbia", ("serbia", "serbian", "belgrade")),
-    ("ent:sudan", ("sudan", "sudanese", "khartoum", "darfur")),
-    ("ent:india", ("india", "indian", "new delhi", "modi")),
-    ("ent:japan", ("japan", "japanese", "tokyo")),
+    ("ent:sudan", ("sudan", "sudanese", "khartoum", "darfur", "soudan", "sudán", "السودان")),
+    ("ent:india", ("india", "indian", "new delhi", "modi", "inde", "indien", "भारत", "الهند")),
+    ("ent:japan", ("japan", "japanese", "tokyo", "japon", "japón", "日本", "اليابان")),
+    ("ent:germany", ("germany", "german", "berlin", "deutschland", "allemagne", "alemania", "ألمانيا")),
+    ("ent:france", ("france", "french", "paris", "macron", "francia", "frankreich", "فرنسا")),
+    ("ent:kenya", ("kenya", "kenyan", "nairobi", "كينيا")),
+    ("ent:mexico", ("mexico", "mexican", "méxico", "mexique", "mexiko")),
 )
 
 _ENTITY_MATCHERS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
@@ -371,11 +375,13 @@ _MAG_RE = re.compile(
 )
 _BARE_NUM_RE = re.compile(r"(?<![\d.])(\d{2,4})(?![\d.%])")
 
-# Single-digit digits paired with explicit event-count nouns ("4 die", "7 killed", "3 missing")
+# Single-digit digits paired with explicit event-count nouns ("4 die", "7 killed", "killing 7", "3 missing")
 _SMALL_COUNT_DIGIT_RE = re.compile(
     r"(?<![\d.])([1-9])\s+(?:people\s+)?(?:die|dies|dead|killed|missing|injured|wounded|"
     r"victims?|survivors?|crew|pilots?|troops?|soldiers?|migrants?|civilians?|children|"
-    r"cases?|patients?|outlets?|planes?|jets?|missiles?|drones?)\b",
+    r"cases?|patients?|outlets?|planes?|jets?|missiles?|drones?)\b"
+    r"|\b(?:kills?|killed|killing|leaving|leaves?|injur(?:es?|ed|ing)|wound(?:s|ed|ing))\s+"
+    r"(?:at\s+least\s+)?([1-9])(?![\d.%])",
     re.IGNORECASE,
 )
 
@@ -500,10 +506,11 @@ def extract_quantities(text: str) -> set[str]:
         consumed.append((start, end))
 
     for m in _SMALL_COUNT_DIGIT_RE.finditer(text):
-        start, end = m.span(1)
+        grp = 1 if m.group(1) is not None else 2
+        start, end = m.span(grp)
         if any(cs <= start and end <= ce for cs, ce in consumed):
             continue
-        quants.add(f"num:{int(m.group(1))}")
+        quants.add(f"num:{int(m.group(grp))}")
 
     for m in _COMPOUND_WORD_NUM_RE.finditer(text):
         tens = _WORD_NUMS.get(m.group(1).lower(), 0)
@@ -744,12 +751,15 @@ def verify_event_match(
     lexical_hit: bool = False,
     cross_encoder_logit: float | None = None,
     use_calibrator: bool = False,
+    allow_non_latin: bool | None = None,
 ) -> VerificationResult:
     """
     Precision-first multi-signal same-event verifier (V6).
 
     Guard order:
-      1. Non-Latin `[UNK]` collapse guard (hard reject).
+      1. Non-Latin `[UNK]` collapse guard (hard reject ONLY under English-only models;
+         bypassed when a native multilingual embedding model such as
+         `multilingual-e5-small` is active unless `allow_non_latin=False`).
       2. Pre-cluster digest / roundup isolation guard (hard reject).
       3. Temporal outer-ceiling check (> 120h → reject).
       4. Stage-1 floor check (`HYBRID_LEXICAL_FLOOR` if `lexical_hit` else `GRAY_ZONE_FLOOR`).
@@ -762,9 +772,11 @@ def verify_event_match(
          Stage-3 batched LLM adjudication handles hard paraphrases and subtle
          sub-event splits at negligible cost.
     """
+    from core.embeddings import is_multilingual_embedding_model
     from core.services.scraper import is_non_latin_script
 
-    if is_non_latin_script(title_a) or is_non_latin_script(title_b):
+    non_latin_ok = is_multilingual_embedding_model() if allow_non_latin is None else bool(allow_non_latin)
+    if not non_latin_ok and (is_non_latin_script(title_a) or is_non_latin_script(title_b)):
         return VerificationResult(
             matched=False,
             raw_cosine=cosine_sim,

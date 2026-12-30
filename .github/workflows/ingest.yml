@@ -62,9 +62,12 @@ jobs:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       CLUSTERING_CROSS_ENCODER_ENABLED: '1'
       CLUSTERING_CROSS_ENCODER_MODEL: 'Xenova/ms-marco-MiniLM-L-12-v2'
-      CLUSTERING_LLM_JUDGE_ENABLED: ${{ secrets.GEMINI_API_KEY && '1' || '0' }}
+      # Fast 10-minute ingest/drain lane relies on the 96.6%-precision V6 hybrid
+      # verifier + ONNX Cross-Encoder (~25s per 500 articles). Hourly pipeline.yml
+      # runs Stage-3 LLM adjudication & cluster reconciliation over borderline pairs.
+      CLUSTERING_LLM_JUDGE_ENABLED: '0'
       CLUSTERING_LLM_JUDGE_MODEL: 'gemini-3.5-flash-lite'
-      CLUSTERING_LLM_JUDGE_MAX_CALLS: '10'
+      CLUSTERING_LLM_JUDGE_MAX_CALLS: '0'
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       AUDIO_STORAGE_URL: ${{ secrets.AUDIO_STORAGE_URL }}
       AUDIO_UPLOAD_TOKEN: ${{ secrets.AUDIO_UPLOAD_TOKEN }}
@@ -89,7 +92,7 @@ jobs:
           path: |
             ~/.cache/huggingface
             ~/.cache/fastembed
-          key: fastembed-bge-small-minilm-l12-v2
+          key: multilingual-e5-small-minilm-l12-v1
 
       - run: pip install -r requirements.txt
 

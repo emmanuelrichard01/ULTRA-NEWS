@@ -380,6 +380,8 @@ class _BatchClusterer:
             self.result.queries += 1
 
         # Pass 1: replicate _candidate_stories_hybrid's merge.
+        from core.embeddings import calibrate_cosine
+
         per_article: dict[int, tuple[dict[int, _HybridCandidate], dict[int, tuple]]] = {}
         extra_pairs: list[tuple[int, int]] = []
         for a in articles:
@@ -387,12 +389,15 @@ class _BatchClusterer:
             by_story: dict[int, _HybridCandidate] = {}
             for sid, dist in r["a1"]:
                 if sid in stories:
-                    by_story[sid] = _HybridCandidate(story=stories[sid], raw_cosine=max(0.0, 1.0 - dist))
+                    by_story[sid] = _HybridCandidate(
+                        story=stories[sid],
+                        raw_cosine=calibrate_cosine(1.0 - dist),
+                    )
             extra: dict[int, tuple[float, bool, str, str]] = {}
             for mid, sid, dist in r["a2"]:
                 if sid not in stories:
                     continue
-                cos = max(0.0, 1.0 - dist)
+                cos = calibrate_cosine(1.0 - dist)
                 m_title, m_excerpt = texts.get(mid, ("", ""))
                 if sid in by_story:
                     cand = by_story[sid]
@@ -407,7 +412,7 @@ class _BatchClusterer:
             for mid, sid, dist in r["b"]:
                 if sid not in stories:
                     continue
-                cos = 0.0 if dist is None else max(0.0, 1.0 - dist)
+                cos = 0.0 if dist is None else calibrate_cosine(1.0 - dist)
                 m_title, m_excerpt = texts.get(mid, ("", ""))
                 if sid in by_story:
                     cand = by_story[sid]
@@ -441,7 +446,7 @@ class _BatchClusterer:
                     [[p[0] for p in extra_pairs], [p[1] for p in extra_pairs]],
                 )
                 for aid, sid, dist in cur.fetchall():
-                    centroid_cos[(aid, sid)] = 0.0 if dist is None else max(0.0, 1.0 - float(dist))
+                    centroid_cos[(aid, sid)] = 0.0 if dist is None else calibrate_cosine(1.0 - float(dist))
             self.result.queries += 1
 
         out: dict[int, dict[int, _HybridCandidate]] = {}
@@ -468,6 +473,7 @@ class _BatchClusterer:
         same channel semantics the database would have given them.
         """
         from core.clustering import _HybridCandidate
+        from core.embeddings import calibrate_cosine
 
         terms = _distinctive_terms(article.title)
         lo = article.published_date.timestamp() - MEMBER_WINDOW_HOURS * 3600
@@ -479,7 +485,7 @@ class _BatchClusterer:
                 ts = m.published_date.timestamp()
                 if ts < lo or ts > hi:
                     continue
-                cos = float(np.dot(vec, m.vec))
+                cos = calibrate_cosine(float(np.dot(vec, m.vec)))
                 if cos > best_cos:
                     best_cos, best_m = cos, m
                 if len(terms & m.terms) >= 2:
@@ -491,7 +497,11 @@ class _BatchClusterer:
                 continue
             m_cos, m, lex = best_member(state)
             if state.is_new:
-                c_cos = max(0.0, float(np.dot(vec, state.centroid))) if state.centroid is not None else 0.0
+                c_cos = (
+                    calibrate_cosine(float(np.dot(vec, state.centroid)))
+                    if state.centroid is not None
+                    else 0.0
+                )
                 key = id(state.story)
                 best = max(c_cos, m_cos)
                 by_story[key] = _HybridCandidate(

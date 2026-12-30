@@ -413,10 +413,13 @@ class RSSScraper(BaseScraper):
 
         # `skip_urls` is either a set, or a lookup called with this feed's URLs
         # only — resolved AFTER the conditional GET, so a 304 costs nothing.
+        from core.embeddings import is_multilingual_embedding_model
+
+        filter_non_latin = not is_multilingual_embedding_model()
         entries = [
             e for e in entries
             if not is_commerce(e['url'], e.get('title', ''))
-            and not is_non_latin_script(e.get('title', ''))
+            and (not filter_non_latin or not is_non_latin_script(e.get('title', '')))
             and (since is None or e['published_date'] >= since)
         ]
         entry_cap = MAX_FEED_ENTRIES if max_entries is None else max_entries

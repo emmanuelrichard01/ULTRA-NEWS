@@ -82,6 +82,7 @@ FEED_BOILERPLATE = [
     "Read more",
     "Click here to subscribe to our newsletter",
     "aaaa bbbb cccc dddd",
+    "asdf qwerty zxcv 12345",
 ]
 
 
@@ -90,9 +91,9 @@ def test_feed_boilerplate_is_not_force_fitted_to_a_topic(embed, text):
     """
     Boilerplate must receive no topic.
 
-    This cannot be done with an absolute-score floor: "..." scores 0.688 against
-    Technology, higher than a real story about missile strikes at 0.474. The gate
-    is distinctiveness — filler scores flat across every topic.
+    This cannot be done with an absolute-score floor: "..." scores higher than
+    a real story in raw cosine space. The gate is distinctiveness — filler
+    scores flat across every topic.
     """
     assert classify(embed(text)) == [], (
         f"{text!r} was classified; ranking was {score_topics(embed(text))[:3]}"
@@ -115,27 +116,19 @@ def test_distinctiveness_gate_sits_in_the_measured_gap(embed):
     )
 
 
-def test_adversarial_gibberish_is_a_known_limitation(embed):
-    """
-    Random character strings are NOT reliably rejected, and this documents it
-    rather than pretending otherwise.
-
-    "asdf qwerty zxcv 12345" scores 0.057 distinctiveness — above real feed
-    boilerplate (max 0.048) and only 0.002 below the quietest genuine headline
-    (0.059). No gate separates it without also discarding real short headlines,
-    and tuning to that 0.002 margin would be fitting to one artificial sample.
-
-    The tradeoff is deliberate: random character strings do not appear in RSS
-    feeds, and the cost of being wrong is a single mis-tagged item, whereas
-    raising the gate drops real coverage — the exact failure that made the
-    keyword classifier useless at 47% untagged.
-    """
-    from core.topics import TOPIC_DISTINCTIVENESS_MIN, distinctiveness
-
-    score = distinctiveness(score_topics(embed("asdf qwerty zxcv 12345")))
-    assert score >= TOPIC_DISTINCTIVENESS_MIN, (
-        f"gibberish now scores {score:.3f}, below the gate — the model or "
-        f"prototypes improved. Fold this case into FEED_BOILERPLATE."
+@pytest.mark.parametrize(
+    "headline,expected",
+    [
+        ("La Banque centrale européenne abaisse ses taux d'intérêt de 25 points de base", "business"),
+        ("Astronomos detectan agua en un exoplaneta lejano", "science"),
+        ("مجلس الأمن الدولي يعقد جلسة طارئة حول وقف إطلاق النار", "world"),
+    ],
+)
+def test_multilingual_headlines_classify_zero_shot(embed, headline, expected):
+    """Multilingual-e5-small maps non-English headlines directly onto English topic prototypes."""
+    ranked = score_topics(embed(headline))
+    assert ranked and ranked[0][0] == expected, (
+        f"'{headline}' ranked as {ranked[:3]}; expected {expected}"
     )
 
 

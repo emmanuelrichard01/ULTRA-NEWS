@@ -131,9 +131,11 @@ def invalidate_all() -> None:
 def _cosine(a: list[float], b: list[float]) -> float:
     import numpy as np
 
+    from core.embeddings import calibrate_cosine
+
     va, vb = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
-    return float(va @ vb / denom) if denom else 0.0
+    return calibrate_cosine(float(va @ vb / denom)) if denom else 0.0
 
 
 def make_scope_key(

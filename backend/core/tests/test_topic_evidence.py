@@ -111,10 +111,16 @@ def embed():
 
 class TestSemanticEvidence:
     def test_flat_headline_is_rescued_by_the_filing(self, embed):
-        text = "Anthropic's founders seek voting control ahead of IPO"
-        assert pick_topics(topic_evidence(embed(text))) == []
+        flat = "What to expect next after Friday's announcement"
+        assert pick_topics(topic_evidence(embed(flat))) == []
         hints = editorial_hints("https://www.theverge.com/ai-artificial-intelligence/1/anthropic")
-        assert pick_topics(topic_evidence(embed(text), hints))[0] == "tech"
+        assert pick_topics(topic_evidence(embed(flat), hints))[0] == "tech"
+
+        # Even when an ambiguous headline ("voting control ahead of IPO") pulls
+        # semantic signal toward politics/business, the publisher's AI filing
+        # resolves primary topic cleanly to tech.
+        ambiguous = "Anthropic's founders seek voting control ahead of IPO"
+        assert pick_topics(topic_evidence(embed(ambiguous), hints))[0] == "tech"
 
     def test_clear_text_outweighs_a_publisher_beat(self, embed):
         # The Verge is a tech outlet; a clearly sporting story is still sport.
