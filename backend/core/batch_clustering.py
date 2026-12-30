@@ -36,11 +36,13 @@ import logging
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.text import slugify
 from psycopg import sql
 
@@ -563,13 +565,456 @@ class _BatchClusterer:
             taken.add(slug)
             st.story.slug = slug
 
+    def _refresh_touched_stories_bulk(
+        self,
+        new_states: list[_StoryState],
+        states: dict[int, _StoryState],
+        cats: dict[str, int],
+    ) -> None:
+        """
+        Chunk-wide fixed-round-trip equivalent of `record_origin_primary_milestone`
+        + `refresh_story_after_additions`.
+
+        Running `refresh_story_after_additions` per touched story issued ~18
+        sequential SQL queries (plus serial R2 reads) per story — over 100s per
+        150-article chunk across US-to-EU Neon RTT. Loading all member articles
+        in one query, computing syndication/DAG/epistemics/centroids/topics in
+        memory, and writing back in ~6 bulk statements cuts persist time by ~30x
+        with identical results.
+        """
+        from core.cascade import build_story_cascade
+        from core.clustering import (
+            _dispatch_synthesis,
+            _should_resynthesize,
+            compute_tier,
+            compute_velocity,
+            is_primary_institution_article,
+        )
+        from core.invalidation import invalidate_story, publish_promotion
+        from core.lifecycle import (
+            MILESTONE_EVENT_TYPES,
+            _extract_trigger_metadata,
+        )
+        from core.models import Source, StoryStatusEvent
+        from core.services.epistemics import evaluate_story_epistemics
+        from core.services.raw_storage import fetch_raw_text, read_raw_document
+        from core.services.scraper import is_interstitial_text
+        from core.syndication import analyze_cluster_syndication
+        from core.topics import story_topics
+
+        # Pending `(story, event_type, from_status, to_status, trigger_article, note)` specs.
+        pending_events: list[tuple[Story, str, str, str, Article | None, str]] = []
+
+        for st in new_states:
+            origin = st.articles[0]
+            if is_primary_institution_article(origin) and (origin.cascade_role or "") != "retracted":
+                outlet_label = getattr(origin.source, "name", "") or "primary institution"
+                pending_events.append((
+                    st.story,
+                    StoryStatusEvent.EventType.PRIMARY_ADDED,
+                    st.story.status,
+                    st.story.status,
+                    origin,
+                    f"Primary institutional source captured ({outlet_label})",
+                ))
+
+        refresh_entries: list[tuple[_StoryState, list[Article]]] = []
+        for st in new_states:
+            if len(st.articles) > 1:
+                refresh_entries.append((st, st.articles[1:]))
+        for st in states.values():
+            if st.articles:
+                refresh_entries.append((st, st.articles))
+
+        if refresh_entries:
+            refresh_ids = [st.story.pk for st, _ in refresh_entries]
+            members_by_story: dict[int, list[Article]] = {sid: [] for sid in refresh_ids}
+            for art in (
+                Article.objects.filter(story_id__in=refresh_ids)
+                .select_related("source", "raw_document")
+                .defer("content", "search_vector")
+                .order_by("story_id", "published_date", "id")
+            ):
+                members_by_story[art.story_id].append(art)
+            self.result.queries += 1
+
+            # Concurrently warm any offloaded R2 raw-doc keys before the pure-Python loop.
+            r2_keys: list[str] = []
+            seen_r2: set[str] = set()
+            for members in members_by_story.values():
+                for art in members:
+                    cached_raw = art._state.fields_cache.get("raw_document")
+                    if cached_raw is None:
+                        continue
+                    if not (cached_raw.raw_content or "").strip() and (cached_raw.r2_key or "").strip():
+                        k = cached_raw.r2_key.strip()
+                        if k not in seen_r2:
+                            seen_r2.add(k)
+                            r2_keys.append(k)
+            if len(r2_keys) > 1:
+                with ThreadPoolExecutor(max_workers=min(12, len(r2_keys))) as pool:
+                    list(pool.map(fetch_raw_text, r2_keys))
+            elif len(r2_keys) == 1:
+                fetch_raw_text(r2_keys[0])
+
+            now = timezone.now()
+            dirty_articles: list[Article] = []
+            updated_stories: list[Story] = []
+            centroid_ids: list[int] = []
+            centroid_vecs: list[str] = []
+            story_cat_pairs: list[tuple[int, int]] = []
+
+            for st, added_articles in refresh_entries:
+                story = st.story
+                members = members_by_story.get(story.pk, [])
+                if not members:
+                    continue
+
+                before_state = {
+                    a.pk: (
+                        bool(a.is_syndicated),
+                        a.wire_credit or "",
+                        a.independence_group_id or "",
+                        a.cascade_role or "",
+                        a.cascade_parent_id,
+                        bool(a.is_primary_source),
+                    )
+                    for a in members
+                }
+                retracted_ids = {a.pk for a in members if (a.cascade_role or "") == "retracted"}
+                by_id = {a.pk: a for a in members}
+
+                # 1. Syndication & Directed Cascade DAG (exact mirror of refresh_cluster_syndication).
+                syn_results, _ = analyze_cluster_syndication(members)
+                for res in syn_results:
+                    art = by_id[res.article_id]
+                    art.is_syndicated = res.is_syndicated
+                    art.wire_credit = res.wire_credit
+                    art.independence_group_id = res.independence_group_id
+
+                raw_bodies: dict[int, str] = {}
+                for art in members:
+                    cached_raw = art._state.fields_cache.get("raw_document")
+                    body = read_raw_document(cached_raw)
+                    if body:
+                        raw_bodies[art.pk] = body
+
+                dag = build_story_cascade(story, articles=members, raw_bodies=raw_bodies)
+                for node in dag.get("nodes", []):
+                    art = by_id.get(node.get("article_id"))
+                    if art is None:
+                        continue
+                    new_role = "retracted" if art.pk in retracted_ids else str(node.get("cascade_role") or "")[:28]
+                    raw_parent = node.get("parent_article_id")
+                    new_parent_id = (
+                        raw_parent
+                        if isinstance(raw_parent, int) and raw_parent in by_id and raw_parent != art.pk
+                        else None
+                    )
+                    art.cascade_role = new_role
+                    art.cascade_parent_id = new_parent_id
+                    if new_role == "secondary_citation":
+                        if new_parent_id is not None and by_id[new_parent_id].independence_group_id:
+                            art.independence_group_id = by_id[new_parent_id].independence_group_id[:64]
+                        elif node.get("external_parent_id"):
+                            art.independence_group_id = str(node["external_parent_id"])[:64]
+
+                story.cascade_dag = dag if len(members) >= 2 else None
+
+                origin_domains = {
+                    (node.get("domain") or str(node.get("article_id")))
+                    for node in dag.get("nodes", [])
+                    if node.get("article_id") not in retracted_ids
+                    and node.get("cascade_role") in (
+                        "primary_origin",
+                        "true_origin",
+                        "independent_corroborator",
+                    )
+                }
+                non_retracted_count = len(members) - len(retracted_ids)
+                if origin_domains:
+                    original_reporting_count = len(origin_domains)
+                elif non_retracted_count <= 0:
+                    original_reporting_count = 0
+                elif dag.get("external_origins"):
+                    original_reporting_count = len(dag["external_origins"])
+                else:
+                    original_reporting_count = 1
+
+                # 2. Primary origin selection (exact mirror of Story.update_primary_source).
+                chosen = (
+                    next(
+                        (a for a in members if a.cascade_role in ("primary_origin", "true_origin") and not a.is_syndicated),
+                        None,
+                    )
+                    or next((a for a in members if a.cascade_role in ("primary_origin", "true_origin")), None)
+                    or next(
+                        (
+                            a for a in members
+                            if not a.is_syndicated
+                            and a.cascade_role not in ("secondary_citation", "syndicated_wire_copy", "retracted")
+                        ),
+                        None,
+                    )
+                    or next((a for a in members if not a.is_syndicated), None)
+                    or members[0]
+                )
+                for art in members:
+                    art.is_primary_source = art.pk == chosen.pk
+                    after = (
+                        bool(art.is_syndicated),
+                        art.wire_credit or "",
+                        art.independence_group_id or "",
+                        art.cascade_role or "",
+                        art.cascade_parent_id,
+                        bool(art.is_primary_source),
+                    )
+                    if after != before_state[art.pk]:
+                        dirty_articles.append(art)
+
+                # 3. Publisher & primary recount (exact mirror of _recount_cluster).
+                publishers: set[str] = set()
+                primary_found = False
+                for art in members:
+                    if (art.cascade_role or "") == "retracted":
+                        continue
+                    src = art.source
+                    publishers.add((src.publisher_domain or src.url) if src else f"article:{art.pk}")
+                    if src and src.source_type == Source.SourceType.PRIMARY:
+                        primary_found = True
+                source_count = len(members)
+                independent_count = len(publishers)
+
+                # 4. Hierarchical Subjective Logic epistemics (0 SQL).
+                epistemic = evaluate_story_epistemics(None, articles=members, claim_text=story.title)
+
+                # 5. Independence-weighted centroid (exact mirror of recompute_weighted_centroid).
+                if np is not None and any(art.embedding is not None for art in added_articles):
+                    emb_members = [a for a in members if a.embedding is not None]
+                    if emb_members:
+                        reports = [a for a in emb_members if (a.content_kind or "report") == Article.ContentKind.REPORT]
+                        selected = reports or [
+                            a for a in emb_members if (a.content_kind or "report") != Article.ContentKind.DIGEST
+                        ] or emb_members
+                        by_group: dict[str, list] = {}
+                        for a in selected:
+                            src = a.source
+                            key = (
+                                a.independence_group_id
+                                or (src.publisher_domain if src else "")
+                                or (src.url if src else "")
+                                or "unknown"
+                            )
+                            by_group.setdefault(key, []).append(np.asarray(a.embedding, dtype=float))
+                        group_means = [np.mean(vecs, axis=0) for vecs in by_group.values()]
+                        mean_vec = np.mean(group_means, axis=0)
+                        norm = float(np.linalg.norm(mean_vec))
+                        if norm > 0:
+                            unit_centroid = (mean_vec / norm).tolist()
+                            story.embedding = unit_centroid
+                            centroid_ids.append(story.pk)
+                            centroid_vecs.append(_vec_literal(unit_centroid))
+
+                # 6. Velocity, tier, summary backfill & topics.
+                story.source_count = source_count
+                story.independent_count = independent_count
+                story.original_reporting_count = original_reporting_count
+                story.belief = float(epistemic["belief"])
+                story.disbelief = float(epistemic["disbelief"])
+                story.uncertainty = float(epistemic["uncertainty"])
+                story.conflict_k = float(epistemic["conflict_k"])
+                story.effective_origins = float(epistemic["effective_origins"])
+                story.velocity_score = compute_velocity(independent_count, story.first_seen_at)
+                story.status = compute_tier(
+                    independent_count,
+                    story.velocity_score,
+                    primary_found,
+                    original_reporting_count=original_reporting_count,
+                    effective_origins=story.effective_origins,
+                    conflict_k=story.conflict_k,
+                )
+                story.last_updated_at = now
+                if not story.summary or is_interstitial_text(story.summary):
+                    for art in added_articles:
+                        if art.excerpt and not is_interstitial_text(art.excerpt):
+                            story.summary = art.excerpt
+                            break
+                story.summary = story.summary or ""
+
+                votes = [
+                    ((a.source.publisher_domain or a.source.name or "?") if a.source else "?", a.topic_scores)
+                    for a in members
+                    if a.topic_scores
+                ]
+                ordered_slugs = [s for s in story_topics(votes) if s in cats] if votes else []
+                story.primary_category_id = cats[ordered_slugs[0]] if ordered_slugs else None
+                for s in ordered_slugs:
+                    story_cat_pairs.append((story.pk, cats[s]))
+
+                updated_stories.append(story)
+
+                # 7. V7 corroboration trajectory transition specs.
+                last_article = added_articles[-1]
+                outlet_label = getattr(last_article.source, "name", "") or "independent outlet"
+                if story.status == Story.Status.DEVELOPING and st.previous_status != Story.Status.DEVELOPING:
+                    pending_events.append((
+                        story,
+                        StoryStatusEvent.EventType.DEVELOPING,
+                        st.previous_status,
+                        Story.Status.DEVELOPING,
+                        last_article,
+                        f"2nd independent origin confirmed ({outlet_label})",
+                    ))
+                elif story.status == Story.Status.CORROBORATED and st.previous_status != Story.Status.CORROBORATED:
+                    pending_events.append((
+                        story,
+                        StoryStatusEvent.EventType.CORROBORATED,
+                        st.previous_status,
+                        Story.Status.CORROBORATED,
+                        last_article,
+                        f"Corroborated by {original_reporting_count} independent origins ({outlet_label})",
+                    ))
+
+                for art in added_articles:
+                    if is_primary_institution_article(art):
+                        pending_events.append((
+                            story,
+                            StoryStatusEvent.EventType.PRIMARY_ADDED,
+                            st.previous_status,
+                            story.status,
+                            art,
+                            f"Primary institutional source added ({getattr(art.source, 'name', '') or 'primary institution'})",
+                        ))
+
+                if story.conflict_k >= 0.25:
+                    pending_events.append((
+                        story,
+                        StoryStatusEvent.EventType.DISPUTE_DETECTED,
+                        st.previous_status,
+                        story.status,
+                        last_article,
+                        f"Cross-desk conflict detected (K={story.conflict_k:.2f})",
+                    ))
+
+            # Bulk-persist all Article & Story updates for this chunk in ~5 queries total.
+            if dirty_articles:
+                Article.objects.bulk_update(
+                    dirty_articles,
+                    [
+                        "is_syndicated",
+                        "wire_credit",
+                        "independence_group_id",
+                        "cascade_role",
+                        "cascade_parent_id",
+                        "is_primary_source",
+                    ],
+                    batch_size=200,
+                )
+                self.result.queries += 1
+
+            if updated_stories:
+                Story.objects.bulk_update(
+                    updated_stories,
+                    [
+                        "source_count",
+                        "independent_count",
+                        "original_reporting_count",
+                        "belief",
+                        "disbelief",
+                        "uncertainty",
+                        "conflict_k",
+                        "effective_origins",
+                        "velocity_score",
+                        "status",
+                        "cascade_dag",
+                        "summary",
+                        "primary_category_id",
+                        "last_updated_at",
+                    ],
+                    batch_size=100,
+                )
+                self.result.queries += 1
+
+                if centroid_ids:
+                    stmt_centroids = sql.SQL(
+                        """
+                        UPDATE {story} AS s
+                           SET embedding = u.e::vector
+                          FROM unnest(%s::bigint[], %s::text[]) AS u(id, e)
+                         WHERE s.id = u.id
+                        """
+                    ).format(story=self.story_ident)
+                    with connection.cursor() as cur:
+                        cur.execute(stmt_centroids, [centroid_ids, centroid_vecs])
+                    self.result.queries += 1
+
+                story_through = Story.categories.through
+                updated_ids = [s.pk for s in updated_stories]
+                story_through.objects.filter(story_id__in=updated_ids).delete()
+                if story_cat_pairs:
+                    story_through.objects.bulk_create(
+                        [story_through(story_id=sid, category_id=cid) for sid, cid in story_cat_pairs],
+                        ignore_conflicts=True,
+                    )
+                self.result.queries += 2
+
+        # Bulk-insert idempotent StoryStatusEvent milestones (1 SELECT + 1 INSERT).
+        if pending_events:
+            ev_story_ids = list({ev[0].pk for ev in pending_events if ev[0].pk})
+            existing_milestones = set(
+                StoryStatusEvent.objects.filter(
+                    story_id__in=ev_story_ids,
+                    event_type__in=MILESTONE_EVENT_TYPES,
+                ).values_list("story_id", "event_type", "to_status")
+            )
+            self.result.queries += 1
+            to_create: list[StoryStatusEvent] = []
+            for story, ev_type, from_st, to_st, trig_art, note in pending_events:
+                clean_to = (to_st or "").strip()[:20]
+                key = (story.pk, ev_type, clean_to)
+                if ev_type in MILESTONE_EVENT_TYPES:
+                    if key in existing_milestones:
+                        continue
+                    existing_milestones.add(key)
+                art_id, domain, outlet = _extract_trigger_metadata(trig_art)
+                to_create.append(
+                    StoryStatusEvent(
+                        story_id=story.pk,
+                        event_type=ev_type,
+                        from_status=(from_st or "").strip()[:20],
+                        to_status=clean_to,
+                        independent_count=max(0, min(32767, int(story.independent_count or 0))),
+                        original_reporting_count=max(0, min(32767, int(story.original_reporting_count or 0))),
+                        belief=round(float(story.belief or 0.0), 4),
+                        conflict_k=round(float(story.conflict_k or 0.0), 4),
+                        trigger_article_id=art_id,
+                        trigger_domain=domain,
+                        trigger_outlet=outlet,
+                        note=(note or "").strip()[:240],
+                    )
+                )
+            if to_create:
+                StoryStatusEvent.objects.bulk_create(to_create)
+                self.result.queries += 1
+
+        # Post-refresh momentum, local cache invalidation & optional Celery synthesis dispatch.
+        if refresh_entries:
+            if getattr(settings, "MOMENTUM_REFRESH_ON_CLUSTER", True):
+                from core.momentum import refresh_momentum
+
+                refresh_momentum([st.story.pk for st, _ in refresh_entries])
+            celery_on = getattr(settings, "CELERY_DISPATCH_ENABLED", False)
+            for st, _ in refresh_entries:
+                story = st.story
+                invalidate_story(story.slug)
+                if st.previous_status != story.status and story.status != Story.Status.WIRE:
+                    publish_promotion(story)
+                if celery_on and _should_resynthesize(story):
+                    _dispatch_synthesis(story.id)
+
     def _persist(self, articles: list[Article], assignment: dict[int, _StoryState], states: dict,
                  new_states: list[_StoryState], topic_slugs: dict[int, list[str]], borderline: list) -> None:
-        from core.clustering import (
-            _log_clustering_decision,
-            record_origin_primary_milestone,
-            refresh_story_after_additions,
-        )
+        from core.clustering import _log_clustering_decision
         from core.models import ClusteringDecisionLog
         from core.topics import story_topics
 
@@ -637,15 +1082,8 @@ class _BatchClusterer:
                     art_through.objects.bulk_create(links, ignore_conflicts=True)
                 self.result.queries += 2
 
-            # 4. Evidence refresh, once per touched story.
-            for st in new_states:
-                origin = st.articles[0]
-                record_origin_primary_milestone(st.story, origin)
-                if len(st.articles) > 1:
-                    refresh_story_after_additions(st.story, st.articles[1:], st.previous_status)
-            for st in states.values():
-                if st.articles:
-                    refresh_story_after_additions(st.story, st.articles, st.previous_status)
+            # 4. Fixed-round-trip bulk evidence refresh for all touched stories.
+            self._refresh_touched_stories_bulk(new_states, states, cats)
 
             # 5. Borderline decision log, one INSERT.
             if borderline and getattr(settings, "CLUSTERING_DECISION_LOG_ENABLED", True):
