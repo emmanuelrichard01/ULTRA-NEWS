@@ -118,6 +118,7 @@ def _call_llm_json(prompt: str, max_tokens: int = 1200) -> str | None:
                 api_key=gemini_key,
                 model=model,
                 fallbacks=["gemini-3.1-flash-lite", "gemini-3.5-flash"],
+                timeout_ms=20_000,
             )
             resp = provider.generate(
                 prompt,

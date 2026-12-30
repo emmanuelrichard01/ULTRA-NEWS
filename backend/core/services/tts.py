@@ -161,9 +161,11 @@ class GeminiTTSProvider:
             from google import genai
 
             # Speech synthesis & `speechConfig` live on the `v1beta` endpoint.
+            # Bound timeout (ms) so stalled Gemini TTS calls fail over promptly
+            # to local Kokoro-82M ONNX instead of hanging the pipeline.
             self._client = genai.Client(
                 api_key=self._api_key,
-                http_options={"api_version": "v1beta"},
+                http_options={"api_version": "v1beta", "timeout": 45_000},
             )
         return self._client
 

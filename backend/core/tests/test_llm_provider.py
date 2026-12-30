@@ -312,3 +312,19 @@ def test_stream_with_every_model_down_raises_unavailable():
     provider = OpenAICompatibleProvider(api_key="k", model="m", base_url="https://x/v1")
     with patch("httpx.stream", return_value=_StreamCtx(503)), pytest.raises(LLMUnavailable):
         provider.stream("q", max_tokens=10)
+
+
+def test_gemini_provider_enforces_http_timeout():
+    """google-genai defaults to timeout=None; always pass bounded http_options."""
+    fake_client = MagicMock()
+    fake_resp = MagicMock()
+    fake_resp.text = '{"ok": true}'
+    fake_client.models.generate_content.return_value = fake_resp
+
+    provider = GeminiProvider(api_key="k", model="gemini-3.5-flash-lite", timeout_ms=20_000)
+    with patch("google.genai.Client", return_value=fake_client) as client_cls:
+        result = provider.generate("q", max_tokens=50, json_mode=True)
+
+    assert result.text == '{"ok": true}'
+    assert client_cls.call_args.kwargs["http_options"] == {"timeout": 20_000}
+

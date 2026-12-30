@@ -157,9 +157,16 @@ class GeminiProvider:
 
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str, fallbacks: Optional[list[str]] = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        fallbacks: Optional[list[str]] = None,
+        timeout_ms: int = 30_000,
+    ):
         self.api_key = api_key
         self.models = [model, *(fallbacks or [])]
+        self.timeout_ms = max(1_000, int(timeout_ms))
 
     def _config(self, max_tokens: int, system: Optional[str], json_mode: bool) -> dict:
         config: dict = {"max_output_tokens": max_tokens}
@@ -177,7 +184,12 @@ class GeminiProvider:
 
         from core.observability import llm_calls
 
-        client = genai.Client(api_key=self.api_key)
+        # Always bound HTTP timeout (ms) — google-genai defaults to timeout=None,
+        # which can hang a pipeline indefinitely when a fallback model stalls.
+        client = genai.Client(
+            api_key=self.api_key,
+            http_options={"timeout": self.timeout_ms},
+        )
         last_error: Optional[Exception] = None
 
         # Hosted models return transient 503 UNAVAILABLE under load. Without a
@@ -213,7 +225,10 @@ class GeminiProvider:
 
         from core.observability import llm_calls
 
-        client = genai.Client(api_key=self.api_key)
+        client = genai.Client(
+            api_key=self.api_key,
+            http_options={"timeout": self.timeout_ms},
+        )
         last_error: Optional[Exception] = None
 
         for attempt, model in enumerate(self.models):
