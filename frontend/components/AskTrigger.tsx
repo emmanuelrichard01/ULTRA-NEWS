@@ -62,7 +62,7 @@ export default function AskTrigger({ onClick, className = '' }: AskTriggerProps)
       data-cursor="ask"
       title="The Wire Room — Brief, Fact-Check, Framing & Timeline (⌘K)"
       {...glassPointer}
-      className={`glass-control ai-border group flex shrink-0 items-center gap-2.5 rounded-[var(--radius-pill)] py-2 pl-3.5 pr-2.5 text-left ${className}`}
+      className={`ai-border group flex shrink-0 items-center gap-2.5 rounded-[var(--radius-pill)] border border-[var(--border-strong)] bg-[var(--surface-elevated)] py-2 pl-3.5 pr-2.5 text-left shadow-[var(--shadow-sm)] transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-out)] hover:border-[var(--border-hover)] hover:shadow-[var(--shadow-md)] ${className}`}
     >
       <AskSparkle className="shrink-0 text-[var(--accent)] transition-transform duration-300 ease-[var(--ease-out)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
 
@@ -78,7 +78,7 @@ export default function AskTrigger({ onClick, className = '' }: AskTriggerProps)
         Ask the wire room
       </span>
 
-      <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--glass-border)] bg-[var(--background)]/75 px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] transition-[border-color,color] duration-[160ms] ease-[var(--ease-out)] group-hover:border-[var(--glass-border-strong)] group-hover:text-[var(--foreground-muted)] sm:inline-block">
+      <kbd className="font-data ml-1 hidden shrink-0 self-center rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--foreground-subtle)] transition-[border-color,color] duration-[160ms] ease-[var(--ease-out)] group-hover:border-[var(--border-hover)] group-hover:text-[var(--foreground)] sm:inline-block">
         ⌘K
       </kbd>
     </button>

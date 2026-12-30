@@ -20,18 +20,18 @@ import { corroborationScale } from './corroboration';
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
-export const INK = '#141210';
-export const PAPER = '#f6f4f0';
-export const MUTED = '#57524b';
-export const SUBTLE = '#7d776d';
-export const RULE = '#ded9cf';
-export const BORDER_STRONG = '#c8c2b6';
-export const SURFACE = '#eeebe5';
-export const SURFACE_ELEVATED = '#fbfaf7';
+export const INK = '#111214';
+export const PAPER = '#f8f8f6';
+export const MUTED = '#494d54';
+export const SUBTLE = '#5f636b';
+export const RULE = '#e2e2de';
+export const BORDER_STRONG = '#ccccca';
+export const SURFACE = '#f0f0ed';
+export const SURFACE_ELEVATED = '#fcfcfb';
 export const BRAND_BLUE = '#2563eb';
-export const VERIFIED_TEAL = '#17557f';
-export const SIGNAL_AMBER = '#b0701a';
-export const WIRE_RED = '#b3311d';
+export const VERIFIED_TEAL = '#0f5678';
+export const SIGNAL_AMBER = '#945608';
+export const WIRE_RED = '#b42318';
 
 const LEVEL_COLOR = {
   single: SUBTLE,
@@ -236,7 +236,7 @@ export function TriMassBar({
               y1={ln.y1}
               x2={ln.x2}
               y2={ln.y2}
-              stroke="#aca598"
+              stroke="#a8a9ae"
               strokeWidth="1.2"
             />
           ))}

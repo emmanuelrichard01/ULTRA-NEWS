@@ -75,11 +75,11 @@ export function FooterCommandCard() {
           type="button"
           onClick={() => openAsk()}
           data-cursor="ask"
-          className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f1ec] px-4 py-2 text-[13px] font-medium text-[#0e0d0c] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-white active:scale-[0.98]"
+          className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full bg-[#f4f5f7] px-4 py-2 text-[13px] font-medium text-[#0d0e10] transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-white active:scale-[0.98]"
         >
           <AskSparkle className="h-3.5 w-3.5 shrink-0 text-[#17557f]" />
           <span>Ask the Wire</span>
-          <kbd className="font-data hidden rounded border border-[#0e0d0c]/20 px-1.5 py-0.5 text-[10px] leading-none text-[#0e0d0c]/70 sm:inline-block">
+          <kbd className="font-data hidden rounded border border-[#0d0e10]/20 px-1.5 py-0.5 text-[10px] leading-none text-[#0d0e10]/70 sm:inline-block">
             ⌘K
           </kbd>
         </button>
@@ -87,7 +87,7 @@ export function FooterCommandCard() {
         <Link
           href="/verify"
           data-cursor="verify"
-          className="group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/16 px-4 py-2 text-[13px] font-medium text-[#f4f1ec]/88 transition-[border-color,color,transform] duration-150 ease-[var(--ease-out)] hover:border-white/36 hover:text-white active:scale-[0.98]"
+          className="group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/16 px-4 py-2 text-[13px] font-medium text-[#f4f5f7]/88 transition-[border-color,color,transform] duration-150 ease-[var(--ease-out)] hover:border-white/36 hover:text-white active:scale-[0.98]"
         >
           <span>Verify a claim</span>
           <ArrowRight size={13} className="nudge-arrow" />
@@ -96,14 +96,14 @@ export function FooterCommandCard() {
 
       {/* Flat single-elevation MCP 5.1.0 endpoint strip */}
       <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11.5px] text-[#f4f1ec]/55">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11.5px] text-[#f4f5f7]/55">
           <span>Public MCP 5.1.0 endpoint</span>
           <span className="font-data text-[10.5px]">17 tools · 7 resources · 5 prompts</span>
         </div>
         <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-white/[0.03] p-1.5 pl-3 transition-colors hover:border-white/24 focus-within:border-white/32">
           <code
             title={MCP_ENDPOINT}
-            className="font-data min-w-0 flex-1 truncate text-[12px] text-[#f4f1ec]/84 select-all"
+            className="font-data min-w-0 flex-1 truncate text-[12px] text-[#f4f5f7]/84 select-all"
           >
             {MCP_ENDPOINT}
           </code>
@@ -114,8 +114,8 @@ export function FooterCommandCard() {
             aria-label={copied ? 'MCP endpoint copied to clipboard' : 'Copy MCP endpoint URL'}
             className={`font-data inline-flex min-w-[74px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,border-color,color] duration-150 ${
               copied
-                ? 'border-white/30 bg-white/14 text-[#f4f1ec]'
-                : 'border-white/12 bg-white/[0.05] text-[#f4f1ec]/88 hover:border-white/28 hover:bg-white/[0.1] hover:text-white'
+                ? 'border-white/30 bg-white/14 text-[#f4f5f7]'
+                : 'border-white/12 bg-white/[0.05] text-[#f4f5f7]/88 hover:border-white/28 hover:bg-white/[0.1] hover:text-white'
             }`}
           >
             {copied ? (
@@ -163,7 +163,7 @@ export function FooterBackToTop() {
       type="button"
       onClick={handleScrollTop}
       aria-label="Back to top"
-      className="group inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[12px] font-medium text-[#f4f1ec]/68 transition-colors duration-150 hover:text-[#f4f1ec]"
+      className="group inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[12px] font-medium text-[#f4f5f7]/68 transition-colors duration-150 hover:text-[#f4f5f7]"
     >
       <span>Back to top</span>
       <svg

@@ -98,13 +98,13 @@ export default function StoryLeadVisual({
     return (
       <div
         aria-hidden="true"
-        className="relative mt-6 flex min-h-[7.5rem] items-end justify-between overflow-hidden rounded-[var(--radius-media)] border border-white/10 bg-[#0e0d0c] px-5 py-5 text-[#f4f1ec] sm:min-h-[8.5rem] sm:px-7"
+        className="relative mt-6 flex min-h-[7.5rem] items-end justify-between overflow-hidden rounded-[var(--radius-media)] border border-white/10 bg-[#0d0e10] px-5 py-5 text-[#f4f5f7] sm:min-h-[8.5rem] sm:px-7"
       >
         <div className="relative z-10 min-w-0">
           <p className="font-data text-[10px] uppercase tracking-[0.14em] text-[#a39e96]">
             Corroborated Dossier · {methodologyVersion || 'evidence-graph-v1'}
           </p>
-          <p className="font-display mt-1 text-[clamp(1.65rem,2.6vw,2.4rem)] leading-[1.05] text-[#f4f1ec]">
+          <p className="font-display mt-1 text-[clamp(1.65rem,2.6vw,2.4rem)] leading-[1.05] text-[#f4f5f7]">
             {outlets} independent {outlets === 1 ? 'newsroom' : 'newsrooms'} on record
           </p>
         </div>
@@ -139,7 +139,7 @@ export default function StoryLeadVisual({
           <div
             role="group"
             aria-label="Compare newsroom photography"
-            className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-[var(--radius-pill)] border border-white/20 bg-[rgb(14_13_12/0.68)] p-1 text-[10.5px] text-[#f4f1ec] shadow-[0_6px_20px_-6px_rgb(0_0_0/0.5)] backdrop-blur-md"
+            className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-[var(--radius-pill)] border border-white/20 bg-[rgb(13_14_16/0.68)] p-1 text-[10.5px] text-[#f4f5f7] shadow-[0_6px_20px_-6px_rgb(0_0_0/0.5)] backdrop-blur-md"
           >
             {validGallery.slice(0, 4).map((item, idx) => {
               const isCurrent = (activeUrl ?? primary.url) === item.url;
@@ -152,8 +152,8 @@ export default function StoryLeadVisual({
                   title={`View photograph via ${item.credit}`}
                   className={`font-data inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-pill)] px-2 py-0.5 text-[10px] transition-[background-color,color] duration-150 ${
                     isCurrent
-                      ? 'bg-[#f4f1ec] font-semibold text-[#141210]'
-                      : 'text-[#f4f1ec]/78 hover:bg-white/12 hover:text-[#f4f1ec]'
+                      ? 'bg-[#f4f5f7] font-semibold text-[#111214]'
+                      : 'text-[#f4f5f7]/78 hover:bg-white/12 hover:text-[#f4f5f7]'
                   }`}
                 >
                   <SourceLogo name={item.credit} size="xs" />

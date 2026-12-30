@@ -132,7 +132,7 @@ export function CopyActionButton({
     variant === 'darkroom'
       ? copied
         ? 'border-[#6aa8df]/45 bg-[#6aa8df]/20 text-[#a5d2f7]'
-        : 'border-white/15 bg-white/[0.08] text-[#f4f1ec] hover:border-white/30 hover:bg-white/[0.15]'
+        : 'border-white/15 bg-white/[0.08] text-[#f4f5f7] hover:border-white/30 hover:bg-white/[0.15]'
       : variant === 'outline'
         ? copied
           ? 'border-[var(--verified-teal)]/50 bg-[var(--verified-teal)]/12 text-[var(--verified-teal)]'

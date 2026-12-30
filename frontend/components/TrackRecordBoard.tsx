@@ -1052,14 +1052,14 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
   return (
     <aside
       aria-label="Corpus integrity signals"
-      className="flex h-full flex-col justify-between rounded-[var(--radius-card)] border border-black/15 bg-[#0e0d0c] p-6 text-[#f4f1ec] dark:border-white/15 dark:bg-[#171614] sm:p-7"
+      className="flex h-full flex-col justify-between rounded-[var(--radius-card)] border border-black/15 bg-[#0d0e10] p-6 text-[#f4f5f7] dark:border-white/15 dark:bg-[#141619] sm:p-7"
     >
       <div>
         <div className="flex items-baseline justify-between gap-3 border-b border-white/14 pb-4">
-          <h2 className="text-display-md font-display text-[#f4f1ec]">
+          <h2 className="text-display-md font-display text-[#f4f5f7]">
             Corpus Integrity Monolith
           </h2>
-          <span className="font-data shrink-0 text-[10.5px] uppercase tracking-[0.08em] text-[#f4f1ec]/55">
+          <span className="font-data shrink-0 text-[10.5px] uppercase tracking-[0.08em] text-[#f4f5f7]/55">
             DEDUP &amp; STABILITY
           </span>
         </div>
@@ -1067,14 +1067,14 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
         {/* Metric 1: Wire Reprint Collapse % */}
         <div className="py-5">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="font-data text-[11px] font-semibold uppercase tracking-[0.07em] text-[#f4f1ec]/72">
+            <span className="font-data text-[11px] font-semibold uppercase tracking-[0.07em] text-[#f4f5f7]/72">
               Wire Reprint Collapse
             </span>
-            <span className="font-data text-[11px] tabular-nums text-[#f4f1ec]/55">
+            <span className="font-data text-[11px] tabular-nums text-[#f4f5f7]/55">
               {originalSharePct.toFixed(1)}% original reporting
             </span>
           </div>
-          <div className="font-display mt-1.5 text-[48px] leading-none tabular-nums text-[#f4f1ec] sm:text-[56px]">
+          <div className="font-display mt-1.5 text-[48px] leading-none tabular-nums text-[#f4f5f7] sm:text-[56px]">
             {formatPct(funnel.wire_reprint_share_pct)}
           </div>
           <div
@@ -1083,10 +1083,10 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
           >
             <span
               style={{ width: `${wireCollapsePct}%` }}
-              className="h-full bg-[#f4f1ec] transition-[width] duration-300 ease-[var(--ease-out)]"
+              className="h-full bg-[#f4f5f7] transition-[width] duration-300 ease-[var(--ease-out)]"
             />
           </div>
-          <p className="mt-2.5 text-[13px] leading-relaxed text-[#f4f1ec]/70">
+          <p className="mt-2.5 text-[13px] leading-relaxed text-[#f4f5f7]/70">
             Clustered articles identified as syndicated wire copies (AP, Reuters, AFP, NAN) and
             collapsed into a single upstream origin before counting corroboration.
           </p>
@@ -1098,7 +1098,7 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
             <span className="font-data text-[11px] font-semibold uppercase tracking-[0.07em] text-[#8fc3ee]">
               Post-Corroboration Stability
             </span>
-            <span className="font-data text-[11px] tabular-nums text-[#f4f1ec]/55">
+            <span className="font-data text-[11px] tabular-nums text-[#f4f5f7]/55">
               0 retractions · K &lt; 0.35
             </span>
           </div>
@@ -1114,7 +1114,7 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
               className="h-full bg-[#6aa8df] transition-[width] duration-300 ease-[var(--ease-out)]"
             />
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-[#f4f1ec]/70">
+          <p className="mt-2 text-[13px] leading-relaxed text-[#f4f5f7]/70">
             Share of stories reaching 3+ independent desks that hold steady without subsequent
             retraction or severe inter-desk contradiction.
           </p>
@@ -1126,7 +1126,7 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
             <span className="font-data text-[11px] font-semibold uppercase tracking-[0.07em] text-[#e3a650]">
               Primary-Backed Clusters
             </span>
-            <span className="font-data text-[11px] tabular-nums text-[#f4f1ec]/65">
+            <span className="font-data text-[11px] tabular-nums text-[#f4f5f7]/65">
               {funnel.primary_backed_count.toLocaleString()}{' '}
               {funnel.primary_backed_count === 1 ? 'story' : 'stories'}
             </span>
@@ -1143,7 +1143,7 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
               className="h-full bg-[#e3a650] transition-[width] duration-300 ease-[var(--ease-out)]"
             />
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-[#f4f1ec]/70">
+          <p className="mt-2 text-[13px] leading-relaxed text-[#f4f5f7]/70">
             Stories anchored directly by an on-record primary institution — central banks, courts,
             statutory regulators, or multilateral releases.
           </p>
@@ -1151,16 +1151,16 @@ function InvertedInkMonolith({ funnel }: { funnel: TrackRecordFunnel }) {
       </div>
 
       {/* Monolith Footer Ledger */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/14 pt-4 font-data text-[11px] tabular-nums text-[#f4f1ec]/72">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/14 pt-4 font-data text-[11px] tabular-nums text-[#f4f5f7]/72">
         <span>
           Disputed stories:{' '}
-          <strong className="font-semibold text-[#f4f1ec]">
+          <strong className="font-semibold text-[#f4f5f7]">
             {funnel.disputed_stories_count.toLocaleString()}
           </strong>
         </span>
         <Link
           href="/corrections"
-          className="group inline-flex items-center gap-1.5 text-[#f4f1ec]/85 underline decoration-white/30 underline-offset-4 transition-colors duration-150 hover:text-white"
+          className="group inline-flex items-center gap-1.5 text-[#f4f5f7]/85 underline decoration-white/30 underline-offset-4 transition-colors duration-150 hover:text-white"
         >
           <span>
             Corrections logged: {funnel.corrections_logged_count.toLocaleString()}

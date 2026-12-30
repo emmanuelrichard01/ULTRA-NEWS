@@ -219,6 +219,13 @@ def build_user_prompt(
             f"  Verdict: {verification_result.get('verdict')} (expanded: {verification_result.get('expanded_status')})",
             f"  Evidence strength: {verification_result.get('evidence_strength')} | Freshness: {verification_result.get('freshness')} | Coverage: {verification_result.get('coverage_completeness')}",
         ]
+        ep = verification_result.get("epistemic")
+        if isinstance(ep, dict) and ep.get("belief") is not None:
+            v_lines.append(
+                f"  Subjective Logic: b={ep.get('belief', 0):.2f}, d={ep.get('disbelief', 0):.2f}, "
+                f"u={ep.get('uncertainty', 1):.2f}, K={ep.get('conflict_k', 0):.2f}"
+                + (f" ({ep.get('label')})" if ep.get("label") else "")
+            )
         if verification_result.get("syndication_warning"):
             v_lines.append(f"  Syndication warning: {verification_result['syndication_warning']}")
         if verification_result.get("note"):
@@ -256,6 +263,11 @@ def build_evidence_audit(
             "regions": [],
             "evidence_strength": "insufficient",
             "min_outlets_applied": applied_floor,
+            "corroborated_clusters": 0,
+            "disputed_clusters": 0,
+            "primary_backed_clusters": 0,
+            "max_conflict_k": 0.0,
+            "epistemic_summary": None,
         }
 
     total_publishers = sum(max(int(s.independent_count or 0), 0) for s in stories)
@@ -263,10 +275,39 @@ def build_evidence_audit(
     wire_reprints = sum(max(int(s.wire_reprints or 0), 0) for s in stories)
     regions = sorted({r for s in stories for r in (s.regions or []) if r})
 
+    corroborated_clusters = sum(
+        1 for s in stories
+        if getattr(s, "status", "") == "corroborated" or int(s.original_reporting_count or 0) >= 3
+    )
+    disputed_clusters = sum(
+        1 for s in stories
+        if (getattr(s, "conflict_k", None) or 0.0) >= 0.25
+    )
+    primary_backed_clusters = sum(
+        1 for s in stories if bool(getattr(s, "has_primary_source", False))
+    )
+
+    scored = [s for s in stories if getattr(s, "belief", None) is not None]
+    if scored:
+        n_scored = float(len(scored))
+        max_k = max(float(s.conflict_k or 0.0) for s in scored)
+        epistemic_summary = {
+            "belief": round(sum(float(s.belief or 0.0) for s in scored) / n_scored, 4),
+            "disbelief": round(sum(float(s.disbelief or 0.0) for s in scored) / n_scored, 4),
+            "uncertainty": round(
+                sum(float(s.uncertainty if s.uncertainty is not None else 1.0) for s in scored) / n_scored,
+                4,
+            ),
+            "conflict_k": round(max_k, 4),
+        }
+    else:
+        max_k = 0.0
+        epistemic_summary = None
+
     max_orig = max((int(s.original_reporting_count or 0) for s in stories), default=0)
-    if max_orig >= 3:
+    if max_orig >= 3 and max_k < 0.35:
         strength = "high"
-    elif max_orig == 2:
+    elif max_orig >= 2:
         strength = "moderate"
     elif max_orig >= 1:
         strength = "limited"
@@ -281,6 +322,11 @@ def build_evidence_audit(
         "regions": regions,
         "evidence_strength": strength,
         "min_outlets_applied": applied_floor,
+        "corroborated_clusters": corroborated_clusters,
+        "disputed_clusters": disputed_clusters,
+        "primary_backed_clusters": primary_backed_clusters,
+        "max_conflict_k": round(max_k, 4),
+        "epistemic_summary": epistemic_summary,
     }
 
 
@@ -373,6 +419,17 @@ def run_inline_verification(
         }
         for sc in (assessment.get("sub_claims") or [])[:4]
     ]
+    epistemic_out = None
+    raw_ep = assessment.get("epistemic")
+    if isinstance(raw_ep, dict) and raw_ep.get("belief") is not None:
+        epistemic_out = {
+            "belief": round(float(raw_ep.get("belief", 0.0)), 4),
+            "disbelief": round(float(raw_ep.get("disbelief", 0.0)), 4),
+            "uncertainty": round(float(raw_ep.get("uncertainty", 1.0)), 4),
+            "conflict_k": round(float(raw_ep.get("conflict_k", 0.0)), 4),
+            "label": raw_ep.get("label") or None,
+        }
+
     return {
         "verdict": assessment["verdict"],
         "expanded_status": assessment["expanded_status"],
@@ -381,6 +438,8 @@ def run_inline_verification(
         "coverage_completeness": assessment["coverage_completeness"],
         "note": assessment["note"],
         "syndication_warning": assessment.get("syndication_warning"),
+        "epistemic": epistemic_out,
+        "proof_hash": assessment.get("proof_hash") or None,
         "sub_claims": sub_claims,
     }
 
@@ -411,7 +470,7 @@ def build_grounded_followups(
     """
     Generate 2–3 deterministic, zero-hallucination follow-up questions strictly
     from actual retrieved story metadata (open_questions, discrepancies, real
-    outlet names, syndication counts, regions, and timeline data).
+    outlet names, syndication counts, conflict_k, regions, and timeline data).
     """
     if not stories:
         return []
@@ -439,8 +498,11 @@ def build_grounded_followups(
         if len(candidates) >= 2:
             break
 
-    # 2. Real factual discrepancies if present
-    discrepant_story = next((s for s in stories if s.discrepancies), None)
+    # 2. Active epistemic disputes (K >= 0.25) or noted factual discrepancies
+    discrepant_story = next(
+        (s for s in stories if s.discrepancies or (getattr(s, "conflict_k", None) or 0.0) >= 0.25),
+        None,
+    )
     if discrepant_story is not None:
         _add(f"Where do outlets disagree on \"{_short_story_title(discrepant_story.title)}\"?")
 
@@ -543,11 +605,16 @@ def _emit_initial_stages(
 
     orig = evidence_audit["original_origins"]
     reprints = evidence_audit["wire_reprints"]
-    audit_detail = f"{orig} original origin{'s' if orig != 1 else ''}"
+    disputed = int(evidence_audit.get("disputed_clusters") or 0)
+    audit_parts = [f"{orig} original origin{'s' if orig != 1 else ''}"]
     if reprints:
-        audit_detail += f" · {reprints} wire reprint{'s' if reprints != 1 else ''} collapsed"
+        audit_parts.append(f"{reprints} wire reprint{'s' if reprints != 1 else ''} collapsed")
+    if disputed:
+        audit_parts.append(f"{disputed} disputed (K≥0.25)")
     elif evidence_audit["regions"]:
-        audit_detail += f" · {len(evidence_audit['regions'])} region{'s' if len(evidence_audit['regions']) != 1 else ''}"
+        audit_parts.append(
+            f"{len(evidence_audit['regions'])} region{'s' if len(evidence_audit['regions']) != 1 else ''}"
+        )
 
     return [
         _stage_event("parse", "Parsed Wire Room request", " · ".join(parse_parts)),
@@ -556,7 +623,7 @@ def _emit_initial_stages(
             f"Retrieved {len(stories)} story cluster{'s' if len(stories) != 1 else ''}",
             retrieve_detail,
         ),
-        _stage_event("audit", "Audited reporting origins", audit_detail),
+        _stage_event("audit", "Audited reporting origins", " · ".join(audit_parts)),
     ]
 
 

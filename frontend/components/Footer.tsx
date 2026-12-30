@@ -10,7 +10,7 @@ import FooterWireGlobe from './FooterWireGlobe';
 /**
  * Editorial darkroom footer and 3D Global Wire Observatory.
  *
- * Distilled into three calm architectural bands on matte darkroom ink (`#0e0d0c`):
+ * Distilled into three calm architectural bands on matte darkroom ink (`#0d0e10`):
  *   1. Identity, direct Wire Room / MCP 5.1.0 access, and the floating 3D ASCII Earth.
  *   2. Balanced 4-column directory (Editions, Beats, Transparency, Open Protocol).
  *   3. Inline corroboration scale and honest epistemic colophon.
@@ -52,7 +52,7 @@ function Column({
     <nav aria-labelledby={id} className="min-w-0">
       <h2
         id={id}
-        className="mb-3.5 text-[12px] font-semibold tracking-[0.04em] text-[#f4f1ec]/55"
+        className="mb-3.5 text-[12px] font-semibold tracking-[0.04em] text-[#f4f5f7]/55"
       >
         {title}
       </h2>
@@ -62,11 +62,11 @@ function Column({
 }
 
 const linkClass =
-  'text-[13.5px] leading-snug text-[#f4f1ec]/76 transition-colors duration-150 hover:text-[#f4f1ec]';
+  'text-[13.5px] leading-snug text-[#f4f5f7]/76 transition-colors duration-150 hover:text-[#f4f5f7]';
 
 export default function Footer() {
   return (
-    <footer className="dark mt-24 border-t border-[var(--border)] bg-[#0e0d0c] text-[#f4f1ec]">
+    <footer className="dark mt-24 border-t border-[var(--border)] bg-[#0d0e10] text-[#f4f5f7]">
       <div className="mx-auto max-w-[var(--page-max)] px-4 pb-10 pt-14 sm:px-6 sm:pt-16">
         {/* Band 1 — Identity, MCP Access & Floating 3D Global Wire Observatory */}
         <div className="grid gap-12 pb-12 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:items-center lg:gap-16">
@@ -79,12 +79,12 @@ export default function Footer() {
                 className="group inline-flex items-center gap-3.5"
               >
                 <BrandGlyph size={38} variant="interactive" className="shrink-0" />
-                <span className="font-display block text-[clamp(2.2rem,4vw,3.15rem)] leading-[0.95] tracking-[-0.025em] text-[#f4f1ec]">
+                <span className="font-display block text-[clamp(2.2rem,4vw,3.15rem)] leading-[0.95] tracking-[-0.025em] text-[#f4f5f7]">
                   Ultra News
                 </span>
               </Link>
 
-              <p className="mt-4 max-w-md text-[14.5px] leading-relaxed text-[#f4f1ec]/70">
+              <p className="mt-4 max-w-md text-[14.5px] leading-relaxed text-[#f4f5f7]/70">
                 Global news grouped by event and weighed by independent newsrooms. Wire reprints
                 collapse to their original desk, and every claim links to its source.
               </p>
@@ -183,7 +183,7 @@ export default function Footer() {
                   Source code
                 </a>
               </li>
-              <li className="flex items-center gap-2 pt-0.5 text-[13px] text-[#f4f1ec]/55">
+              <li className="flex items-center gap-2 pt-0.5 text-[13px] text-[#f4f5f7]/55">
                 <Link href="/privacy" className={linkClass}>
                   Privacy
                 </Link>
@@ -198,7 +198,7 @@ export default function Footer() {
 
         {/* Band 3 — Inline Corroboration Scale & Honest Colophon */}
         <div className="space-y-5 border-t border-white/10 pt-7">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 text-[12.5px] text-[#f4f1ec]/65">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 text-[12.5px] text-[#f4f5f7]/65">
             {LEGEND.map((row) => (
               <span key={row.label} className="inline-flex items-center gap-2">
                 <span className="flex shrink-0 items-end gap-[2px]" aria-hidden="true">
@@ -214,22 +214,22 @@ export default function Footer() {
                     />
                   ))}
                 </span>
-                <span className="font-data text-[11.5px] text-[#f4f1ec]/88">{row.label}</span>
+                <span className="font-data text-[11.5px] text-[#f4f5f7]/88">{row.label}</span>
                 <span>{row.meaning}</span>
               </span>
             ))}
-            <span className="text-[#f4f1ec]/52">
+            <span className="text-[#f4f5f7]/52">
               Syndicated wire reprints collapse to one origin.
             </span>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-2xl text-[12.5px] leading-relaxed text-[#f4f1ec]/55">
+            <p className="max-w-2xl text-[12.5px] leading-relaxed text-[#f4f5f7]/55">
               Ultra News links to reporting; it does not republish it. Corroboration counts
               independent agreement, not absolute truth — original scoops always begin at one desk.
             </p>
 
-            <div className="flex shrink-0 items-center gap-4 text-[12px] text-[#f4f1ec]/55">
+            <div className="flex shrink-0 items-center gap-4 text-[12px] text-[#f4f5f7]/55">
               <span className="font-data text-[11px]">MIT Licensed</span>
               <FooterBackToTop />
             </div>

@@ -487,13 +487,13 @@ function buildEmbeddableHtmlSnippet(
   ];
 
   return [
-    `<figure style="margin:0;max-width:640px;border:1px solid #ded9cf;border-radius:12px;overflow:hidden;background:#f6f4f0;font-family:system-ui,-apple-system,sans-serif;color:#141210;">`,
+    `<figure style="margin:0;max-width:640px;border:1px solid #e2e2de;border-radius:12px;overflow:hidden;background:#f8f8f6;font-family:system-ui,-apple-system,sans-serif;color:#111214;">`,
     `  <a href="${escapedShareUrl}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;color:inherit;">`,
-    `    <img src="${escapedPngUrl}" alt="Ultra News Verification Proof Card: ${escapedLabel} — ${escapedClaim}" width="1200" height="630" style="display:block;width:100%;height:auto;border-bottom:1px solid #ded9cf;" loading="lazy" />`,
+    `    <img src="${escapedPngUrl}" alt="Ultra News Verification Proof Card: ${escapedLabel} — ${escapedClaim}" width="1200" height="630" style="display:block;width:100%;height:auto;border-bottom:1px solid #e2e2de;" loading="lazy" />`,
     `  </a>`,
-    `  <figcaption style="padding:10px 14px;font-size:12px;line-height:1.45;color:#57524b;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;">`,
+    `  <figcaption style="padding:10px 14px;font-size:12px;line-height:1.45;color:#494d54;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;">`,
     `    <span>${metaParts.join(' · ')}</span>`,
-    `    <a href="${escapedShareUrl}" target="_blank" rel="noopener noreferrer" style="color:#17557f;text-decoration:underline;">Inspect audit on Ultra News</a>`,
+    `    <a href="${escapedShareUrl}" target="_blank" rel="noopener noreferrer" style="color:#0f5678;text-decoration:underline;">Inspect audit on Ultra News</a>`,
     `  </figcaption>`,
     `</figure>`,
   ].join('\n');

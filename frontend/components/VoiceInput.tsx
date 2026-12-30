@@ -53,12 +53,14 @@ export default function VoiceInput({
   onTranscript,
   onFinal,
   className = '',
+  hintPlacement = 'below',
 }: {
   /** Called with the running transcript as words arrive. */
   onTranscript: (text: string) => void;
   /** Called once with the final transcript. */
   onFinal: (text: string) => void;
   className?: string;
+  hintPlacement?: 'above' | 'below';
 }) {
   const supported = useSyncExternalStore(subscribe, () => recognitionCtor() !== null, () => false);
   const [listening, setListening] = useState(false);
@@ -164,7 +166,9 @@ export default function VoiceInput({
       {hint && (
         <span
           role="status"
-          className="glass-surface animate-popover-in absolute right-0 top-full z-20 mt-2 w-56 max-w-[calc(100vw-2rem)] rounded-[12px] px-3 py-2 text-[12px] leading-snug text-[var(--foreground)] [animation-duration:130ms]"
+          className={`glass-surface animate-popover-in absolute right-0 z-20 w-56 max-w-[calc(100vw-2rem)] rounded-[12px] px-3 py-2 text-[12px] leading-snug text-[var(--foreground)] [animation-duration:130ms] ${
+            hintPlacement === 'above' ? 'bottom-full mb-2' : 'top-full mt-2'
+          }`}
         >
           {hint}
         </span>

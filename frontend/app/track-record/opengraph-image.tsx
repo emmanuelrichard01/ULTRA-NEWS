@@ -10,15 +10,15 @@ export const alt =
 export const size = OG_SIZE;
 export const contentType = 'image/png';
 
-const PAPER = '#f6f4f0';
-const SURFACE = '#eeebe5';
-const INK = '#141210';
-const SLATE = '#57524b';
-const SUBTLE = '#7d776d';
-const RULE = '#ded9cf';
-const RULE_STRONG = '#c8c2b6';
-const AMBER = '#b0701a';
-const TEAL = '#17557f';
+const PAPER = '#f8f8f6';
+const SURFACE = '#f0f0ed';
+const INK = '#111214';
+const SLATE = '#494d54';
+const SUBTLE = '#5f636b';
+const RULE = '#e2e2de';
+const RULE_STRONG = '#ccccca';
+const AMBER = '#945608';
+const TEAL = '#0f5678';
 
 function fmtPct(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';

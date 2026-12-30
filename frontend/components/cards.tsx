@@ -108,7 +108,7 @@ export function OutletBadge({
   return (
     <span className="inline-flex shrink-0 flex-col items-end gap-1">
       <span
-        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(14_13_12/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f1ec] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_10px_-2px_rgb(0_0_0/0.35)] backdrop-blur-md"
+        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(13_14_16/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f5f7] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_10px_-2px_rgb(0_0_0/0.35)] backdrop-blur-md"
         title={collapseLabel ? `${outletPhrase(outlets)} (${collapseLabel})` : outletPhrase(outlets)}
       >
         <span className="flex items-end gap-[2px]" aria-hidden="true">
@@ -122,7 +122,7 @@ export function OutletBadge({
                   i < filled
                     ? strong
                       ? '#8ac4f4'
-                      : '#f4f1ec'
+                      : '#f4f5f7'
                     : 'rgb(255 255 255 / 0.28)',
               }}
             />
@@ -132,7 +132,7 @@ export function OutletBadge({
       </span>
       {collapseLabel && (
         <span
-          className="font-data whitespace-nowrap rounded-[var(--radius-chip)] border border-white/16 bg-[rgb(14_13_12/0.58)] px-2 py-[2px] text-[9.5px] tabular-nums tracking-[0.02em] text-[#f4f1ec]/82 backdrop-blur-md"
+          className="font-data whitespace-nowrap rounded-[var(--radius-chip)] border border-white/16 bg-[rgb(13_14_16/0.58)] px-2 py-[2px] text-[9.5px] tabular-nums tracking-[0.02em] text-[#f4f5f7]/82 backdrop-blur-md"
           title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
         >
           {compact ? compactCollapseLabel : collapseLabel}
@@ -270,7 +270,7 @@ export function OverlayCard({
         >
           <span className="flex flex-wrap items-center gap-1.5">
             {category && (
-              <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(14_13_12/0.56)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#f4f1ec]/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] backdrop-blur-md">
+              <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(13_14_16/0.56)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.08em] text-[#f4f5f7]/95 shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] backdrop-blur-md">
                 <span
                   aria-hidden="true"
                   className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -282,7 +282,7 @@ export function OverlayCard({
             <VideoBadge outlets={story.video_outlets ?? 0} variant="overlay" />
             {disputed && (
               <span
-                className="font-data inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] border border-[#ec7560]/60 bg-[rgb(14_13_12/0.72)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#f8c1b6] backdrop-blur-md"
+                className="font-data inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] border border-[#ec7560]/60 bg-[rgb(13_14_16/0.72)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#f8c1b6] backdrop-blur-md"
                 title={
                   typeof conflictK === 'number'
                     ? `Independent desks conflict on key details (Dempster conflict K = ${conflictK.toFixed(2)})`
@@ -311,7 +311,7 @@ export function OverlayCard({
           }`}
         >
           <h3
-            className={`font-display text-balance text-[#f4f1ec] ${
+            className={`font-display text-balance text-[#f4f5f7] ${
               hero
                 ? 'text-[clamp(1.75rem,3vw+0.6rem,3rem)] leading-[1.03] tracking-[-0.02em] max-w-3xl'
                 : 'text-[1.35rem] leading-[1.1] tracking-[-0.012em] sm:text-[1.45rem]'
@@ -325,12 +325,12 @@ export function OverlayCard({
             </Link>
           </h3>
           {summary && (
-            <p className="text-body-md mt-2.5 line-clamp-2 max-w-2xl text-[#f4f1ec]/82">
+            <p className="text-body-md mt-2.5 line-clamp-2 max-w-2xl text-[#f4f5f7]/82">
               {summary}
             </p>
           )}
           <div
-            className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[#f4f1ec]/74 ${
+            className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[#f4f5f7]/74 ${
               hero ? 'mt-3.5 text-[12.5px]' : 'mt-2 text-[11.5px]'
             }`}
           >
@@ -344,7 +344,7 @@ export function OverlayCard({
                 ringClassName="ring-[1.5px] ring-black/70"
               />
             )}
-            {byline && <span className="truncate font-medium text-[#f4f1ec]/90">{byline}</span>}
+            {byline && <span className="truncate font-medium text-[#f4f5f7]/90">{byline}</span>}
             {byline && <span aria-hidden="true">·</span>}
             <Time
               iso={

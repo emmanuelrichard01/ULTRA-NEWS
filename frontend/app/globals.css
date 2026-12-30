@@ -15,47 +15,47 @@
    1. Palette
    -------------------------------------------- */
 :root {
-  /* Core surfaces — warm archival paper and deep editorial ink. */
-  --ink: #141210;
-  --paper: #f6f4f0;
-  --slate: #57524b;
+  /* Core surfaces — architectural off-white (WCAG-safe, zero pure-#fff glare) and crisp obsidian ink. */
+  --ink: #111214;
+  --paper: #f8f8f6;
+  --slate: #494d54;
 
-  /* Functional signal colours — corroboration state only */
-  --signal-amber: #b0701a; /* 2 independent publishers */
-  --verified-teal: #17557f; /* 3+ independent publishers */
+  /* Functional signal colours — corroboration state only (all >= 5.1:1 WCAG AA on off-white surfaces) */
+  --signal-amber: #945608; /* 2 independent publishers */
+  --verified-teal: #0f5678; /* 3+ independent publishers */
 
   /* Beat hues. Identity only, never meaning: corroboration keeps its own
      amber/teal scale, and these stay muted enough not to compete with it. */
-  --topic-world: #2f62b8;
-  --topic-politics: #a8354a;
-  --topic-business: #1f7a55;
-  --topic-tech: #6a4bc4;
-  --topic-science: #0f7f8f;
-  --topic-climate: #4a7f2c;
-  --topic-health: #b03a78;
-  --topic-culture: #a36b12;
-  --topic-sports: #c2521b;
-  --wire-red: #b3311d; /* Live / breaking — spend sparingly */
+  --topic-world: #2b5bb0;
+  --topic-politics: #a33247;
+  --topic-business: #1b7350;
+  --topic-tech: #6244ba;
+  --topic-science: #0d7585;
+  --topic-climate: #437627;
+  --topic-health: #a63470;
+  --topic-culture: #96610e;
+  --topic-sports: #b84b16;
+  --wire-red: #b42318; /* Live / breaking / disputed — spend sparingly */
 
   /* Derived semantic tokens */
   --background: var(--paper);
   --foreground: var(--ink);
   --foreground-muted: var(--slate);
-  --foreground-subtle: #7d776d;
+  --foreground-subtle: #5f636b;
 
   --accent: var(--verified-teal);
   --accent-secondary: var(--signal-amber);
 
-  --surface: #eeebe5;
-  --surface-elevated: #fbfaf7;
-  --surface-sunken: #e5e1d8;
+  --surface: #f0f0ed;
+  --surface-elevated: #fcfcfb;
+  --surface-sunken: #e7e7e3;
   /* The darkroom inverse ground — dark footer, primary pill buttons, image scrims. */
-  --inverse: #0e0d0c;
-  --inverse-foreground: #f4f1ec;
+  --inverse: #0d0e10;
+  --inverse-foreground: #f4f5f7;
 
-  --border: #ded9cf;
-  --border-strong: #c8c2b6;
-  --border-hover: #aca598;
+  --border: #e2e2de;
+  --border-strong: #ccccca;
+  --border-hover: #a8a9ae;
   scrollbar-color: var(--border-strong) transparent;
 
   /* --------------------------------------------
@@ -85,34 +85,34 @@
   --page-max: 80rem;
 
   /* Kinetic SVG BrandMark polarity tokens (zero hydration flash) */
-  --brand-tile: #141210;
-  --brand-u: #fbfaf7;
+  --brand-tile: #111214;
+  --brand-u: #fcfcfb;
   --brand-beacon: #2563eb;
   --brand-rim: rgb(255 255 255 / 0.14);
 
   /* --------------------------------------------
      4. Elevation — light and restrained
      -------------------------------------------- */
-  --shadow-sm: 0 1px 2px rgb(20 18 16 / 0.04);
-  --shadow-md: 0 4px 16px -4px rgb(20 18 16 / 0.09), 0 1px 2px rgb(20 18 16 / 0.04);
-  --shadow-lg: 0 20px 52px -12px rgb(14 13 12 / 0.22), 0 2px 8px rgb(14 13 12 / 0.06);
+  --shadow-sm: 0 1px 2px rgb(17 18 20 / 0.045);
+  --shadow-md: 0 4px 16px -4px rgb(17 18 20 / 0.09), 0 1px 2px rgb(17 18 20 / 0.045);
+  --shadow-lg: 0 20px 52px -12px rgb(13 14 16 / 0.2), 0 2px 8px rgb(13 14 16 / 0.06);
 
-  /* Liquid Glass optical surface tokens — calibrated for warm archival paper. */
-  --glass-bg: rgb(251 250 247 / 0.78);
-  --glass-bg-strong: rgb(251 250 247 / 0.9);
-  --glass-dock-bg: rgb(246 244 240 / 0.76);
-  --glass-control-bg: rgb(255 254 252 / 0.64);
-  --glass-control-hover: rgb(255 255 255 / 0.86);
-  --glass-track-bg: rgb(229 225 216 / 0.62);
-  --glass-lens-bg: rgb(255 255 255 / 0.92);
-  --glass-border: rgb(20 18 16 / 0.11);
-  --glass-border-strong: rgb(20 18 16 / 0.17);
-  --glass-specular: rgb(255 255 255 / 0.88);
-  --glass-caustic: rgb(255 244 230 / 0.68);
+  /* Liquid Glass optical surface tokens — calibrated for crisp off-white architectural paper. */
+  --glass-bg: rgb(252 252 251 / 0.84);
+  --glass-bg-strong: rgb(252 252 251 / 0.94);
+  --glass-dock-bg: rgb(248 248 246 / 0.82);
+  --glass-control-bg: rgb(252 252 251 / 0.78);
+  --glass-control-hover: rgb(252 252 251 / 0.96);
+  --glass-track-bg: rgb(231 231 227 / 0.72);
+  --glass-lens-bg: rgb(252 252 251 / 0.96);
+  --glass-border: rgb(17 18 20 / 0.1);
+  --glass-border-strong: rgb(17 18 20 / 0.16);
+  --glass-specular: rgb(255 255 255 / 0.9);
+  --glass-caustic: rgb(240 240 237 / 0.65);
   --glass-sheen: rgb(255 255 255 / 0.56);
-  --glass-shadow-control: 0 4px 14px -4px rgb(14 13 12 / 0.09), 0 1px 2px rgb(14 13 12 / 0.05);
-  --glass-shadow-panel: 0 16px 36px -8px rgb(14 13 12 / 0.11), 0 26px 56px -16px rgb(14 13 12 / 0.09);
-  --glass-shadow-floating: 0 18px 44px -10px rgb(14 13 12 / 0.2), 0 2px 10px rgb(14 13 12 / 0.07);
+  --glass-shadow-control: 0 4px 14px -4px rgb(13 14 16 / 0.08), 0 1px 2px rgb(13 14 16 / 0.04);
+  --glass-shadow-panel: 0 16px 36px -8px rgb(13 14 16 / 0.1), 0 26px 56px -16px rgb(13 14 16 / 0.08);
+  --glass-shadow-floating: 0 18px 44px -10px rgb(13 14 16 / 0.18), 0 2px 10px rgb(13 14 16 / 0.06);
 
   /* --------------------------------------------
      5. Motion — studio easing vocabulary
@@ -135,15 +135,15 @@
   }
 }
 
-/* --- Darkroom composition: intentional cinema charcoal, not raw inversion --- */
+/* --- Darkroom composition: neutral architectural obsidian, not raw inversion --- */
 .dark {
-  --ink: #f4f1ec;
-  --paper: #0e0d0c;
-  --slate: #a39e96;
+  --ink: #f4f5f7;
+  --paper: #0d0e10;
+  --slate: #a3a8b2;
 
-  --signal-amber: #e3a650;
-  --verified-teal: #6aa8df;
-  --wire-red: #ec7560;
+  --signal-amber: #e8af58;
+  --verified-teal: #6db2e8;
+  --wire-red: #f07b67;
 
   --topic-world: #86a8f0;
   --topic-politics: #ec8a99;
@@ -158,35 +158,35 @@
   --background: var(--paper);
   --foreground: var(--ink);
   --foreground-muted: var(--slate);
-  --foreground-subtle: #7c776f;
+  --foreground-subtle: #8a909b;
 
   --accent: var(--verified-teal);
   --accent-secondary: var(--signal-amber);
 
-  --surface: #161513;
-  --surface-elevated: #1d1b19;
-  --surface-sunken: #090908;
-  --inverse: #f4f1ec;
-  --inverse-foreground: #0e0d0c;
+  --surface: #141619;
+  --surface-elevated: #1b1d21;
+  --surface-sunken: #090a0b;
+  --inverse: #f4f5f7;
+  --inverse-foreground: #0d0e10;
 
-  --border: #2a2824;
-  --border-strong: #3d3a34;
-  --border-hover: #524e46;
+  --border: #262930;
+  --border-strong: #383c45;
+  --border-hover: #4f5563;
   scrollbar-color: var(--border-strong) transparent;
 
-  --brand-tile: #f4f1ec;
-  --brand-u: #141210;
+  --brand-tile: #f4f5f7;
+  --brand-u: #111214;
   --brand-beacon: #3b82f6;
-  --brand-rim: rgb(20 18 16 / 0.14);
+  --brand-rim: rgb(17 18 20 / 0.14);
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-md: 0 4px 16px -4px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-lg: 0 20px 52px -12px rgb(0 0 0 / 0.72), 0 2px 8px rgb(0 0 0 / 0.35);
 
-  /* Darkroom smoked Liquid Glass tokens — crisp rim reflections over deep ink. */
-  --glass-bg: rgb(25 23 21 / 0.76);
-  --glass-bg-strong: rgb(22 20 18 / 0.88);
-  --glass-dock-bg: rgb(16 15 14 / 0.76);
+  /* Darkroom smoked Liquid Glass tokens — crisp rim reflections over deep obsidian. */
+  --glass-bg: rgb(20 22 25 / 0.8);
+  --glass-bg-strong: rgb(16 18 21 / 0.9);
+  --glass-dock-bg: rgb(13 14 16 / 0.82);
   --glass-control-bg: rgb(255 255 255 / 0.07);
   --glass-control-hover: rgb(255 255 255 / 0.13);
   --glass-track-bg: rgb(255 255 255 / 0.055);
@@ -859,12 +859,12 @@ a {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgb(20 18 16 / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(17 18 20 / 0.07);
   pointer-events: none;
   z-index: 2;
 }
 .dark .media-frame::after {
-  box-shadow: inset 0 0 0 1px rgb(244 241 236 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(244 245 247 / 0.08);
 }
 
 /* Scrim for headlines set over photographs. Weighted to the bottom third,
@@ -875,9 +875,9 @@ a {
   z-index: 1;
   background: linear-gradient(
     to top,
-    rgb(14 13 12 / 0.9) 0%,
-    rgb(14 13 12 / 0.56) 34%,
-    rgb(14 13 12 / 0.1) 64%,
+    rgb(13 14 16 / 0.9) 0%,
+    rgb(13 14 16 / 0.56) 34%,
+    rgb(13 14 16 / 0.1) 64%,
     transparent 80%
   );
   pointer-events: none;
@@ -1395,7 +1395,7 @@ a {
 }
 
 .editorial-card-surface[data-tone='darkroom'] {
-  background: #0e0d0c;
+  background: #0d0e10;
   border: 1px solid rgb(255 255 255 / 0.1);
 }
 
@@ -1442,7 +1442,7 @@ a {
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
-    0 8px 28px -12px rgb(14 13 12 / 0.12);
+    0 8px 28px -12px rgb(13 14 16 / 0.11);
 }
 
 .dark .glass-header[data-stuck='true'] {
@@ -1465,7 +1465,7 @@ a {
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
     inset 0 -1px 0 var(--glass-caustic),
-    0 10px 30px -12px rgb(14 13 12 / 0.14);
+    0 10px 30px -12px rgb(13 14 16 / 0.13);
 }
 .dark .glass-dock[data-stuck='true'] {
   box-shadow:
@@ -1522,8 +1522,8 @@ a {
     box-shadow:
       inset 0 1px 0 var(--glass-specular),
       inset 0 -1px 0 var(--glass-caustic),
-      0 8px 22px -6px rgb(14 13 12 / 0.14),
-      0 1px 3px rgb(14 13 12 / 0.06);
+      0 8px 22px -6px rgb(13 14 16 / 0.13),
+      0 1px 3px rgb(13 14 16 / 0.06);
   }
   .dark .glass-control:hover {
     box-shadow:
@@ -1544,7 +1544,7 @@ a {
   background: var(--glass-track-bg);
   border: 1px solid var(--glass-border);
   box-shadow:
-    inset 0 1px 2px rgb(14 13 12 / 0.06),
+    inset 0 1px 2px rgb(13 14 16 / 0.06),
     inset 0 -1px 0 var(--glass-specular);
   -webkit-backdrop-filter: blur(12px) saturate(150%);
   backdrop-filter: blur(12px) saturate(150%);
@@ -1584,7 +1584,7 @@ a {
   background: var(--inverse);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.24),
-    0 3px 10px -2px rgb(14 13 12 / 0.24);
+    0 3px 10px -2px rgb(13 14 16 / 0.24);
 }
 .dark .glass-lens-pill {
   box-shadow:
@@ -1598,7 +1598,7 @@ a {
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
     inset 0 -1px 0 var(--glass-caustic),
-    0 2px 10px -2px rgb(14 13 12 / 0.12);
+    0 2px 10px -2px rgb(13 14 16 / 0.11);
 }
 .dark .glass-lens-nav {
   box-shadow:
@@ -1616,7 +1616,7 @@ a {
   border: 1px solid var(--glass-border);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
-    0 2px 8px -2px rgb(14 13 12 / 0.05);
+    0 2px 8px -2px rgb(13 14 16 / 0.05);
   transition:
     transform var(--duration-normal) var(--ease-out),
     background-color var(--duration-normal) var(--ease-out),

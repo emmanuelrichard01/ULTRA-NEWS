@@ -15,9 +15,9 @@ export const size = OG_SIZE;
 export const contentType = 'image/png';
 
 const DEMO = [
-  { label: 'One outlet', filled: 1, color: '#8a8f98' },
-  { label: 'Confirmed', filled: 3, color: '#e3a650' },
-  { label: 'Corroborated', filled: 6, color: '#6aa8df' },
+  { label: 'One outlet', filled: 1, color: '#8a909b' },
+  { label: 'Confirmed', filled: 3, color: '#e8af58' },
+  { label: 'Corroborated', filled: 6, color: '#6db2e8' },
 ];
 
 export default async function Image() {
@@ -34,12 +34,12 @@ export default async function Image() {
           height: '100%',
           padding: '60px 68px',
           background: `radial-gradient(120% 90% at 100% 0%, #1b2a3d 0%, ${INK} 55%)`,
-          color: '#f4f1ec',
+          color: '#f4f5f7',
           fontFamily: 'Sans',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Wordmark color="#f4f1ec" size={34} tile="#1d1f23" />
+          <Wordmark color="#f4f5f7" size={34} tile="#1b1d21" />
           <div
             style={{
               display: 'flex',
@@ -47,7 +47,7 @@ export default async function Image() {
               fontSize: 16,
               letterSpacing: '0.12em',
               textTransform: 'uppercase',
-              color: '#a39e96',
+              color: '#a3a8b2',
             }}
           >
             Independent Wire Ledger
@@ -62,7 +62,7 @@ export default async function Image() {
               fontSize: 108,
               lineHeight: 0.98,
               letterSpacing: '-0.03em',
-              color: '#f4f1ec',
+              color: '#f4f5f7',
             }}
           >
             Every story, counted.

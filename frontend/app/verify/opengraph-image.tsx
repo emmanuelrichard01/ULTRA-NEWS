@@ -162,7 +162,7 @@ export default async function Image() {
                     height: 9,
                     borderRadius: 2,
                     border: `1px solid ${BORDER_STRONG}`,
-                    background: '#eeebe5',
+                    background: '#f0f0ed',
                   }}
                 />
                 <span>Unverified u</span>

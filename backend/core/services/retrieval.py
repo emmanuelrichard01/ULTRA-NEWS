@@ -220,6 +220,16 @@ class RetrievedStory:
     claim_lines: list[str] = field(default_factory=list)
     articles: list[dict] = field(default_factory=list)
     last_updated_at: object = None
+    # V7 Subjective Logic epistemic consensus & cryptographic receipt metadata
+    # (read directly from already-fetched Story scalar columns; 0 extra SQL).
+    status: str = "wire"
+    belief: Optional[float] = None
+    disbelief: Optional[float] = None
+    uncertainty: Optional[float] = None
+    conflict_k: Optional[float] = None
+    effective_origins: Optional[float] = None
+    proof_hash: str = ""
+    has_primary_source: bool = False
 
     def __post_init__(self) -> None:
         ind = max(int(self.independent_count or 0), 0)
@@ -367,6 +377,12 @@ def _build_retrieved_story(
     discrepancies, open_questions, timeline_events, claim_lines = _extract_ai_metadata(story)
     regions = sorted(r for r in bucket.get("regions", ()) if r)
     best_img, _, _ = select_story_images(bucket.get("image_entries") or [])
+    articles = bucket.get("articles", [])
+    has_primary = any(
+        (a.get("source_type") == "primary" or bool(a.get("is_primary_source")))
+        for a in articles
+        if isinstance(a, dict)
+    )
     return RetrievedStory(
         story_id=story.id,
         slug=story.slug,
@@ -387,8 +403,16 @@ def _build_retrieved_story(
         timeline_events=timeline_events,
         article_timestamps=_finalize_timestamps(bucket.get("raw_timestamps", [])),
         claim_lines=claim_lines,
-        articles=bucket.get("articles", []),
+        articles=articles,
         last_updated_at=getattr(story, "last_updated_at", None),
+        status=str(getattr(story, "status", "wire") or "wire"),
+        belief=getattr(story, "belief", None),
+        disbelief=getattr(story, "disbelief", None),
+        uncertainty=getattr(story, "uncertainty", None),
+        conflict_k=getattr(story, "conflict_k", None),
+        effective_origins=getattr(story, "effective_origins", None),
+        proof_hash=str(getattr(story, "proof_hash", "") or ""),
+        has_primary_source=has_primary,
     )
 
 
@@ -747,6 +771,7 @@ def retrieve_for_story(
             story=story, source__trust_tier=Source.TrustTier.AUTO_PUBLISH,
         )
         .select_related('source')
+        .defer('content', 'embedding', 'search_vector')
         .order_by('published_date', 'id')
     )
     bucket = _make_bucket(story, similarity=1.0)
@@ -779,14 +804,35 @@ def citations(stories: list[RetrievedStory]) -> list[dict]:
 
     Numbered to match the `[n]` markers in the context and therefore in the
     answer, so every `[2]` the reader sees resolves to a real story they can
-    open — with its corroboration count, reporting-origin breakdown, regions,
-    and noted discrepancies/open questions attached.
+    open — with its corroboration count, reporting-origin breakdown, V7
+    Subjective Logic consensus `(b, d, u, K)`, proof_hash, regions, and noted
+    discrepancies/open questions attached.
     """
-    return [
-        {
+    out: list[dict] = []
+    for i, s in enumerate(stories, start=1):
+        epistemic = None
+        if s.belief is not None:
+            epistemic = {
+                "belief": round(float(s.belief), 4),
+                "disbelief": round(float(s.disbelief or 0.0), 4),
+                "uncertainty": round(
+                    float(s.uncertainty if s.uncertainty is not None else 1.0), 4
+                ),
+                "conflict_k": round(float(s.conflict_k or 0.0), 4),
+                "effective_origins": round(
+                    float(
+                        s.effective_origins
+                        if s.effective_origins is not None
+                        else (s.original_reporting_count or 0)
+                    ),
+                    2,
+                ),
+            }
+        out.append({
             "n": i,
             "slug": s.slug,
             "title": s.title,
+            "status": s.status,
             "independent_count": s.independent_count,
             "original_reporting_count": s.original_reporting_count,
             "wire_reprints": s.wire_reprints,
@@ -796,9 +842,11 @@ def citations(stories: list[RetrievedStory]) -> list[dict]:
             "open_questions": list(s.open_questions[:3]),
             "first_seen_at": s.first_seen_at.isoformat() if s.first_seen_at else None,
             "image_url": s.image_url,
-        }
-        for i, s in enumerate(stories, start=1)
-    ]
+            "has_primary_source": bool(s.has_primary_source),
+            "proof_hash": s.proof_hash or None,
+            "epistemic": epistemic,
+        })
+    return out
 
 
 def build_extractive_answer(stories: list[RetrievedStory], mode: str = "synthesize") -> str:
@@ -965,6 +1013,16 @@ def build_context(stories: list[RetrievedStory], mode: str = "synthesize") -> st
             first_line,
             f"  Corroboration: {confidence}",
         ]
+        if story.belief is not None:
+            k_val = float(story.conflict_k or 0.0)
+            dispute_flag = " — DISPUTED (active cross-newsroom contradiction)" if k_val >= 0.25 else ""
+            primary_flag = " · primary institutional source present" if story.has_primary_source else ""
+            lines.append(
+                f"  Epistemic consensus (Subjective Logic): "
+                f"b={float(story.belief):.2f}, d={float(story.disbelief or 0.0):.2f}, "
+                f"u={float(story.uncertainty if story.uncertainty is not None else 1.0):.2f}, "
+                f"K={k_val:.2f}{primary_flag}{dispute_flag}"
+            )
         if story.regions:
             lines.append(f"  Regions: {', '.join(story.regions)}")
 

@@ -830,7 +830,7 @@ export function registerUltraWireGlobe(): void {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      // Precision equatorial caliper ring (archival hairline on matte #0e0d0c)
+      // Precision equatorial caliper ring (archival hairline on matte #0d0e10)
       ctx.strokeStyle = 'rgba(244, 241, 236, 0.08)';
       ctx.lineWidth = 1;
       ctx.beginPath();

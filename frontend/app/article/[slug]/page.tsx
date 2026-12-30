@@ -126,13 +126,13 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         ) : (
           <div
             aria-hidden="true"
-            className="mt-5 flex items-center justify-between rounded-[var(--radius-media)] border border-white/10 bg-[#0e0d0c] px-5 py-4 text-[#f4f1ec]"
+            className="mt-5 flex items-center justify-between rounded-[var(--radius-media)] border border-white/10 bg-[#0d0e10] px-5 py-4 text-[#f4f5f7]"
           >
             <div>
               <p className="font-data text-[10px] uppercase tracking-[0.12em] text-[#a39e96]">
                 Publisher Dispatch
               </p>
-              <p className="font-display mt-0.5 text-[1.45rem] leading-tight text-[#f4f1ec]">
+              <p className="font-display mt-0.5 text-[1.45rem] leading-tight text-[#f4f5f7]">
                 Original reporting at {article.source.name}
               </p>
             </div>

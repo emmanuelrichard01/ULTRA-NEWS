@@ -151,7 +151,7 @@ void main() {
   float fresnel = pow(clamp(1.0 - normal.z, 0.0, 1.0), 2.4);
   float spec = pow(max(dot(normal, halfVec), 0.0), 56.0);
 
-  // Calibrated spectral palettes tuned for Daylight (#f6f4f0) <-> Darkroom (#0e0d0c).
+  // Calibrated spectral palettes tuned for Daylight (#f8f8f6) <-> Darkroom (#0d0e10).
   float phase = uv.x * 0.55 + d * 2.8 + uProgress * 0.4;
   vec3 darkPal = cosinePalette(
     phase,
@@ -162,16 +162,16 @@ void main() {
   );
   vec3 lightPal = cosinePalette(
     phase,
-    vec3(0.76, 0.68, 0.56),
-    vec3(0.22, 0.20, 0.24),
+    vec3(0.72, 0.75, 0.78),
+    vec3(0.20, 0.20, 0.22),
     vec3(0.55, 0.55, 0.55),
-    vec3(0.06, 0.24, 0.52)
+    vec3(0.08, 0.26, 0.52)
   );
   vec3 chroma = mix(lightPal, darkPal, uToDark);
 
   // Subtle trailing dusk veil for contrast separation across high-key pages.
   float dusk = exp(-pow((d + 0.032) * 11.5, 2.0)) * 0.14;
-  vec3 duskCol = mix(vec3(0.98, 0.96, 0.92), vec3(0.04, 0.05, 0.07), uToDark);
+  vec3 duskCol = mix(vec3(0.97, 0.97, 0.96), vec3(0.05, 0.055, 0.063), uToDark);
 
   vec3 glassCol = chroma * (0.55 + 0.65 * fresnel) + vec3(1.0, 0.99, 0.97) * spec * 0.72;
   float alpha = clamp((core * 0.54 + aura * 0.24 + spec * core * 0.38) * uFade, 0.0, 0.88);
@@ -358,7 +358,7 @@ function createBandOverlay(anchorX: number, toDark: boolean): BandRenderer | nul
 }
 
 function syncThemeColorMeta(next: ThemePolarity): void {
-  const color = next === "dark" ? "#0e0d0c" : "#f6f4f0";
+  const color = next === "dark" ? "#0d0e10" : "#f8f8f6";
   document.documentElement.classList.toggle("dark", next === "dark");
   document.documentElement.style.colorScheme = next;
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');

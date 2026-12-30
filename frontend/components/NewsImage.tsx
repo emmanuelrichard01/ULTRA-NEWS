@@ -168,7 +168,7 @@ function EditorialFallbackPlate({
       {!showFallbackText ? (
         <div
           className={`relative z-10 flex items-center justify-center ${
-            isDarkPlate ? 'text-[#f4f1ec]/22' : 'text-[var(--foreground-subtle)]/38'
+            isDarkPlate ? 'text-[#f4f5f7]/22' : 'text-[var(--foreground-subtle)]/38'
           }`}
         >
           <BrandGlyph size={isCompact ? 20 : 28} variant="static" />
@@ -335,7 +335,7 @@ function NewsImageStage({
       {!loaded && (
         <div
           className={`skeleton absolute inset-0 ${
-            variant === 'overlay' ? '!bg-[#171614]' : ''
+            variant === 'overlay' ? '!bg-[#141619]' : ''
           }`}
           aria-hidden="true"
         />

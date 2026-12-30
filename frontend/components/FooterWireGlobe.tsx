@@ -130,20 +130,20 @@ export default function FooterWireGlobe() {
       {/* Quiet top telemetry line — flat, borderless, tabular */}
       <div className="flex items-center justify-between gap-3 pb-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[12px] font-medium text-[#f4f1ec]/88">
+          <p className="truncate text-[12px] font-medium text-[#f4f5f7]/88">
             {telemetry.hoveredBureau ? (
               <>
                 <span>{telemetry.hoveredBureau.city}</span>
-                <span className="mx-1.5 text-[#f4f1ec]/35">·</span>
-                <span className="font-normal text-[#f4f1ec]/62">
+                <span className="mx-1.5 text-[#f4f5f7]/35">·</span>
+                <span className="font-normal text-[#f4f5f7]/62">
                   {telemetry.hoveredBureau.outlets}
                 </span>
               </>
             ) : (
               <>
                 <span>Global Wire Observatory</span>
-                <span className="mx-1.5 hidden text-[#f4f1ec]/35 sm:inline">·</span>
-                <span className="hidden font-normal text-[#f4f1ec]/55 sm:inline">
+                <span className="mx-1.5 hidden text-[#f4f5f7]/35 sm:inline">·</span>
+                <span className="hidden font-normal text-[#f4f5f7]/55 sm:inline">
                   {hubLabel}
                 </span>
               </>
@@ -153,7 +153,7 @@ export default function FooterWireGlobe() {
 
         <div className="flex shrink-0 items-center gap-2">
           <span
-            className="font-data hidden text-[11px] tabular-nums text-[#f4f1ec]/48 sm:inline"
+            className="font-data hidden text-[11px] tabular-nums text-[#f4f5f7]/48 sm:inline"
             aria-hidden="true"
           >
             {formatCoord(telemetry.lat, 'N', 'S')} {formatCoord(telemetry.lon, 'E', 'W')}
@@ -164,7 +164,7 @@ export default function FooterWireGlobe() {
             onClick={handleToggleMode}
             aria-pressed={mode === 'wireframe'}
             aria-label={mode === 'editorial' ? 'Switch globe to wireframe grid' : 'Switch globe to shaded continents'}
-            className="font-data inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 px-2.5 text-[11px] text-[#f4f1ec]/72 transition-[border-color,color,background-color] duration-150 hover:border-white/28 hover:text-[#f4f1ec]"
+            className="font-data inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 px-2.5 text-[11px] text-[#f4f5f7]/72 transition-[border-color,color,background-color] duration-150 hover:border-white/28 hover:text-[#f4f5f7]"
           >
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
@@ -178,7 +178,7 @@ export default function FooterWireGlobe() {
             onClick={() => setPaused((p) => !p)}
             aria-pressed={paused}
             aria-label={paused ? 'Resume globe rotation' : 'Pause globe rotation'}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/12 text-[#f4f1ec]/72 transition-[border-color,color,background-color] duration-150 hover:border-white/28 hover:text-[#f4f1ec]"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/12 text-[#f4f5f7]/72 transition-[border-color,color,background-color] duration-150 hover:border-white/28 hover:text-[#f4f5f7]"
           >
             {paused ? (
               <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -226,8 +226,8 @@ export default function FooterWireGlobe() {
                 aria-pressed={isSelected}
                 className={`relative shrink-0 cursor-pointer pb-1 text-[12px] transition-colors duration-150 ${
                   isSelected
-                    ? 'font-medium text-[#f4f1ec] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#f4f1ec]'
-                    : 'text-[#f4f1ec]/55 hover:text-[#f4f1ec]/88'
+                    ? 'font-medium text-[#f4f5f7] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#f4f5f7]'
+                    : 'text-[#f4f5f7]/55 hover:text-[#f4f5f7]/88'
                 }`}
               >
                 {region.label}
@@ -239,7 +239,7 @@ export default function FooterWireGlobe() {
         <Link
           href={briefingHref}
           data-cursor="read"
-          className="group inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-[#f4f1ec]/82 transition-colors hover:text-[#f4f1ec]"
+          className="group inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-[#f4f5f7]/82 transition-colors hover:text-[#f4f5f7]"
         >
           <span>{currentRegion.label} briefing</span>
           <ArrowRight size={12} className="nudge-arrow" />

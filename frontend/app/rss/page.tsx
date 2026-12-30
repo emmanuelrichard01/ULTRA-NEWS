@@ -287,11 +287,11 @@ export default async function RssAndRegistryPage() {
         {/* MCP 5.1.0 Streamable HTTP Bridge */}
         <EditorialCard
           tone="darkroom"
-          surfaceClassName="dark grid gap-6 p-5 text-[#f4f1ec] sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-center"
+          surfaceClassName="dark grid gap-6 p-5 text-[#f4f5f7] sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-center"
         >
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="font-display text-[26px] leading-tight text-[#f4f1ec]">
+              <h3 className="font-display text-[26px] leading-tight text-[#f4f5f7]">
                 Connect AI agents directly via MCP 5.1.0
               </h3>
               <span className="font-data inline-flex items-center gap-1.5 rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
@@ -303,7 +303,7 @@ export default async function RssAndRegistryPage() {
                 17 tools · 7 resources · 5 prompts
               </span>
             </div>
-            <p className="text-body-sm mt-2 text-[#f4f1ec]/72">
+            <p className="text-body-sm mt-2 text-[#f4f5f7]/72">
               Zero-auth Streamable HTTP MCP 5.1.0 server exposing corroborated story search,
               Subjective Logic claim verification, newsroom comparisons, corroboration trajectories,
               rolling public track record, and Ed25519 verification receipts to Claude, Cursor,
@@ -320,7 +320,7 @@ export default async function RssAndRegistryPage() {
               ].map((tool) => (
                 <span
                   key={tool}
-                  className="font-data rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[10.5px] text-[#f4f1ec]/78"
+                  className="font-data rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 text-[10.5px] text-[#f4f5f7]/78"
                 >
                   {tool}
                 </span>
@@ -332,7 +332,7 @@ export default async function RssAndRegistryPage() {
             <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-black/45 p-1.5 pl-3">
               <code
                 title={mcpUrl}
-                className="font-data min-w-0 flex-1 truncate text-[11.5px] text-[#f4f1ec]/90 select-all"
+                className="font-data min-w-0 flex-1 truncate text-[11.5px] text-[#f4f5f7]/90 select-all"
               >
                 {mcpUrl}
               </code>
@@ -354,7 +354,7 @@ export default async function RssAndRegistryPage() {
               </Link>
               <a
                 href="/llms.txt"
-                className="font-data text-[#f4f1ec]/65 hover:text-[#f4f1ec] hover:underline"
+                className="font-data text-[#f4f5f7]/65 hover:text-[#f4f5f7] hover:underline"
               >
                 /llms.txt
               </a>

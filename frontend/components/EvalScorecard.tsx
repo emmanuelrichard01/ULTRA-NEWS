@@ -886,11 +886,11 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
       <EditorialCard
         tone="darkroom"
         className="min-w-0"
-        surfaceClassName="dark flex flex-col justify-between p-5 text-[#f4f1ec] sm:p-6"
+        surfaceClassName="dark flex flex-col justify-between p-5 text-[#f4f5f7] sm:p-6"
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-data inline-flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f1ec]/80">
+            <span className="font-data inline-flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#f4f5f7]/80">
               <span
                 className="live-dot"
                 style={{ background: 'var(--verified-teal)' }}
@@ -907,7 +907,7 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
           <div className="mt-4 flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-black/50 p-1.5 pl-3">
             <code
               title={mcpUrl}
-              className="font-data min-w-0 flex-1 truncate text-[12px] text-[#f4f1ec]/90 select-all"
+              className="font-data min-w-0 flex-1 truncate text-[12px] text-[#f4f5f7]/90 select-all"
             >
               {mcpUrl}
             </code>
@@ -918,7 +918,7 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
               className={`font-data inline-flex min-w-[82px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] ${
                 copiedTarget === 'url'
                   ? 'border-[#6aa8df]/45 bg-[#6aa8df]/20 text-[#a5d2f7]'
-                  : 'border-white/15 bg-white/[0.08] text-[#f4f1ec] hover:border-white/30 hover:bg-white/[0.15]'
+                  : 'border-white/15 bg-white/[0.08] text-[#f4f5f7] hover:border-white/30 hover:bg-white/[0.15]'
               }`}
             >
               {copiedTarget === 'url' ? (
@@ -947,8 +947,8 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
                 onClick={() => setMode('http')}
                 className={`font-data relative z-[1] cursor-pointer rounded-[var(--radius-pill)] px-3 py-1 text-[11px] transition-colors ${
                   mode === 'http'
-                    ? 'font-medium text-[#0e0d0c]'
-                    : 'text-[#f4f1ec]/70 hover:text-[#f4f1ec]'
+                    ? 'font-medium text-[#0d0e10]'
+                    : 'text-[#f4f5f7]/70 hover:text-[#f4f5f7]'
                 }`}
               >
                 Remote HTTP
@@ -959,8 +959,8 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
                 onClick={() => setMode('stdio')}
                 className={`font-data relative z-[1] cursor-pointer rounded-[var(--radius-pill)] px-3 py-1 text-[11px] transition-colors ${
                   mode === 'stdio'
-                    ? 'font-medium text-[#0e0d0c]'
-                    : 'text-[#f4f1ec]/70 hover:text-[#f4f1ec]'
+                    ? 'font-medium text-[#0d0e10]'
+                    : 'text-[#f4f5f7]/70 hover:text-[#f4f5f7]'
                 }`}
               >
                 wirectl stdio
@@ -974,7 +974,7 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
               className={`font-data inline-flex min-w-[104px] cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] ${
                 copiedTarget === 'snippet'
                   ? 'border-[#6aa8df]/45 bg-[#6aa8df]/20 text-[#a5d2f7]'
-                  : 'border-white/15 bg-white/[0.06] text-[#f4f1ec]/85 hover:border-white/30 hover:text-[#f4f1ec]'
+                  : 'border-white/15 bg-white/[0.06] text-[#f4f5f7]/85 hover:border-white/30 hover:text-[#f4f5f7]'
               }`}
             >
               {copiedTarget === 'snippet' ? (
@@ -988,19 +988,19 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
             </button>
           </div>
 
-          <pre className="font-data mt-3 max-w-full overflow-x-auto rounded-xl border border-white/12 bg-black/55 p-4 text-[12px] leading-relaxed text-[#f4f1ec]/90">
+          <pre className="font-data mt-3 max-w-full overflow-x-auto rounded-xl border border-white/12 bg-black/55 p-4 text-[12px] leading-relaxed text-[#f4f5f7]/90">
             <code>{snippet}</code>
           </pre>
 
           {/* 7 Resources & 5 Prompts Summary */}
-          <div className="font-data mt-4 space-y-1.5 border-t border-white/12 pt-3 text-[11px] text-[#f4f1ec]/72">
+          <div className="font-data mt-4 space-y-1.5 border-t border-white/12 pt-3 text-[11px] text-[#f4f5f7]/72">
             <p>
-              <span className="font-semibold text-[#f4f1ec]">7 Resources:</span>{' '}
+              <span className="font-semibold text-[#f4f5f7]">7 Resources:</span>{' '}
               briefing/latest · sources/trust · methodology/current · track-record/current ·
               issuer/keys + story &amp; publisher templates
             </p>
             <p>
-              <span className="font-semibold text-[#f4f1ec]">5 Prompts:</span>{' '}
+              <span className="font-semibold text-[#f4f5f7]">5 Prompts:</span>{' '}
               global_wire_briefing · compare_newsrooms · investigate_claim ·
               nigeria_west_africa_briefing · story_changes_since_yesterday
             </p>
@@ -1008,7 +1008,7 @@ export function McpIntegrationPanel({ mcpUrl }: { mcpUrl: string }) {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/12 pt-3 text-[11.5px]">
-          <span className="font-data text-[#f4f1ec]/65">
+          <span className="font-data text-[#f4f5f7]/65">
             Protocol 2026-07-28 · 2025-11-25 · 2025-03-26 · 2024-11-05
           </span>
           <a href="/llms-full.txt" className="font-data text-[#8fc3ee] hover:underline">

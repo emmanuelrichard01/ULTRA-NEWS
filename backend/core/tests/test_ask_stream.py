@@ -16,7 +16,14 @@ from django.utils import timezone
 
 from core.services import ask as ask_service
 from core.services.llm import LLMStream, LLMUnavailable
-from core.services.retrieval import RetrievedStory, build_context, build_extractive_answer
+from core.services.retrieval import (
+    RetrievedStory,
+    build_context,
+    build_extractive_answer,
+)
+from core.services.retrieval import (
+    citations as retrieval_citations,
+)
 from core.services.synthesis import parse_json_object, validate_brief
 
 
@@ -634,4 +641,51 @@ def test_history_prompt_caps_at_five_turns_and_fences_each_question():
     assert "<<<turn question 1>>>" not in prompt
     for i in range(2, 7):
         assert f"Reader: <<<turn question {i}>>>" in prompt
+
+
+def test_wire_room_surfaces_v7_epistemic_consensus_and_dispute_signals():
+    disputed = RetrievedStory(
+        story_id=77,
+        slug="conflicting-toll-report",
+        title="Officials and agencies report conflicting casualty figures after strike",
+        summary="Independent outlets cite differing counts.",
+        independent_count=4,
+        original_reporting_count=3,
+        wire_reprints=1,
+        first_seen_at=timezone.now(),
+        similarity=0.84,
+        score=1.12,
+        headlines=[("BBC", "BBC reports lower toll"), ("Reuters", "Reuters cites higher figure")],
+        excerpts=[("BBC", "BBC excerpt"), ("Reuters", "Reuters excerpt")],
+        regions=["europe", "middle-east"],
+        status="developing",
+        belief=0.52,
+        disbelief=0.22,
+        uncertainty=0.26,
+        conflict_k=0.38,
+        effective_origins=2.8,
+        proof_hash="a" * 64,
+        has_primary_source=True,
+    )
+    cites = retrieval_citations([disputed])
+    assert cites[0]["proof_hash"] == "a" * 64
+    assert cites[0]["has_primary_source"] is True
+    assert cites[0]["epistemic"]["conflict_k"] == 0.38
+    assert cites[0]["epistemic"]["belief"] == 0.52
+
+    audit = ask_service.build_evidence_audit([disputed], min_outlets=1)
+    assert audit["disputed_clusters"] == 1
+    assert audit["primary_backed_clusters"] == 1
+    assert audit["max_conflict_k"] == 0.38
+    assert audit["evidence_strength"] == "moderate"  # K >= 0.35 blocks "high"
+    assert audit["epistemic_summary"]["belief"] == 0.52
+
+    ctx = build_context([disputed], mode="synthesize")
+    assert "DISPUTED" in ctx
+    assert "primary institutional source present" in ctx
+    assert "b=0.52" in ctx and "K=0.38" in ctx
+
+    followups = ask_service.build_grounded_followups([disputed], mode="synthesize")
+    assert any("disagree" in q.lower() for q in followups)
+
 

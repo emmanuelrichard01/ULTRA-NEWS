@@ -67,7 +67,7 @@ export default function WireRail({ leads }: { leads: StoryDetail[] }) {
           className="flex items-center gap-3.5 after:absolute after:inset-0 after:content-['']"
         >
           <span
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)] text-[#fbfaf7] shadow-[inset_0_1px_0_rgb(255_255_255/0.25)] transition-transform duration-200 ease-[var(--ease-spring)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)] text-[#fcfcfb] shadow-[inset_0_1px_0_rgb(255_255_255/0.25)] transition-transform duration-200 ease-[var(--ease-spring)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105"
             aria-hidden="true"
           >
             <svg

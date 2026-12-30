@@ -219,21 +219,21 @@ export default function SubscribePage() {
             <EditorialCard
               tone="darkroom"
               className="h-full"
-              surfaceClassName="dark flex flex-col justify-between gap-5 p-5 text-[#f4f1ec] sm:p-6"
+              surfaceClassName="dark flex flex-col justify-between gap-5 p-5 text-[#f4f5f7] sm:p-6"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-data text-[10.5px] font-medium uppercase tracking-[0.08em] text-[#f4f1ec]/70">
+                  <span className="font-data text-[10.5px] font-medium uppercase tracking-[0.08em] text-[#f4f5f7]/70">
                     AI Agents
                   </span>
                   <span className="font-data rounded-full border border-[#6aa8df]/35 bg-[#6aa8df]/12 px-2.5 py-0.5 text-[10.5px] text-[#8fc3ee]">
                     MCP 5.1.0 · 17 tools
                   </span>
                 </div>
-                <h2 className="font-display mt-2 text-[28px] leading-tight text-[#f4f1ec]">
+                <h2 className="font-display mt-2 text-[28px] leading-tight text-[#f4f5f7]">
                   Streamable HTTP MCP
                 </h2>
-                <p className="text-body-sm mt-1.5 text-[#f4f1ec]/72">
+                <p className="text-body-sm mt-1.5 text-[#f4f5f7]/72">
                   Give Claude Desktop, Cursor, Windsurf, or automated research workflows direct
                   read-only access to claim verification, dossiers, and source trust metrics.
                 </p>
@@ -241,7 +241,7 @@ export default function SubscribePage() {
                 <div className="mt-4 flex min-w-0 items-center gap-2 rounded-xl border border-white/12 bg-black/45 p-1.5 pl-3">
                   <code
                     title={mcpUrl}
-                    className="font-data min-w-0 flex-1 truncate text-[11.5px] text-[#f4f1ec]/90 select-all"
+                    className="font-data min-w-0 flex-1 truncate text-[11.5px] text-[#f4f5f7]/90 select-all"
                   >
                     {mcpUrl}
                   </code>
@@ -264,7 +264,7 @@ export default function SubscribePage() {
                 </Link>
                 <a
                   href="/llms.txt"
-                  className="font-data text-[11.5px] text-[#f4f1ec]/65 hover:text-[#f4f1ec] hover:underline"
+                  className="font-data text-[11.5px] text-[#f4f5f7]/65 hover:text-[#f4f5f7] hover:underline"
                 >
                   llms.txt
                 </a>

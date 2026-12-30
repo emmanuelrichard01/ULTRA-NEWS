@@ -176,7 +176,7 @@ export default function WirePulseStrip({
               className="glass-control group inline-flex items-center gap-3 rounded-[var(--radius-pill)] py-2 pl-2.5 pr-4"
             >
               <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)] text-[#fbfaf7] shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] transition-transform duration-200 ease-[var(--ease-spring)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--verified-teal)] text-[#fcfcfb] shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] transition-transform duration-200 ease-[var(--ease-spring)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105"
                 aria-hidden="true"
               >
                 <svg
