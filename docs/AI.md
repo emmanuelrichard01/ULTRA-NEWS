@@ -12,8 +12,8 @@ Ultra News divides machine learning into four strictly bounded jobs with complet
 
 | Job | Technique | Runs | Failure Mode / Guardrail |
 | :--- | :--- | :--- | :--- |
-| **1. Event resolution** (which articles describe the same real-world event) | Local 384d embeddings + deterministic event-frame/quantity verifier + optional local ONNX Cross-Encoder + narrow-band batched LLM judge | Always on ingest/cluster (`bge-small` + verifier); Cross-Encoder & Flash-Lite judge on CI runners | Precision-first: `1.000` precision / `0.0%` false-merge rate; degrades cleanly to deterministic Stage-2 with zero API keys |
-| **2. Topic classification** | Local 384d embedding similarity against topic prototypes + publisher/URL evidence | Always, locally | Deterministic; zero API spend |
+| **1. Event resolution** (which articles describe the same real-world event) | Local 384d multilingual embeddings (`multilingual-e5-small`) + fixed-round-trip pgvector batch clustering (`2.6 q/art`) + deterministic multilingual verifier + optional ONNX Cross-Encoder + narrow-band batched LLM judge | Always on ingest/cluster (fast 10m lane runs deterministic + Cross-Encoder; hourly lane adds Flash-Lite judge & reconciliation) | Precision-first: `1.000` precision / `0.0%` false-merge rate; degrades cleanly to deterministic Stage-2 with zero API keys |
+| **2. Topic classification** | Local 384d asymmetric `embed_query` similarity against topic prototypes + publisher/URL evidence | Always, locally | Deterministic across 100+ languages; zero API spend |
 | **3. Prose synthesis** (story briefs, daily briefings, Wire Room v2 `/ask`) | Pluggable LLM provider (`groq`, `cerebras`, `openrouter`, `gemini`, `openai`, `ollama`, `none`) | Optional | **Degrades to extractive source-derived prose** with the same `[n]` citations |
 | **4. Broadcast studio audio** (`/briefing` & story audio) | Gemini 3.8 Flash TTS → local Apache-2.0 Kokoro-82M ONNX failover → FFmpeg `-16 LUFS` mastering | Optional (pipeline) | Fails over automatically to local ONNX CPU voice, or browser Web Speech |
 
@@ -25,41 +25,48 @@ Ultra News divides machine learning into four strictly bounded jobs with complet
 
 ---
 
-## 2. Local Embeddings (`BAAI/bge-small-en-v1.5`)
+## 2. Local Multilingual Embeddings (`Xenova/multilingual-e5-small`)
 
-**Model:** `BAAI/bge-small-en-v1.5` (384 dimensions, ONNX CPU via `fastembed`, bounded to `threads=2` in `core/clustering.py` to prevent OpenMP arena bloat on 512 MB containers). Zero API cost, zero data leaving the host.
+**Model:** `Xenova/multilingual-e5-small` (384 dimensions, 100+ languages, `onnx/model_quantized.onnx` 118 MB int8 + native C++ `sentencepiece.bpe.model` 5.1 MB in `core/embeddings.py`). Zero API cost, zero data leaving the host.
+
+**Why custom SentencePiece + ONNX Runtime instead of `fastembed` / HF Rust `tokenizers`:** Component-level RSS profiling proved that deserializing Hugging Face's 17 MB 250k-token JSON vocabulary (`tokenizer.json`) consumed `+285 MB` RSS alone (pushing total RSS to `491–599 MB` and OOM-killing 512 MB Koyeb containers). `MultilingualE5Embedder` loads the native C++ `sentencepiece.bpe.model` directly with XLM-RoBERTa fairseq token-ID mapping (`100%` bit-for-bit token parity across Latin, Arabic, Japanese, Hindi, Swahili, and Cyrillic) and disables the ORT CPU memory arena (`enable_cpu_mem_arena=False`, `threads=2`), cutting resident model RAM from **`491 MB` → `274 MB` RSS** (`~365 MB` total API container RSS).
+
+**Asymmetric E5 prefixes & InfoNCE cone calibration:**
+- **Passage vs. Query prefixes:** Articles and story centroids use `"passage: "`; search queries (`/ask`, `/verify`) and topic prototypes (`core/topics.py`) use `embed_query()` (`"query: "`).
+- **Monotonic cosine calibration (`calibrate_cosine`):** InfoNCE-trained E5 vectors occupy a narrow cosine cone (`~[0.65, 0.96]`). Mapping `clip((raw - 0.62) / 0.38, 0, 1)` preserves exact rank order while aligning similarity scores with downstream verifier, retrieval, and semantic-cache thresholds.
 
 One shared model serves four call sites:
-1. **Event clustering (`core/clustering.py`):** Embeds cleaned `title + excerpt` (stripped of boilerplate prefixes/suffixes) to match articles against active Story centroids and Article Max-Sim HNSW indexes.
-2. **Topic classification (`core/topics.py`):** Combines semantic similarity against topic prototypes with URL/publisher editorial priors.
-3. **Wire Room v2 retrieval (`core/services/retrieval.py`):** Embeds reader questions (and conversation follow-ups) for hybrid vector + lexical search.
-4. **Semantic answer cache (`core/services/answer_cache.py`):** Reuses cached `/ask` answers when a new query lands at cosine `>= 0.95` within the same scope and `CorpusState` generation.
+1. **Event clustering (`core/clustering.py`, `core/batch_clustering.py`):** Embeds cleaned `title + excerpt` across 19 monitored languages in chunks of 64 to match against active Story centroids and Article Max-Sim HNSW indexes.
+2. **Topic classification (`core/topics.py`):** Combines asymmetric `embed_query` semantic similarity against topic prototypes (`TOPIC_DISTINCTIVENESS_MIN = 0.043`) with URL/publisher editorial priors — zero-shot across English, French, Spanish, Arabic, Japanese, Swahili, and more.
+3. **Wire Room v2 retrieval (`core/services/retrieval.py`):** Embeds reader questions (and conversation follow-ups) via `embed_query` for cross-lingual hybrid vector + lexical search.
+4. **Semantic answer cache (`core/services/answer_cache.py`):** Reuses cached `/ask` answers when a new query lands at calibrated cosine `>= 0.95` within the same scope and `CorpusState` generation.
 
-**Why 384d instead of 768d / 1024d:** `python manage.py benchmark_embeddings` showed larger bi-encoders score *worse* class separation on news headline pairs while doubling/tripling pgvector HNSW storage inside Neon's 512 MB budget and blowing past Koyeb's 512 MB RAM cap (`~305–349 MiB` RSS for 1 ASGI worker holding `bge-small` warmed at `config/asgi.py` startup).
+**Why 384d instead of 768d / 1024d:** `python manage.py benchmark_embeddings` showed larger bi-encoders score *worse* class separation on news headline pairs while doubling/tripling pgvector HNSW storage inside Neon's 512 MB budget and blowing past Koyeb's 512 MB RAM cap.
 
 ---
 
-## 3. V6 4-Stage Hybrid Event Resolution
+## 3. V6 4-Stage Hybrid Event Resolution & Fixed-Round-Trip Batch Engine
 
-Single-threshold cosine similarity (`cos >= 0.80`) fails because opposite actions by the same actor (*"CBN holds rates at 27.25%"* vs *"CBN cuts rates to 26.25%"*) score `0.81+`, while genuine paraphrases (*"Fed holds"* vs *"Jerome Powell keeps borrowing costs unchanged"*) land at `0.72–0.77`.
+Single-threshold cosine similarity (`cos >= 0.80`) fails because opposite actions by the same actor (*"CBN holds rates at 27.25%"* vs *"CBN cuts rates to 26.25%"*) score `0.81+`, while genuine paraphrases or cross-lingual dispatches (*"Fed holds"* vs *"La Réserve fédérale maintient ses taux inchangés"*) land in the gray zone.
 
-V6 resolves events across four precision-first stages (`core/clustering.py`, `core/event_verifier.py`, `core/services/event_judge.py`, `core/reconciliation.py`):
+V6 resolves events across four precision-first stages (`core/batch_clustering.py`, `core/clustering.py`, `core/event_verifier.py`, `core/services/event_judge.py`, `core/reconciliation.py`):
 
 ```mermaid
 flowchart LR
-    A["Incoming Article (Cleaned title + excerpt)"] --> B["Stage 1: Hybrid Recall (Story HNSW 25 + Article Max-Sim 20 + GIN FTS 15)"]
-    B --> C["Stage 2: Deterministic Event Verifier (Entity Aliases, Quantities, Frame Vetoes, Commentary Guard) + ONNX Cross-Encoder"]
-    C --> D["Stage 3: Narrow-Band Batched LLM Judge (gemini-3.5-flash-lite -> same_event / same_storyline / unrelated)"]
+    A["Incoming Chunk (64 Articles, Cleaned Multilingual title + excerpt)"] --> B["Stage 1: Batched pgvector LATERAL + unnest Recall (Story HNSW 25 + Article Max-Sim 20 + GIN FTS 15; 2.6 q/art)"]
+    B --> C["Stage 2: Deterministic Multilingual Verifier (EN/FR/ES/DE/PT/AR/UK/JA/HI/SW Aliases, Quantities, Frame Vetoes) + ONNX Cross-Encoder"]
+    C --> D["Stage 3: Narrow-Band Batched LLM Judge (hourly lane: gemini-3.5-flash-lite -> same_event / same_storyline / unrelated)"]
     D --> E["Stage 4: Post-Batch Graph Reconciler (Outlier Splits, Complete-Linkage Merges >= 0.78, Storyline Sagas)"]
 ```
 
-- **Content hygiene (`core/event_verifier.py`):** Isolates multi-topic roundups (`digest`, `live_blog`, `gallery`, `commentary`) from single-event clusters and strips newsletter/live-update boilerplate before embedding.
+- **Fixed-round-trip batching (`core/batch_clustering.py`):** Replaces per-article serial SQL (`28.7 queries/article`) with chunked `64`-article `unnest` + `LATERAL` HNSW queries, in-memory intra-batch clustering, and bulk `unnest` writes (**`2.6 queries/article`**, an `11x` Neon round-trip reduction).
+- **Content hygiene (`core/event_verifier.py`):** Isolates multi-topic roundups (`digest`, `live_blog`, `gallery`, `commentary`) from single-event clusters and strips newsletter/live-update boilerplate before embedding. Non-Latin script `[UNK]` rejection is automatically disabled when running `multilingual-e5-small`.
 - **Stage 1 — Hybrid Recall:** Combines Story centroid HNSW (`ANN_CANDIDATE_LIMIT = 25`, 7-day `CANDIDATE_WINDOW`), Article Max-Sim HNSW (`ARTICLE_MAXSIM_LIMIT = 20`), and Postgres GIN FTS (`LEXICAL_CANDIDATE_LIMIT = 15`, `HYBRID_LEXICAL_FLOOR = 0.58`).
-- **Stage 2 — Deterministic Verifier + Optional Cross-Encoder:** Inside `[0.71, 0.85)` (and overriding even `>= 0.85` when mutually exclusive physical/monetary frames collide), applies entity alias normalization (`CBN` ↔ `Apex Bank`, `Fed` ↔ `Jerome Powell`), span-locked quantity extraction (with written-number normalization and zero decimal-fragment leakage), conflicting event-frame vetoes (`rate_hold` vs `rate_cut`, `aviation_crash` vs `road_crash`), commentary guards, and disjoint proper-noun brakes. On 7 GB CI runners (`CLUSTERING_CROSS_ENCODER_ENABLED=1`), `Xenova/ms-marco-MiniLM-L-12-v2` reranks ambiguous pairs; disabled on 512 MB Koyeb.
-- **Stage 3 — Narrow-Band Batched LLM Judge (`core/services/event_judge.py`):** Batches up to 16 uncertain-band pairs per JSON call to `gemini-3.5-flash-lite` (fallbacks: `gemini-3.1-flash-lite`, `gemini-3.5-flash`) classifying `same_event | same_storyline | unrelated`.
+- **Stage 2 — Deterministic Verifier + Optional Cross-Encoder:** Inside `[0.71, 0.85)` (and overriding even `>= 0.85` when mutually exclusive physical/monetary frames collide), applies multilingual entity alias normalization (`Fed` ↔ `Réserve fédérale` ↔ `Reserva Federal`, `CBN` ↔ `Apex Bank`, `Ukraine` ↔ `Україна`), span-locked quantity extraction (matching both `<digit> killed` and verb-before-digit `"killing 7"`), conflicting event-frame vetoes (`rate_hold` vs `rate_cut`, `aviation_crash` vs `road_crash`), commentary guards, and disjoint proper-noun brakes. On 7 GB CI runners (`CLUSTERING_CROSS_ENCODER_ENABLED=1`), `Xenova/ms-marco-MiniLM-L-12-v2` reranks ambiguous pairs; disabled on 512 MB Koyeb.
+- **Stage 3 — Narrow-Band Batched LLM Judge (`core/services/event_judge.py`):** Enabled in the hourly `pipeline.yml` lane (`CLUSTERING_LLM_JUDGE_ENABLED=1`, disabled in the fast 10-minute `ingest.yml` drain lane so high-volume bursts drain at ~25s per 500 articles). Batches up to 16 uncertain-band pairs per JSON call to `gemini-3.5-flash-lite` (fallbacks: `gemini-3.1-flash-lite`, `gemini-3.5-flash`) classifying `same_event | same_storyline | unrelated`.
 - **Stage 4 — Post-Hoc Graph Reconciler (`core/reconciliation.py`):** Runs medoid outlier splits, complete-linkage duplicate merges (`>= 0.78` floor), and macro **`Storyline`** saga assembly (`/storyline/[slug]`) without fusing atomic story claim ledgers.
 
-Measured on the CI benchmark (`python manage.py eval_clustering` — 72 labeled pairs + 3 multi-event waves): **Pair Precision `1.000` · Recall `0.849` · F1 `0.918` · `0.0%` False Merge Rate · Wave B-Cubed F1 `0.952` · Wave Purity `1.000`**.
+Measured on the CI benchmark (`python manage.py eval_clustering` — 72 labeled pairs + 3 multi-event waves on live `Xenova/multilingual-e5-small`): **Pair Precision `1.000` · Recall `0.818` · F1 `0.900` · `0.0%` False Merge Rate · Wave B-Cubed F1 `0.971` · Wave Purity `1.000`** (`16` rescued, `0` regressed).
 
 ---
 
@@ -136,8 +143,8 @@ Provider exceptions are always logged server-side and never leaked to clients.
 
 ## 8. Known Boundaries & Retention Scope
 
-- **Corpus & language scope:** Monitored feeds (103 feeds / 95 desks / 34 jurisdictions) are predominantly English-language RSS/Atom endpoints. Unmonitored paywalled scoops are represented via `ext:<slug>` virtual cascade nodes when cited by monitored desks.
-- **Retention bounds search recall:** Under Neon's `512 MB` cap, `Article.embedding` is cleared after **`RETENTION_ARTICLE_PAYLOAD_DAYS = 14`** (and `search_vector` after `90d`), while corroborated `2+` story metadata, `(b, d, u, K)` scores, `proof_hash`, summaries, and claims remain permanently linkable (`RETENTION_ENABLED=0` disables pruning on self-hosted instances).
+- **Corpus & language scope:** Monitored feeds (`261` live-verified feeds / `221` publisher domains / `220` parent organizations / `64` jurisdictions / `19` languages) span RSS/Atom, JSON Feed, Google News Sitemaps, and primary institutional APIs (WHO OData, ReliefWeb, SEC EDGAR), with cross-lingual clustering powered by `Xenova/multilingual-e5-small`. Unmonitored paywalled scoops are represented via `ext:<slug>` virtual cascade nodes when cited by monitored desks.
+- **Retention bounds search recall:** Under Neon's `512 MB` cap, `Article.embedding` is cleared after **`RETENTION_ARTICLE_PAYLOAD_DAYS = 14`** (and `search_vector` after `90d`), while full-text `RawDocument` prose is offloaded lazily for promoted/primary articles into gzip-compressed Cloudflare R2 `raw-docs/` objects (`ultra-news-audio`). Corroborated `2+` story metadata, `(b, d, u, K)` scores, `proof_hash`, summaries, and claims remain permanently linkable (`RETENTION_ENABLED=0` disables pruning on self-hosted instances).
 - **Extractive fallback transparency:** When running keyless or past daily LLM budgets, `synthesis_type: "extractive"` is always disclosed in the API and UI.
 
 ---
@@ -146,14 +153,16 @@ Provider exceptions are always logged server-side and never leaked to clients.
 
 | Constant | Value | File |
 | :--- | :--- | :--- |
-| Embedding model | `BAAI/bge-small-en-v1.5`, 384d, `threads=2` | `core/clustering.py` |
-| Hybrid recall limits | Story HNSW `25`, Article Max-Sim `20`, GIN FTS `15`, `7d` window | `core/clustering.py` |
+| Embedding model | `Xenova/multilingual-e5-small`, 384d, `SentencePiece` + int8 ONNX (`threads=2`, `enable_cpu_mem_arena=False`, `~274 MB` RSS) | `core/embeddings.py` |
+| Cosine calibration & prefixes | `calibrate_cosine(raw) = clip((raw - 0.62) / 0.38, 0, 1)`; `"passage: "` vs `"query: "` (`embed_query`) | `core/embeddings.py` |
+| Batch clustering & recall | Chunk size `64`, `LATERAL` + `unnest` (`2.6 q/art`); Story HNSW `25`, Article Max-Sim `20`, GIN FTS `15`, `7d` window | `core/batch_clustering.py`, `core/clustering.py` |
 | Clustering thresholds | `HYBRID_LEXICAL_FLOOR=0.58`, `GRAY_ZONE_FLOOR=0.71`, `VERIFIED_SCORE_THRESHOLD=0.80`, `AUTO_MERGE_THRESHOLD=0.85`, `MAX_TEMPORAL_GAP_HOURS=120` | `core/event_verifier.py` |
-| Cross-encoder / Judge models | `Xenova/ms-marco-MiniLM-L-12-v2` (CI), `gemini-3.5-flash-lite` | `config/settings.py`, `core/services/event_judge.py` |
+| Topic distinctiveness gate | `TOPIC_DISTINCTIVENESS_MIN = 0.043` (asymmetric `embed_query` prototypes across 9 topics) | `core/topics.py` |
+| Cross-encoder / Judge models | `Xenova/ms-marco-MiniLM-L-12-v2` (CI), `gemini-3.5-flash-lite` (hourly `pipeline.yml`; `0` in fast 10m `ingest.yml`) | `config/settings.py`, `core/services/event_judge.py` |
 | Ask retrieval fanout & limits | Dense `40` (`min 0.57`), Lexical `30`, top `4` stories, `3` headlines (`6` in `framing` mode), `280` chars | `core/services/retrieval.py` |
 | Ask rerank weights | Similarity `1.0` / Lexical `0.45` / Corroboration `0.08` / Recency `0.08` (`36h` half-life) | `core/services/retrieval.py` |
 | Ask caps & history | `500` query chars, `500` output tokens (+reasoning headroom), `5` turns (`600` chars/answer), `500`/day ceiling | `core/services/ask.py`, `api/api.py` |
-| Answer semantic cache hit | Cosine `>= 0.95`, same scope & `CorpusState` generation | `core/services/answer_cache.py` |
+| Answer semantic cache hit | Calibrated cosine `>= 0.95`, same scope & `CorpusState` generation | `core/services/answer_cache.py` |
 | Story brief synthesis | `16` outlets (`600` chars each), `1600` tokens, `+2` new outlets, `20m` cooldown, `200`/day ceiling | `core/services/synthesis.py`, `core/clustering.py`, `core/tasks.py` |
 | Hourly briefing | `7` stories + `3` watch, `24h` (`72h` fallback), `1600` tokens, `48`/day, `BriefingSnapshot` L2 | `core/services/briefing.py` |
 | Broadcast audio TTS | `gemini-3.8-flash-lite-tts` → `gemini-3.8-flash-tts` → `kokoro-82m-v1.0-fp16`, `-16 LUFS` 64kbps MP3 | `core/services/tts.py`, `core/services/briefing_audio.py` |

@@ -23,20 +23,24 @@ News intelligence systems fail systematically along three structural axes:
 
 ```mermaid
 flowchart TD
-    subgraph ING["1. Global Ingestion & Streaming Guard (hourly CI / Celery)"]
-        FEEDS["103 Monitored Feeds (95 Domains, 92 Parent Orgs, 34 Jurisdictions)"]
-        SSRF["SSRF Guard + URL Canonicalizer (core/url_safety.py)"]
-        FETCH["Conditional GET (ETag / 304) + Post-304 URL Index Check"]
-        STREAM["4 MiB Streaming HTML Cutoff + Shared lxml DOM + Trafilatura + nh3"]
-        VER["Article (content='') + RawDocument (3d) + Lazy ArticleVersion"]
-        FEEDS --> SSRF --> FETCH --> STREAM --> VER
+    subgraph ING["1. 3-Plane Global Ingestion & Streaming Guard (10m Go ingestd + WebSub + Hourly CI)"]
+        FEEDS["261 Live-Verified Feeds (221 Domains, 220 Parent Orgs, 64 Jurisdictions, 19 Languages)"]
+        PUSH["Cloudflare Edge WebSub Receiver (/webhooks/websub -> R2 websub-inbox/) + Cron Dispatcher (10m)"]
+        GO["Go ingestd (32x HTTP/2 Pool, Socket SSRF Guard, RSS/Atom/JSON/Sitemap/WHO/ReliefWeb/SEC EDGAR)"]
+        LAZY["Lazy Deep-Fetch (Promoted 2+ & Primary Only, 4 MiB Cutoff, lxml + Trafilatura + nh3)"]
+        VER["Article (content='') + R2 Gzip raw-docs/ + Lazy ArticleVersion (unnest Bulk Writes)"]
+        FEEDS --> GO
+        PUSH --> GO
+        GO --> VER
+        VER -.->|"only on 2+ / primary promotion"| LAZY
+        LAZY --> VER
     end
 
-    subgraph CLU["2. V6 4-Stage Hybrid Event Resolution & Storyline Graph"]
-        EMB["fastembed BAAI/bge-small-en-v1.5 (384d CPU, threads=2, Content Hygiene)"]
-        HNSW["Stage-1 Hybrid Recall (Story HNSW + Article Max-Sim HNSW + GIN FTS)"]
-        V2["Stage-2 Deterministic Frame Guards + ONNX Cross-Encoder (CI Runners)"]
-        V3["Stage-3 Narrow-Band Batched LLM Judge (Gemini 3.5 Flash-Lite)"]
+    subgraph CLU["2. V6+ Multilingual Fixed-Round-Trip Batch Event Resolution & Storyline Graph"]
+        EMB["MultilingualE5Embedder: Xenova/multilingual-e5-small (384d, SentencePiece + int8 ONNX, ~274 MB RSS)"]
+        HNSW["Stage-1 Batched pgvector LATERAL + unnest Recall (2.6 q/art: Story HNSW + Article Max-Sim + GIN FTS)"]
+        V2["Stage-2 Deterministic Multilingual Verifier (EN/FR/ES/DE/PT/AR/UK/JA/HI/SW) + ONNX Cross-Encoder"]
+        V3["Stage-3 Narrow-Band Batched LLM Judge (Hourly lane: Gemini 3.5 Flash-Lite)"]
         V4["Stage-4 Post-Hoc Graph Reconciler (Splits, Complete-Linkage Merges, Storylines)"]
         EMB --> HNSW --> V2 --> V3 --> V4
     end
@@ -54,15 +58,15 @@ flowchart TD
         SCRIPT["Spoken Normalization (strip citations, expand currencies and units)"]
         TTS["Neural TTS Failover (Gemini 3.8 Flash TTS -> Kokoro-82M ONNX CPU)"]
         MASTER["FFmpeg Mastering (80Hz HPF, -16 LUFS, 64kbps Mono MP3 + Sample Chapters)"]
-        R2A["Cloudflare R2 Audio CDN Worker (HTTP 206 Seeking, 48h Prune)"]
+        R2A["Cloudflare R2 Audio CDN & Private raw-docs/ Worker (HTTP 206 Seeking, 48h Audio Prune)"]
         SCRIPT --> TTS --> MASTER --> R2A
     end
 
     subgraph SRV["5. Edge Shield, Multi-Surface Serving & 5-Runtime Verification"]
         PG[("PostgreSQL 16 + pgvector + CorpusState + BriefingSnapshot")]
-        API["Django Ninja v7 API (Koyeb 512 MB, .defer() Projections, Vary: Accept)"]
-        SHIELD["Cloudflare Edge Shield Worker (300+ PoP SWR + R2 Cold Failover + sub-1ms Verify)"]
-        WEB["Next.js 16 Static ISR (Vercel, Satoshi Variable UI) + Browser WebCrypto Receipt Audit"]
+        API["Django Ninja v7 API (Koyeb 512 MB, ~365 MB RSS, .defer() Projections, Vary: Accept)"]
+        SHIELD["Cloudflare Edge Shield Worker (300+ PoP SWR + R2 Cold Failover + sub-1ms Verify + WebSub)"]
+        WEB["Next.js 16 Static ISR (Vercel, Off-White Satoshi Variable UI, 3D Wire Globe) + WebCrypto Audit"]
         MCP["Remote MCP 5.1.0 (2026-07-28, 17 Tools, 5 Resources, 6 Templates, 5 Prompts) + Agent .md"]
         SSE["Coalesced Shared-Snapshot Postgres SSE (/api/v1/stream, Last-Event-ID)"]
         HOOK["Standard Webhooks HMAC-SHA256 + DNS-SSRF Guard + Watchlist/Podcast RSS"]
@@ -89,12 +93,12 @@ flowchart TD
 | :--- | :--- | :--- |
 | **API & Streaming** | Django 5 + `EdgeCachedNinjaAPI` (`/api/v1/*`) + ASGI | Explicit route-level edge `Cache-Control` + `Vary: Accept` (`application/json` vs `text/markdown`), native async generators for `/stream` and `/ask`. |
 | **Relational + Vector Store** | PostgreSQL 16 + `pgvector` (`HnswIndex`, `m=16`, `ef_construction=64`) | Single ACID store unifying evidence graph, 384d HNSW ANN search, GIN lexical search, monotonic `StoryStatusEvent` SSE cursors, and `CorpusState` generation invalidation. |
-| **Embeddings** | `fastembed` (`BAAI/bge-small-en-v1.5`, 384d, ONNX CPU, `threads=2`) | Zero per-article API spend; pre-warmed at ASGI boot; bounded to 2 threads to eliminate OpenMP arena bloat inside 512 MB containers. |
-| **Ingestion & Sanitization** | `httpx.stream` (`4 MiB` cutoff) + shared `lxml` DOM + `trafilatura` + `nh3` + `MAX_INGEST_ARTICLE_AGE_DAYS=14` | Eliminates stored XSS, DataDome/CAPTCHA 200-OK interstitial poisoning, frozen-archive pollution, and multi-parse DOM memory spikes on large HTML pages. |
+| **Multilingual Embeddings** | Custom `MultilingualE5Embedder` (`Xenova/multilingual-e5-small`, 384d, native C++ `sentencepiece.bpe.model` + int8 ONNX, `threads=2`, `enable_cpu_mem_arena=False`) | Replaces HF Rust `tokenizer.json` (+285 MB RSS) with 5.1 MB SentencePiece + fairseq XLM-R mapping (`~274 MB` model RSS; `~365 MB` total on Koyeb 512 MB), unlocking 100+ languages with InfoNCE cone calibration and asymmetric `embed_query`. |
+| **3-Plane Ingestion & Sanitization** | Cloudflare Edge WebSub + Cron Dispatcher (`ultra-news-cron`) + **Go `ingestd`** (32x HTTP/2, socket SSRF guard, multi-protocol, `unnest` bulk writes) + lazy deep-fetch (`4 MiB` cutoff, `trafilatura`, `nh3`, R2 gzip `raw-docs/`) | Decouples high-volume feed polling from Python; cuts clustering DB load from `28.7 -> 2.6 q/art`; keeps Neon storage small by offloading full-text `raw-docs/` to private auth-only R2. |
 | **Epistemic & Forensic Core** | Pure-Python `epistemics.py`, `cascade.py`, `framing.py`, `crypto_receipt.py` | Zero LLM calls, zero ORM coupling, deterministic across architectures, verifiable offline (`max_delta: 0.0` Rust cross-audit). |
-| **Edge Resilience** | Cloudflare Workers (`workers/edge-shield/`, `workers/audio-cdn/`) + R2 | Cuts Neon/Koyeb read egress by `>90%` (`0.52%` of 5 GB cap live), serves `STALE-R2-FALLBACK` snapshots during origin cold starts or maintenance, and verifies Ed25519 receipts at the edge in `<1 ms`. |
-| **Frontend** | Next.js 16 App Router (Pure Static ISR + `proxy.ts` Markdown + self-hosted Satoshi Variable & `IBM Plex Mono`) | Zero `searchParams` SSR bailouts on public pages, server `API_URL` routed through Cloudflare Edge Shield, 100% pure archival SVG instruments, in-browser WebCrypto Ed25519 verification. |
-| **Polyglot Verifiers & SDKs** | Rust (`rust/ultranews-proof`), Go 1.24 (`go/wirectl`), TS & Python (`sdk/`) | Eliminates single-server trust: `#![forbid(unsafe_code)]` Rust audits both Ed25519/Merkle proofs and Subjective Logic math; zero-dep Go probes 103 feeds and bridges stdio MCP `5.1.0`. |
+| **Edge Resilience** | Cloudflare Workers (`workers/edge-shield/`, `workers/audio-cdn/`, `workers/cron-dispatcher/`) + R2 | Cuts Neon/Koyeb read egress by `>90%`, serves `STALE-R2-FALLBACK` snapshots during cold starts/maintenance, verifies Ed25519 receipts at the edge in `<1 ms`, receives WebSub pushes, and dispatches 10m ingest/drain runs. |
+| **Frontend** | Next.js 16 App Router (Pure Static ISR + `proxy.ts` Markdown + off-white WCAG canvas + self-hosted Satoshi Variable & `IBM Plex Mono` + 3D `WireGlobeCanvas`) | Zero `searchParams` SSR bailouts on public pages, server `API_URL` routed through Cloudflare Edge Shield, pure archival SVG instruments, in-browser WebCrypto Ed25519 verification. |
+| **Polyglot Verifiers & SDKs** | Rust (`rust/ultranews-proof`), Go 1.24 (`go/wirectl`, `go/ingestd`), TS & Python (`sdk/`) | Eliminates single-server trust: `#![forbid(unsafe_code)]` Rust audits both Ed25519/Merkle proofs and Subjective Logic math; Go handles both zero-dep CLI/MCP bridging (`wirectl`) and 32x concurrent feed ingestion (`ingestd`). |
 
 ---
 
@@ -102,7 +106,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    IN["Clustered Story Articles + RawDocument Full Prose"]
+    IN["Clustered Story Articles + R2 / RawDocument Full Prose"]
     ATTR["Cascade Signal 1: Explicit Attribution & Outbound Links (Overrides Clock Skew -> ext: Virtual Origins)"]
     SHING["Cascade Signal 2 & 3: Quote-Stripped Asymmetric 5-Gram Containment + 12 Wire Agency Datelines"]
     CONTRA["Scoped Contradiction Detector (Entity Overlap + Masked Defense Idioms + Disjoint Numeric Spread > 15%)"]
@@ -120,42 +124,36 @@ flowchart TD
     GATE --> MERKLE --> ED
 ```
 
-### 3.1 Global & Tier-0 Primary Source Registry (`backend/core/source_registry.py`)
+### 3.1 Global Multilingual & Tier-0 Primary Source Registry (`backend/core/source_registry.py`)
 
 Audited totals across `SOURCES` and `SOURCE_METADATA_BY_DOMAIN`:
 
-- **103 live feeds · 95 independent `publisher_domain`s · 92 distinct `parent_organization`s · 34 countries/jurisdictions** (`32` ISO alpha-2 national codes plus `EU` and `UN`).
+- **261 live-verified feeds · 221 independent `publisher_domain`s · 220 distinct `parent_organization`s · 64 countries/jurisdictions · 19 languages** (`en: 202`, `es: 14`, `fr: 10`, `ar: 8`, `de: 6`, `pt: 5`, `ja: 2`, `it: 2`, `nl: 2`, plus `sw`, `ha`, `ko`, `hi`, `id`, `zh`, `no`, `sv`, `da`, `uk`).
 - **Breakdown by Editorial Role (`source_role`):**
-  - **Wire Services (`5`):** AP News (`apnews.com`), Reuters (`reuters.com`), UPI World News (`upi.com`), Yonhap News Agency (`yna.co.kr`), Anadolu Agency (`aa.com.tr`).
-  - **Tier-0 Primary Institutions (`23`):** Federal Reserve, SEC, ECB (`ecb.europa.eu`), European Commission (`ec.europa.eu`), Bank of England, Bank of Japan, UK Government (`gov.uk`), BIS, United Nations, WTO, IAEA, WHO, NASA, ESA, U.S. State Dept, U.S. FDA, Google DeepMind, Hugging Face, OpenAI, Anthropic, NVIDIA, Meta, Cloudflare.
-  - **Major Global Newsrooms (`23`):** BBC, The Guardian, NYT, Washington Post, Financial Times, Al Jazeera, France 24, DW, Le Monde, El País, Euronews, The Globe and Mail, NPR, CBS, NBC, ABC News, Sky News, The Hindu, CNA, Sydney Morning Herald.
-  - **Specialist Publications (`24`):** The Economist, ProPublica, STAT News, Rest of World, Semafor, 404 Media, Science (AAAS), Inside Climate News, MIT Technology Review, Ars Technica, Wired, The Verge, TechCrunch, Politico, Axios, New Scientist, ScienceDaily, Phys.org, TechCabal, Nairametrics.
-  - **Regional Newsrooms (`28`):** Spanning West/East/Southern/Central Africa, MENA, South/East/Southeast Asia, Eastern Europe/Balkans, Latin America, and Oceania.
+  - **Wire Services (`13`):** AP News, Reuters, UPI, Yonhap, Anadolu Agency, EFE, DPA, ANSA, Kyodo News, PAP, Belga, Swissinfo/Keystone-SDA, MAP.
+  - **Tier-0 Primary Institutions (`36`):** Federal Reserve, SEC EDGAR, ECB, European Commission, Bank of England, Bank of Japan, UK Government, BIS, IMF, World Bank, UN, WTO, IAEA, WHO (OData), ReliefWeb, NASA, ESA, U.S. State Dept, FDA, CDC, NOAA, FEMA, EU Council, Central Banks (Canada, Australia, India, Brazil, Nigeria, South Africa), plus AI/infra primary labs (Google DeepMind, OpenAI, Anthropic, Hugging Face, NVIDIA, Meta, Cloudflare).
+  - **Major Global Newsrooms (`65`):** BBC (EN/AR/FR/ES/HA/SW), The Guardian, NYT, Washington Post, Financial Times, Al Jazeera (EN/AR), France 24 (EN/FR/ES/AR), DW (EN/DE/ES/AR), Le Monde, El País, Euronews, Der Spiegel, FAZ, Zeit, La Repubblica, Corriere, NOS, NRC, Folha, Estadão, NHK, Asahi, Chosun, The Hindu, Straits Times, CNA, Sydney Morning Herald, Globe and Mail, NPR, CBS, NBC, ABC, Sky News, etc.
+  - **Specialist Publications (`42`):** The Economist, ProPublica, STAT News, Rest of World, Semafor, 404 Media, Science (AAAS), Nature, Carbon Brief, Inside Climate News, MIT Technology Review, Ars Technica, Wired, The Verge, TechCrunch, Politico, Axios, Defense One, Breaking Defense, TechCabal, Nairametrics, etc.
+  - **Regional Newsrooms (`105`):** Spanning West/East/Southern/Central Africa (`30` feeds), MENA (`22`), South/East/Southeast Asia (`32`), Europe/Nordics/Balkans/Ukraine (`59`), North & Latin America (`78`), and Oceania (`14`).
 - **Breakdown by Geographic Region (`region`):**
-  - **Americas:** `37` (including **3** dedicated Latin America regional desks: MercoPress `UY`, Buenos Aires Times `AR`, The Rio Times `BR`)
-  - **Europe:** `20`
-  - **Global:** `14`
-  - **Africa:** `12` across **6 countries** (`NG`, `ZA`, `KE`, `GH`, `CG`, `FR`)
-  - **Asia:** `11`
-  - **Middle East:** `6`
-  - **Oceania:** `3`
-- **Identity & Freshness Safeguards:** Registrable domains are resolved offline via a bundled Public Suffix List snapshot (`tldextract` with `suffix_list_urls=()`, plus explicit `publisher_domain` overrides where single-publisher mirrors or compound institutional domains like `ecb.europa.eu` vs `ec.europa.eu` require disambiguation). `manage.py validate_sources --max-age-days 30` and `wirectl probe` reject HTTP-200 frozen feeds whose newest entry exceeds the staleness horizon.
+  - **Americas:** `78` · **Europe:** `59` · **Asia:** `32` · **Africa:** `30` · **Global:** `26` · **Middle East:** `22` · **Oceania:** `14`.
+- **Identity, Protocol & Freshness Safeguards:** Registrable domains are resolved offline via a bundled Public Suffix List snapshot (`tldextract` with `suffix_list_urls=()`, plus explicit `publisher_domain` overrides). Each source declares a `feed_protocol` (`rss`, `json_feed`, `news_sitemap`, `who_odata`, `reliefweb_api`, `sec_edgar`) and `poll_tier` (`wire`, `newsroom`, `primary`) driving Go `ingestd`'s adaptive conditional-GET cadence. `manage.py validate_sources --max-age-days 30` and `wirectl probe` reject HTTP-200 frozen feeds whose newest entry exceeds the staleness horizon.
 
-### 3.2 V6 Four-Stage Hybrid Event Resolution & Two-Level `Storyline` Ontology
+### 3.2 V6+ Multilingual Four-Stage Hybrid Event Resolution & Two-Level `Storyline` Ontology
 
-Single-threshold embedding cosine similarity fails in the `[0.62, 0.88)` overlap band, either splitting vocabulary-divergent paraphrases or falsely merging distinct same-country disasters. V6 (`core/clustering.py`, `core/event_verifier.py`, `core/services/event_judge.py`, `core/reconciliation.py`) resolves events through four stages:
+Single-threshold embedding cosine similarity fails in the overlap band, either splitting vocabulary-divergent / cross-lingual paraphrases or falsely merging distinct same-country disasters. V6+ (`core/embeddings.py`, `core/batch_clustering.py`, `core/clustering.py`, `core/event_verifier.py`, `core/services/event_judge.py`, `core/reconciliation.py`) resolves events across 19 monitored languages through four precision-first stages:
 
-1. **Content Hygiene & Publisher-Weighted Centroids:** Isolates multi-topic roundups (`digest`, `live_blog`, `gallery`, `commentary`) from single-event clusters, strips boilerplate prefixes, and weights Story centroids by independent publisher group rather than raw article volume.
+1. **Multilingual Content Hygiene & Fixed-Round-Trip Batching:** Isolates multi-topic roundups (`digest`, `live_blog`, `gallery`, `commentary`), strips boilerplate prefixes, embeds `64`-article chunks with `MultilingualE5Embedder` (`"passage: "` + InfoNCE `calibrate_cosine`), and weights Story centroids by independent publisher group. `core/batch_clustering.py` replaces serial SQL (`28.7 q/art`) with chunked `unnest` + `LATERAL` HNSW lookups and bulk writes (`2.6 q/art`).
 2. **Stage-1 Hybrid Recall:** Union of `pgvector` HNSW Story centroid search (`ef_search=100`, `hnsw.iterative_scan=strict_order`), Article Max-Sim HNSW search, and Postgres GIN full-text recall (`Article.search_vector`).
-3. **Stage-2 Deterministic Frame Guards + ONNX Cross-Encoder:** Enforces non-Latin `[UNK]` guards, written-number normalization (`forty-one` → `num:41`), mutually exclusive physical/monetary event frames (`aviation_crash` vs `road_crash`, `rate_hold` vs `rate_hike` vs `rate_cut`) even above `0.85` cosine, and CPU ONNX Cross-Encoder reranking (`Xenova/ms-marco-MiniLM-L-12-v2` on 7 GB CI runners; disabled on 512 MB Koyeb).
-4. **Stage-3 Batched LLM Judge & Stage-4 Graph Reconciliation:** Uncertain-band pairs batch up to 16 per JSON call to `gemini-3.5-flash-lite` (`same_event | same_storyline | unrelated`). Post-batch `reconcile_clusters` executes Pass 1 medoid outlier splits, Pass 2 complete-linkage merges (`>= 0.78` floor), and Pass 3 **`Storyline`** assembly (`/storyline/[slug]`), linking multi-day sagas without merging atomic claim ledgers. Retired inactive storylines zero `story_count=0` and detach stories cleanly for retention pruning.
+3. **Stage-2 Deterministic Multilingual Verifier + ONNX Cross-Encoder:** Enforces multilingual entity aliases (EN/FR/ES/DE/PT/AR/UK/JA/HI/SW), written-number and verb-before-digit casualty normalization (`"killing 7"` → `cas:7`, `forty-one` → `num:41`), mutually exclusive physical/monetary event frames (`aviation_crash` vs `road_crash`, `rate_hold` vs `rate_hike` vs `rate_cut`) even above `0.85` calibrated cosine, and CPU ONNX Cross-Encoder reranking (`Xenova/ms-marco-MiniLM-L-12-v2` on 7 GB CI runners; disabled on 512 MB Koyeb). Non-Latin `[UNK]` rejection is automatically disabled under `multilingual-e5-small`.
+4. **Stage-3 Batched LLM Judge & Stage-4 Graph Reconciliation:** In the hourly `pipeline.yml` lane (`CLUSTERING_LLM_JUDGE_ENABLED=1`), uncertain-band pairs batch up to 16 per JSON call to `gemini-3.5-flash-lite` (`same_event | same_storyline | unrelated`); the fast 10-minute `ingest.yml` drain lane sets `CLUSTERING_LLM_JUDGE_ENABLED=0` for high-throughput burst draining (~25s per 500 articles). Post-batch `reconcile_clusters` executes Pass 1 medoid outlier splits, Pass 2 complete-linkage merges (`>= 0.78` floor), and Pass 3 **`Storyline`** assembly (`/storyline/[slug]`), linking multi-day sagas without merging atomic claim ledgers.
 
-Measured on the 72-pair + 3-wave B-Cubed CI benchmark (`python manage.py eval_clustering`):
+Measured on the 72-pair + 3-wave B-Cubed CI benchmark (`python manage.py eval_clustering` on live `Xenova/multilingual-e5-small`):
 
 | Pipeline | Pair Precision | Pair Recall | Pair F1 | False Merge Rate | Wave B-Cubed F1 | Wave Purity |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Stage-1 cosine only (`>= 0.80`) | `0.882` | `0.455` | `0.600` | `5.1%` | `0.914` | `0.963` |
-| **V6 4-Stage Hybrid Verified** | **`1.000`** | **`0.849`** | **`0.918`** | **`0.0%`** | **`0.952`** | **`1.000`** |
+| **V6+ Multilingual 4-Stage Verified** | **`1.000`** | **`0.818`** | **`0.900`** | **`0.0%`** | **`0.971`** | **`1.000`** |
 
 ### 3.3 Directed Information Cascade & Scoop-Origin DAG (`backend/core/cascade.py`)
 
@@ -454,19 +452,24 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    subgraph ZERO["Zero-Cost Production Topology ($0/month — Serverless + Global Edge)"]
-        GHA["GitHub Actions Hourly Cron (:17, --cluster-seconds 420) + Daily 04:17 Retention (7 GB RAM, 4 vCPU)"]
-        NEON[("Neon PostgreSQL 16 + pgvector (Frankfurt eu-central-1, 33 MB / 512 MB Disk, 0.52% Egress)")]
-        KOYEB["Koyeb ASGI API (Frankfurt fra, 512 MB RAM, ~305 MB Steady-State RSS, 2-Thread ONNX)"]
-        EDGEW["Cloudflare Edge Shield Worker (300+ PoP SWR Cache + sub-1ms Edge Receipt Verify)"]
-        R2S[("Cloudflare R2: edge-snapshots/ Cold Failover + 48h Mastered Audio ($0 Egress)")]
+    subgraph ZERO["Zero-Cost Production Topology ($0/month — 3-Plane Serverless + Global Edge)"]
+        CRON["Cloudflare Cron Dispatcher (ultra-news-cron, */10m, HTTP 503 Drain Detection)"]
+        GHA_FAST["GitHub Actions Fast Lane (ingest.yml: Go ingestd 32x + Batch Cluster 2.6 q/art)"]
+        GHA_HR["GitHub Actions Hourly (:17 pipeline.yml: LLM Judge, V7 Forensics, Briefs, Studio Audio) + Daily Retention"]
+        NEON[("Neon PostgreSQL 16 + pgvector (Frankfurt eu-central-1, 512 MB Cap)")]
+        KOYEB["Koyeb ASGI API (Frankfurt fra, 512 MB RAM, ~365 MB RSS, SentencePiece + int8 ONNX)"]
+        EDGEW["Cloudflare Edge Shield Worker (300+ PoP SWR + sub-1ms Receipt Verify + /webhooks/websub)"]
+        R2S[("Cloudflare R2: edge-snapshots/ + Private raw-docs/ + websub-inbox/ + 48h Audio ($0 Egress)")]
         VERCEL["Vercel Next.js 16 App Router (Pure Static ISR, API_URL -> Edge Shield, proxy.ts Markdown)"]
 
-        GHA -->|"ingest, V6 cluster, V7 cascade/SL/receipts, retention"| NEON
-        GHA -->|"upload -16 LUFS MP3"| R2S
+        CRON -->|"workflow_dispatch (10m)"| GHA_FAST
+        GHA_FAST -->|"unnest bulk ingest & batch cluster"| NEON
+        GHA_FAST <-->|"drain websub-inbox/ & PUT gzip raw-docs/"| R2S
+        GHA_HR -->|"V6+ judge/reconcile, V7 cascade/SL/receipts, retention"| NEON
+        GHA_HR -->|"upload -16 LUFS MP3 & gzip raw-docs/"| R2S
         NEON -->|".defer() scalar projections"| KOYEB
         KOYEB -->|"origin fill"| EDGEW
-        EDGEW <-->|"ctx.waitUntil write / STALE-R2-FALLBACK read"| R2S
+        EDGEW <-->|"ctx.waitUntil write / STALE-R2-FALLBACK / websub-inbox/"| R2S
         EDGEW -->|"cached JSON, Markdown, JWKS"| VERCEL
     end
 
@@ -486,44 +489,44 @@ flowchart TD
 
 ### 6.1 Exact Neon PostgreSQL `512 MB` / `1 GB` Storage Budget Math
 
-At 103 active feeds (~1,800–2,200 ingested articles/day), unconstrained storage of full HTML bodies, 384d vectors, HNSW graphs, and GIN `tsvector` indexes would grow at `>6.5 GB/year`. V7 bounds steady-state physical + live storage strictly below `290 MB`:
+At `261` active feeds (~4,500–6,000 ingested articles/day), unconstrained storage of full HTML bodies, 384d vectors, HNSW graphs, and GIN `tsvector` indexes would exhaust a `512 MB` cap within weeks. V7+ offloads full-text documents to Cloudflare R2 and bounds steady-state Postgres storage strictly inside Neon's cap:
 
 | Table / Artifact | Retention Horizon (`settings.py`) | Per-Row Footprint & Mechanism | Steady-State Footprint |
 | :--- | :--- | :--- | :---: |
-| **`RawDocument`** | `3 days` (`RETENTION_RAW_DOCUMENT_DAYS=3`) | ~3.7 KB full extracted prose (`raw_content`), internal-only; purged after synthesis/framing completes. | **`~20–24 MB`** |
-| **`Article` (Hot Window)** | `14 days` (`RETENTION_ARTICLE_PAYLOAD_DAYS=14`) | **`Article.content = ""`** at ingest (zero duplicate HTML!); holds 40-word `excerpt`, `vector(384)` (`1,536 B` + HNSW `m=16` graph), and `search_vector` GIN (~4.2 KB total/row). | **`~125–135 MB`** |
-| **`Article` (Warm / Archive)** | `15–90d` (`search_vector` nulled at `90d`) | `embedding=NULL`, `content=""` after 14d; `search_vector=NULL` after 90d (`clear_archived_article_search_vectors`); URL/lineage metadata survives. | **`~40–45 MB`** |
-| **`Story` + `StoryClaim` + `ClaimEvidence`** | Singleton `10–30d`; Corroborated (`2+`) **Durable** | ~95% uncorroborated singletons deleted past `RETENTION_UNCORROBORATED_STORY_DAYS`; durable `2+` stories null `embedding`, `cascade_dag`, `framing_matrix` after `90d` while keeping `(b, d, u, K)` floats, `proof_hash`, summary & claims. | **`~45–55 MB`** |
-| **`StoryStatusEvent` & Aux Ledgers** | Events `90d`; Routine `ArticleVersion` `60d` (`correction`/`retraction` `365d`); `BriefingSnapshot` `3d` | Lazy copy-on-write `ArticleVersion` (`0` rows when unchanged); canonical-only `BriefingSnapshot` rows; `ClusteringDecisionLog` auto rows `14d` (editorial gold labels permanent); redundant `cascade_parent` & `source` indexes dropped. | **`~15–22 MB`** |
-| **Total Steady-State Live + Indexes** | Enforced daily (`03:17 UTC`) + `manage.py db_report` | Leaves **`>40%` free VACUUM headroom** inside **Neon `512 MB`** (`<28%` of a **`1 GB`** allocation). | **`~245–281 MB`** |
+| **`RawDocument` → Cloudflare R2 `raw-docs/`** | Lazy deep-fetch only (`2+` promoted / primary); Postgres fallback `3 days` | Gzip-compressed prose stored in private auth-only R2 `raw-docs/` (`ultra-news-audio`, `$0` egress) keyed by `Article.raw_doc_r2_key` (`0029` migration); keeps Neon free of multi-KB raw HTML/text bodies. | **`~2–5 MB` in Postgres** *(R2 holds full text)* |
+| **`Article` (Hot Window)** | `14 days` (`RETENTION_ARTICLE_PAYLOAD_DAYS=14`) | **`Article.content = ""`** at ingest; holds 40-word `excerpt`, `vector(384)` (`1,536 B` + HNSW `m=16` graph), and `search_vector` GIN. | **`~165–195 MB`** |
+| **`Article` (Warm / Archive)** | `15–90d` (`search_vector` nulled at `90d`) | `embedding=NULL`, `content=""` after 14d; `search_vector=NULL` after 90d (`clear_archived_article_search_vectors`); URL/lineage metadata survives. | **`~45–55 MB`** |
+| **`Story` + `StoryClaim` + `ClaimEvidence`** | Singleton `10–30d`; Corroborated (`2+`) **Durable** | Uncorroborated singletons deleted past `RETENTION_UNCORROBORATED_STORY_DAYS`; durable `2+` stories null `embedding`, `cascade_dag`, `framing_matrix` after `90d` while keeping `(b, d, u, K)` floats, `proof_hash`, summary & claims. | **`~50–65 MB`** |
+| **`StoryStatusEvent` & Aux Ledgers** | Events `90d`; Routine `ArticleVersion` `60d` (`correction`/`retraction` `365d`); `BriefingSnapshot` `3d` | Lazy copy-on-write `ArticleVersion` (`0` rows when unchanged); canonical-only `BriefingSnapshot` rows; `ClusteringDecisionLog` auto rows `14d` (editorial gold labels permanent). | **`~18–25 MB`** |
+| **Total Steady-State Live + Indexes** | Enforced daily (`04:17 UTC`) + `manage.py db_report` | Leaves **`>30%` free VACUUM headroom** inside **Neon `512 MB`** (`<35%` of a **`1 GB`** allocation). | **`~280–345 MB`** |
 
 - **Cap-Safe Retention Ordering (`core/retention.run_retention`):** In PostgreSQL MVCC, an `UPDATE` allocates a new tuple version *before* old space can be reclaimed — crashing immediately if a database hits 100% storage cap. V7 executes batched `DELETE`s **first** (in-place tuple header dead-marking requires zero file extension), runs `VACUUM (ANALYZE)` across all 11 tables in `VACUUM_TABLES` to make freed pages reusable, and **only then** executes `2,000`-row batched `UPDATE`s blanking stale vectors. Physical `VACUUM FULL` (`core/storage.compact_tables`) runs smallest-table-first and only when `live_mb * 1.8 <= headroom_mb - 24 MB`.
 - **Circuit-Breaker DB-Quota Immunity (`core/storage.is_database_error`):** Distinguishes managed-Postgres capacity errors (`project size limit`, `could not extend file`, `data transfer quota`) from publisher RSS errors so a database hiccup never trips `Source.FAILURE_THRESHOLD` (`12`) and deactivates healthy feeds.
 
 ### 6.2 Exact `>90%` Neon & Origin Egress Reduction Math
 
-Five stacked optimizations cut monthly Neon Postgres and Koyeb origin data transfer by **>90%**:
+Six stacked optimizations cut monthly Neon Postgres and Koyeb origin data transfer by **>90%**:
 
-1. **Zero Duplicate `Article.content` & Strict `.defer()` / Scalar Projections:** Writing `Article.content = ""` and enforcing `.defer("content", "embedding", "search_vector", "story__embedding", "story__ai_summary", "story__cascade_dag", "story__framing_matrix")` or scalar `.values(...)` across `api.py`, `mcp.py`, `lifecycle.py`, `track_record.py`, `syndication.py`, `evidence.py`, `reconciliation.py`, and `stream.py` prevents multi-megabyte TOAST + `vector(384)` transfers on every query.
+1. **Fixed-Round-Trip Batch Ingestion & Clustering (`go/ingestd` + `core/batch_clustering.py`):** `go/ingestd` writes all newly fetched articles in a single `unnest` bulk upsert and updates source watermarks in one batch statement; `batch_clustering.py` replaces serial per-article clustering (`28.7 q/art`) with `64`-article `LATERAL` + `unnest` chunks (**`2.6 q/art`**, `11x` fewer Neon round-trips).
+2. **Zero Duplicate `Article.content`, R2 `raw-docs/` & Strict `.defer()` / Scalar Projections:** Writing `Article.content = ""`, offloading full-text prose to private R2 `raw-docs/`, and enforcing `.defer("content", "embedding", "search_vector", "story__embedding", "story__ai_summary", "story__cascade_dag", "story__framing_matrix")` or scalar `.values(...)` across `api.py`, `mcp.py`, `lifecycle.py`, `track_record.py`, `syndication.py`, `evidence.py`, `reconciliation.py`, and `stream.py` prevents multi-megabyte TOAST + `vector(384)` transfers on every query.
    - `GET /api/v1/stories/{slug}/related`: Replaced `prefetch_related("articles__source")` full-archive hydration (`2.7 MB` per call) with `_card_articles(related_ids)` + generation cache (`<15 KB` — **180× smaller**).
    - `GET /api/v1/storylines`: Collapsed `91`-query N+1 loop into `<= 4` batch queries + generation cache (`TTL 180s`).
    - `get_coverage_health()`: Collapsed `4` per-request queries into **`1` single `ArrayAgg` query** cached for `60s`.
-   - Post-304 Ingest Deduplication: Replaced pre-fetch full-history `Article` URL scans with post-304 `url__in=candidates` index lookups (`<4 KB` per changed feed; `0 B` on HTTP `304`).
-2. **Coalesced `0`-Query Idle Postgres SSE (`api/stream.py`):** 100 concurrent `/api/v1/stream` subscribers issue **0** `StoryStatusEvent` queries between hourly pipeline generations (polling only the 1-row `CorpusState` L1 cache) and at most **1** delta query per `5s` across the entire worker when generation advances.
-3. **Pure Static ISR Restoration on Next.js 16 (`frontend/app/`):** Removed `searchParams` dynamic SSR bailouts from `/verify` (`revalidate = 300`), `/briefing` + pre-rendered `/briefing/[region]` (`revalidate = 120`), `/corrections` (`revalidate = 300`), and `/track-record` (`revalidate = 300`), serving Vercel CDN HTML instead of hitting Koyeb/Neon per visitor.
-4. **Cloudflare Edge Shield SWR Cache (`workers/edge-shield/`):** Caches public GET API responses (`60s–3600s` `s-maxage` + `stale-while-revalidate`, `Vary: Accept`) across 300+ Cloudflare PoPs and handles `POST /api/v1/receipts/verify` at the edge with **zero** origin/DB traffic.
-5. **Cloudflare R2 Cold-Failover Snapshots (`edge-snapshots/`):** Background `ctx.waitUntil` writes and 10-minute crons persist canonical JSON snapshots (`stories-frontpage.json`, `briefing-global.json`, `track-record-30d.json`, `sources.json`, `issuer-jwks.json`, capped at `2 MiB` each) into zero-egress Cloudflare R2. On Koyeb cold-start, timeout, or Neon `402`/`5xx`, the Worker transparently serves `X-UltraNews-Edge-Cache: STALE-R2-FALLBACK`.
+3. **Coalesced `0`-Query Idle Postgres SSE (`api/stream.py`):** 100 concurrent `/api/v1/stream` subscribers issue **0** `StoryStatusEvent` queries between pipeline generations (polling only the 1-row `CorpusState` L1 cache) and at most **1** delta query per `5s` across the entire worker when generation advances.
+4. **Pure Static ISR Restoration on Next.js 16 (`frontend/app/`):** Removed `searchParams` dynamic SSR bailouts from `/verify` (`revalidate = 300`), `/briefing` + pre-rendered `/briefing/[region]` (`revalidate = 120`), `/corrections` (`revalidate = 300`), and `/track-record` (`revalidate = 300`), serving Vercel CDN HTML instead of hitting Koyeb/Neon per visitor.
+5. **Cloudflare Edge Shield SWR Cache (`workers/edge-shield/`):** Caches public GET API responses (`60s–3600s` `s-maxage` + `stale-while-revalidate`, `Vary: Accept`) across 300+ Cloudflare PoPs and handles `POST /api/v1/receipts/verify` at the edge with **zero** origin/DB traffic.
+6. **Cloudflare R2 Cold-Failover Snapshots (`edge-snapshots/`):** Background `ctx.waitUntil` writes and 10-minute crons persist canonical JSON snapshots (`stories-frontpage.json`, `briefing-global.json`, `track-record-30d.json`, `sources.json`, `issuer-jwks.json`, capped at `2 MiB` each) into zero-egress Cloudflare R2. On Koyeb cold-start, timeout, or Neon `402`/`5xx`, the Worker transparently serves `X-UltraNews-Edge-Cache: STALE-R2-FALLBACK`.
 
 ### 6.3 Exact Koyeb `512 MB` RAM Budget Math
 
 | Process Component | Bounding Mechanism in Code | Resident Memory (RSS) |
 | :--- | :--- | :---: |
-| **Python 3.11 + Django 5 + Gunicorn/Uvicorn (1 ASGI worker)** | Single ASGI worker handling async SSE + sync ORM pool cleanly | `~95 MB` |
-| **Pre-warmed `fastembed` (`BAAI/bge-small-en-v1.5` ONNX)** | `TextEmbedding(..., threads=2)` in `core/clustering.py` (Cross-Encoder disabled on 512 MB host) | `~135 MB` |
+| **Python 3.11 + Django 5 + Gunicorn/Uvicorn (1 ASGI worker)** | Single ASGI worker handling async SSE + sync ORM pool cleanly | `~90 MB` |
+| **Pre-warmed `MultilingualE5Embedder` (`Xenova/multilingual-e5-small`)** | Native C++ `sentencepiece.bpe.model` (`5.1 MB`, replacing `285 MB` HF Rust `tokenizer.json`) + int8 `model_quantized.onnx` (`118 MB`) with `enable_cpu_mem_arena=False`, `threads=2` in `core/embeddings.py` (Cross-Encoder disabled on 512 MB host) | **`~245–274 MB`** *(down from `491 MB`)* |
 | **Django `LocMemCache` L1** | `OPTIONS={"MAX_ENTRIES": 256, "CULL_FREQUENCY": 3}` in `config/settings.py`; ad-hoc briefing permutations isolated to L1 | `<= 15 MB` |
 | **Ephemeral TTS Fallback Clip LRU** | Dedicated `OrderedDict` capped at `MAX_EPHEMERAL_AUDIO_BYTES = 12 MiB` & `10` entries in `briefing_audio.py` | `<= 12 MB` |
-| **Streaming HTML Scraper + Shared `lxml` DOM + 100-Slot SSE Ring** | `client.stream("GET")` `4 MiB` byte cutoff + 1 shared `lxml` parse (`scraper.py`); `100`-item scalar dict deque (`<150 KB`) | `~35–48 MB` peak |
-| **Total Steady-State / Peak RSS** | Leaves **`~195–220 MB` headroom** below Koyeb's hard `512 MB` cgroup OOM kill limit | **`~292–305 MB`** |
+| **Streaming Request Buffers + 100-Slot SSE Ring** | `100`-item scalar dict deque (`<150 KB`); heavy scraping runs on 7 GB GitHub Actions runners | `~10–15 MB` |
+| **Total Steady-State / Peak RSS** | Leaves **`~115–145 MB` headroom** below Koyeb's hard `512 MB` cgroup OOM kill limit | **`~365–395 MB`** |
 
 ---
 
@@ -547,10 +550,10 @@ Five stacked optimizations cut monthly Neon Postgres and Koyeb origin data trans
 To prevent downstream humans and autonomous agents from over-interpreting quantitative epistemic outputs, ULTRA-NEWS explicitly declares what its numbers **do not** claim:
 
 1. **Corroboration measures independent reporting agreement, not metaphysical truth.** Three independent newsrooms can accurately report the same flawed intelligence assessment, coordinated anonymous briefing, or early emergency-service miscount before primary forensic evidence emerges. High belief $b$ means *strong multi-origin journalistic consensus within the monitored corpus at timestamp $T$*, not infallible ground truth.
-2. **`not_seen_on_wire` is absence of observation, never falsification.** An event outside our 103 monitored feeds — hyper-local municipal news, non-English domestic broadcasts, embargoed filings, or breaking events inside the ingestion interval — yields $(b=0, d=0, u=1)$ (`Unobserved on wire`). Agents MUST treat `not_seen_on_wire` as maximum epistemic uncertainty ($u = 1.0$), never as a refutation.
+2. **`not_seen_on_wire` is absence of observation, never falsification.** An event outside our 261 monitored feeds — hyper-local municipal news, unmonitored domestic broadcasts, embargoed filings, or breaking events inside the ingestion interval — yields $(b=0, d=0, u=1)$ (`Unobserved on wire`). Agents MUST treat `not_seen_on_wire` as maximum epistemic uncertainty ($u = 1.0$), never as a refutation.
 3. **Cryptographic receipts prove observation and computation integrity, not external factual accuracy.** A valid Ed25519 + RFC 9162 verification from `ultranews-proof` or `wirectl` proves mathematically that Ultra News observed those exact article URLs/content hashes, attested those exact degraded feeds, and executed the Subjective Logic `(b, d, u, K)` reduction without tampering — it does not prove that a cited publisher's reporter was right.
-4. **Publisher Break-First Confirmation Rate is not an editorial "truthfulness" ranking.** Specialist, investigative, and regional desks (e.g., local West African macro reporting or niche biomedical investigations) naturally exhibit lower cross-outlet pickup rates inside a 95-desk global corpus than global breaking-wire events. `/track-record` shrinks rates toward the corpus baseline via Empirical-Bayes ($\tau = 15$), reports Wilson 95% confidence intervals, and isolates `low_sample` ($n < 5$) desks, but pickup rate reflects *subsequent cross-desk corroboration*, not newsroom integrity.
-5. **Corpus language and feed-protocol boundaries.** While spanning 95 desks across 34 countries/jurisdictions, monitored endpoints are primarily English-language RSS/Atom feeds. Paywalled scoop outlets without public full-text feeds (e.g., WSJ, Bloomberg, The Information) are captured either via RSS metadata (`skip_deep_fetch=True`) or as virtual `ext:<slug>` cascade nodes when cited by monitored desks.
+4. **Publisher Break-First Confirmation Rate is not an editorial "truthfulness" ranking.** Specialist, investigative, and regional desks naturally exhibit lower cross-outlet pickup rates inside a 221-domain global corpus than global breaking-wire events. `/track-record` shrinks rates toward the corpus baseline via Empirical-Bayes ($\tau = 15$), reports Wilson 95% confidence intervals, and isolates `low_sample` ($n < 5$) desks, but pickup rate reflects *subsequent cross-desk corroboration*, not newsroom integrity.
+5. **Corpus language and feed-protocol boundaries.** While spanning 221 independent publisher domains across 64 countries/jurisdictions and 19 languages (`Xenova/multilingual-e5-small`), paywalled scoop outlets without public full-text feeds (e.g., WSJ, Bloomberg, The Information) are captured either via metadata (`skip_deep_fetch=True`) or as virtual `ext:<slug>` cascade nodes when cited by monitored desks.
 6. **Precision-biased deterministic extractors trade recall for zero hallucination.** Pure-Python scoped contradiction detection, quote-stripped 5-gram containment, and entity-salience $\text{JSD}_2$ deliberately avoid stochastic LLM judgements. Subtle implicit irony or unattributed deep paraphrases below the `0.25` 5-gram containment floor remain conservatively unlinked rather than guessed.
 
 ### 7.3 Security & Perimeter Controls
@@ -558,7 +561,8 @@ To prevent downstream humans and autonomous agents from over-interpreting quanti
 | Surface | Threat Mitigated | Enforcement Implementation |
 | :--- | :--- | :--- |
 | **Python Feed & HTML Scraper** | SSRF, credential leaks, private CIDR & IPv4-mapped IPv6 (`::ffff:127.0.0.1`), 100 MB HTML OOM bombs | `core/url_safety.py:is_safe_outbound_url` + `httpx.stream` `4 MiB` cutoff (`core/services/scraper.py`). |
-| **Go `wirectl probe` Transport** | DNS-rebinding TOCTOU between hostname check and TCP socket connect | `net.Dialer.Control` inspecting resolved `netip.Addr` *post-DNS / pre-connect* + `io.LimitReader(4<<20)` (`go/wirectl/internal/ssrf/dialer.go`). |
+| **Go `ingestd` & `wirectl` Transports** | DNS-rebinding TOCTOU between hostname check and TCP socket connect | `net.Dialer.Control` inspecting resolved `netip.Addr` *post-DNS / pre-connect* + `io.LimitReader(4<<20)` (`go/ingestd/internal/ssrf/`, `go/wirectl/internal/ssrf/dialer.go`). |
+| **Cloudflare WebSub & Private R2 `raw-docs/`** | Unauthenticated R2 writes/reads, forged WebSub pushes, payload floods | Bearer token auth on `raw-docs/` & `websub-inbox/` (`ultra-news-audio`); HMAC-SHA256 signature verification & payload cap on `/webhooks/websub` (`ultra-news-edge`). |
 | **Outbound Alert Webhooks** | Webhook SSRF, cloud metadata (`169.254.169.254`, `fd00:ec2::254`), payload forgery, replay attacks, log secret leaks | `validate_webhook_url` (`https://` default + `getaddrinfo` check, `follow_redirects=False`), Standard Webhooks HMAC-SHA256 (`300s` window, `hmac.compare_digest`), `_REDACT_PATTERNS` (`core/alerts.py`). |
 | **MCP `5.1.0` HTTP & Stdio** | Write injection, JSON-RPC batch amplification, schema pollution | `readOnly: True`, `additionalProperties: False`, `64 KB` body cap, `<= 10` HTTP batch cap, `30 req/min` IP rate limit, `-32602` strict errors (`core/mcp.py`, `api/mcp_http.py`). |
 | **CI OIDC & Editorial Admin** | Forged pipeline triggers, timing attacks on admin keys, unindexed admin routes | Repo-pinned GitHub OIDC JWT (`GitHubOIDCAuth`), constant-time `secrets.compare_digest` `X-Admin-Key` + 100-entry rolling audit log, `noindex` (`api/api.py`). |
@@ -575,10 +579,12 @@ flowchart LR
     PR["Push / Pull Request"] --> LINT["backend-lint: ruff==0.16.1"]
     PR --> TEST["backend-test: pgvector/pg16 + Redis 7 + FFmpeg"]
     PR --> FE["frontend-build: Node 20"]
-    PR --> POLY["Polyglot Conformance: Rust + Go 1.24 + SDKs + Edge Shield"]
+    PR --> GO["go-ingestd-test: Go 1.24"]
+    PR --> WORK["workers-test: Edge Shield + Cron Dispatcher"]
+    PR --> POLY["Polyglot Conformance: Rust + Go wirectl + SDKs"]
 
     TEST --> MIG["makemigrations --check --dry-run"]
-    MIG --> PYTEST["pytest -q --create-db (554 tests, autouse zero-network socket guard)"]
+    MIG --> PYTEST["pytest -q --create-db (572 tests, autouse zero-network socket guard)"]
     PYTEST --> CLU_EVAL["eval_clustering: 72 pairs (P >= 0.95, F1 >= 0.88) + Waves (B-Cubed >= 0.90)"]
     CLU_EVAL --> ED_EVAL["run_evals --strict: 13/13 editorial & security launch gates"]
 
@@ -586,9 +592,9 @@ flowchart LR
     TSC --> ESL["npm run lint (--max-warnings=0)"]
     ESL --> BUILD["npm run build (Static ISR verification)"]
 
-    POLY --> RUST["cargo test + clippy (forbid unsafe_code)"]
-    RUST --> GO["go vet + go test -race ./..."]
-    GO --> EDGE["node workers/edge-shield/test/verify.mjs"]
+    GO --> GOVET["go vet + go test -race ./... (go/ingestd)"]
+    WORK --> WTEST["edge-shield/test/verify.mjs + cron-dispatcher/test/dispatcher.mjs"]
+    POLY --> RUST["cargo test + clippy (forbid unsafe_code) + wirectl go test -race"]
 ```
 
 ### Live Public Evaluation Scorecard (`GET /api/v1/methodology/evals`)
@@ -597,4 +603,4 @@ flowchart LR
 
 - **11 Golden Editorial Scenarios** (`backend/core/evals/editorial_golden_set.json`): `developing_breaking_event`, `genuine_independent_corroboration`, `heavy_wire_syndication`, `one_original_report_many_copies`, `conflicting_casualty_figures`, `corrected_or_retracted_article`, `old_event_new_article`, `similar_distinct_events_no_merge`, `non_english_and_translated_reporting`, `primary_source_repeated_not_verified`, `misinformation_unobserved_on_wire`.
 - **2 Deterministic Perimeter & Protocol Gates:** `ssrf_and_url_canonicalisation` (loopback, private CIDR, cloud metadata, and IPv4-mapped IPv6 blocking + tracking-param stripping) and `mcp_v5_strict_validation` (JSON-RPC `-32602` enforcement on invalid enums, oversized inputs, and injected keys).
-- **Autouse Zero-Network Test Guard (`backend/conftest.py`):** Monkeypatches `socket.socket.connect` across the entire `554`-test pytest suite so any unmocked outbound TCP call fails immediately.
+- **Autouse Zero-Network Test Guard (`backend/conftest.py`):** Monkeypatches `socket.socket.connect` across the entire `572`-test pytest suite (including cross-lingual EN↔FR/ES/DE/PT/AR/HI/SW/JA/UK clustering and zero-shot topic classification suites) so any unmocked outbound TCP call fails immediately.

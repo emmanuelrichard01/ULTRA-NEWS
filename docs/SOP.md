@@ -21,10 +21,10 @@
 - **Design & Typography System:** Self-hosted **Satoshi Variable** (`300..900` normal + italic via `next/font/local` in `frontend/app/layout.tsx`) for display and UI text, paired with **`IBM Plex Mono`** for tabular telemetry. Use semantic CSS variables (`var(--foreground)`, `var(--surface)`, `var(--verified-teal)`, `var(--wire-red)`) — never hardcode theme hex colors or add heavy third-party charting libraries when archival pure SVG suffices.
 - **Never prefix server secrets with `NEXT_PUBLIC_`:** `INTERNAL_API_TOKEN` and `REVALIDATE_SECRET` must stay strictly server-side.
 
-### Rust (`rust/ultranews-proof`) & Go (`go/wirectl`) & Edge Workers (`workers/edge-shield`)
+### Rust (`rust/ultranews-proof`) & Go (`go/wirectl`, `go/ingestd`) & Cloudflare Workers (`workers/*`)
 - **Rust:** Crate-wide `#![forbid(unsafe_code)]`; must pass `cargo test` and `cargo clippy --all-targets -- -D warnings` with 0 warnings; Ed25519 verification must use `verify_strict`.
-- **Go:** Zero external module dependencies in `go.mod` (Go 1.24 stdlib only); must pass `go vet ./...` and `go test -race ./...`; outbound feed probing must keep socket-level `net.Dialer.Control` SSRF enforcement.
-- **Cloudflare Edge Shield:** Must pass `node workers/edge-shield/test/verify.mjs` cross-language receipt conformance tests; always keep SSE (`/api/v1/stream`), `/api/v1/ask`, `/api/v1/verify`, `POST /api/v1/mcp`, and `/api/v1/admin/*` zero-buffer passthrough (`BYPASS`).
+- **Go:** `go/wirectl` maintains zero external module dependencies (`go.mod` stdlib only); `go/ingestd` uses `pgx/v5` + Go stdlib for 32x HTTP/2 feed ingestion and single-query `unnest` bulk writes. Both must pass `go vet ./...` and `go test -race ./...`; all outbound fetches must enforce socket-level `net.Dialer.Control` SSRF validation.
+- **Cloudflare Workers:** Must pass `node workers/edge-shield/test/verify.mjs` (cross-language receipt conformance) and `node workers/cron-dispatcher/test/dispatcher.mjs` (dispatch cadence + HTTP 503 degraded-health drain detection); always keep SSE (`/api/v1/stream`), `/api/v1/ask`, `/api/v1/verify`, `POST /api/v1/mcp`, `/webhooks/websub`, and `/api/v1/admin/*` zero-buffer passthrough (`BYPASS`).
 
 ### Comments
 - Comment **why**, never *what*. Put mathematical derivations and system invariants in [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
@@ -35,16 +35,16 @@
 
 | Domain | Authoritative Location | Invariant |
 | :--- | :--- | :--- |
-| **Source Registry (103 feeds)** | `backend/core/source_registry.py` (`SOURCES`, `SOURCE_METADATA_BY_DOMAIN`) | Single source of truth for `publisher_domain`, `parent_organization`, `region`, `source_role`, `skip_deep_fetch`. Synced automatically via `CorpusState` fingerprint (`source_registry_hash`). |
-| **Topic Taxonomy (9 topics)** | `backend/core/topics.py` (`TOPICS`) | Mirrored in `frontend/lib/types.ts` (`CATEGORY_MAP`); tested against drift. |
-| **Event Resolution** | `backend/core/clustering.py` + `core/event_verifier.py` + `core/reconciliation.py` | Precision is non-negotiable (`>= 0.95`, `0%` FMR on CI). Never lower `GRAY_ZONE_FLOOR` to chase recall at the cost of false merges. |
+| **Source Registry (261 feeds)** | `backend/core/source_registry.py` (`SOURCES`, `SOURCE_METADATA_BY_DOMAIN`) | Single source of truth for `publisher_domain`, `parent_organization`, `region`, `source_role`, `language`, `feed_protocol`, `poll_tier`, `skip_deep_fetch` across 221 domains, 220 parent orgs, 64 jurisdictions, and 19 languages. Synced automatically via `CorpusState` fingerprint (`source_registry_hash`). |
+| **Topic Taxonomy (9 topics)** | `backend/core/topics.py` (`TOPICS`) | Mirrored in `frontend/lib/types.ts` (`CATEGORY_MAP`); tested against drift. Uses asymmetric `embed_query` prototypes (`TOPIC_DISTINCTIVENESS_MIN = 0.043`). |
+| **Event Resolution** | `backend/core/batch_clustering.py` + `core/clustering.py` + `core/embeddings.py` + `core/event_verifier.py` + `core/reconciliation.py` | Precision is non-negotiable (`>= 0.95`, `0%` FMR on CI). Never lower `GRAY_ZONE_FLOOR` to chase recall at the cost of false merges. Keep `MultilingualE5Embedder` on native SentencePiece (`~274 MB` RSS) rather than HF JSON tokenizer (`491 MB`). |
 | **Cascade Lineage** | `backend/core/cascade.py` + `core/syndication.py` | Explicit attribution overrides RSS clock skew; quotes stripped before 5-gram shingling. |
 | **Subjective Logic Epistemics** | `backend/core/services/epistemics.py` (mirrored in `rust/ultranews-proof/src/epistemics.rs`) | Idempotent ABF within origin groups; order-invariant CBF across groups; exact Dempster `K` without `1 - K` division; single non-primary cap `b <= 0.55`. |
 | **Framing & Omission JSD** | `backend/core/services/framing.py` | Universal comparison strictly on `headline + 80 words`; deep-body subset `>= 200` words (`not_comparable` guard). |
 | **Crypto Receipts** | `backend/core/services/crypto_receipt.py` (mirrored across TS, Rust, Go, Edge Worker) | Any change to leaf schema or JCS canonicalization MUST preserve 5-runtime byte parity and `max_delta: 0.0` Rust epistemic audit. |
 | **Corroboration Lifecycle & Track Record** | `backend/core/lifecycle.py` + `core/services/track_record.py` | Monotonic `StoryStatusEvent` IDs; `Corroborated` tier gated on `(orig >= 3 or eff >= 2.6) and K < 0.35`. |
 | **MCP `5.1.0` Surface** | `backend/core/mcp.py` + `backend/api/mcp_http.py` | Strictly read-only, `additionalProperties: false`, JSON-RPC `-32602` validation; keep `server.json`, `smithery.yaml`, and `MCP_DIRECTORY_SUBMISSIONS.md` synced on version bumps. |
-| **Sanitization & SSRF** | `backend/core/services/scraper.py` (`nh3`, `4 MiB` cap) + `core/url_safety.py` | Security boundary — never bypass `is_safe_outbound_url` or `nh3` sanitization. |
+| **Sanitization & SSRF** | `backend/core/services/scraper.py` (`nh3`, `4 MiB` cap) + `core/url_safety.py` + `go/ingestd/internal/ssrf/` | Security boundary — never bypass `is_safe_outbound_url`, socket-level SSRF dialers, or `nh3` sanitization. |
 
 ---
 
@@ -58,35 +58,37 @@
 
 ## 4. Testing & Quality Gates
 
-Every PR targeting `main` must pass [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) plus polyglot verification when touching verifiers, SDKs, or Edge Workers:
+Every PR targeting `main` must pass [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) plus polyglot verification when touching verifiers, SDKs, `ingestd`, or Edge Workers:
 
-1. **Zero-Network Pytest Suite (`554` tests):** `backend/conftest.py` blocks all non-loopback outbound sockets via an autouse fixture. Always prefetch `BAAI/bge-small-en-v1.5` before running `python -m pytest -q --create-db`. Never pass `--nomigrations`.
+1. **Zero-Network Pytest Suite (`572` tests):** `backend/conftest.py` blocks all non-loopback outbound sockets via an autouse fixture. Always prefetch `Xenova/multilingual-e5-small` (`onnx/model_quantized.onnx` + `sentencepiece.bpe.model`) before running `python -m pytest -q --create-db`. Never pass `--nomigrations`.
 2. **Migration Hygiene:** `python manage.py makemigrations --check --dry-run` must report no pending model changes.
 3. **Clustering Benchmark Gate:** `python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.88 --fail-under-bcubed-f1 0.90`.
 4. **Editorial & Security Launch Gate:** `python manage.py run_evals --strict` (`13/13` scenarios, `0.0%` false corroboration rate).
-5. **Frontend Build Gate:** `npx tsc --noEmit && npm run lint && npm run build` (58/58 routes clean).
+5. **Frontend Build Gate:** `npx tsc --noEmit && npm run lint && npm run build`.
 6. **Polyglot Conformance:**
    - Rust: `cargo test && cargo clippy --all-targets -- -D warnings`
-   - Go: `go vet ./... && go test -race ./...`
-   - Edge Shield: `node workers/edge-shield/test/verify.mjs`
+   - Go (`wirectl` & `ingestd`): `go vet ./... && go test -race ./...`
+   - Cloudflare Workers: `node workers/edge-shield/test/verify.mjs && node workers/cron-dispatcher/test/dispatcher.mjs`
    - TypeScript SDK: `npx --prefix frontend tsc --noEmit -p sdk/typescript/tsconfig.json`
 
 ---
 
 ## 5. Production Deployment & Verification Protocol
 
-Active zero-cost production stack: **Vercel** (Next.js 16 frontend) → **Cloudflare Edge Shield + R2** (`ultra-news-edge`) → **Koyeb `fra`** (Django Ninja API, 512 MB RAM) → **Neon Postgres 16 + `pgvector`** (`eu-central-1` Frankfurt, 512 MB cap) + **GitHub Actions** (`pipeline.yml` hourly `:17`, `maintenance.yml` daily `04:17 UTC`).
+Active zero-cost production stack: **Vercel** (Next.js 16 frontend) → **Cloudflare Workers + R2** (`ultra-news-edge`, `ultra-news-audio`, `ultra-news-cron`) → **Koyeb `fra`** (Django Ninja API, 512 MB RAM) → **Neon Postgres 16 + `pgvector`** (`eu-central-1` Frankfurt, 512 MB cap) + **GitHub Actions** (`ingest.yml` fast 10m Go `ingestd` + batch cluster, `pipeline.yml` hourly `:17` full forensics/synthesis/audio, `maintenance.yml` daily `04:17 UTC`).
 
 ### Deploy & Post-Deploy Checklist
-1. Merge/push green CI commit to `main` (Vercel and Koyeb auto-deploy; Cloudflare Worker deploys via `npx wrangler deploy --config workers/edge-shield/wrangler.jsonc` when `workers/edge-shield/` changes).
+1. Merge/push green CI commit to `main` (Vercel and Koyeb auto-deploy; Cloudflare Workers deploy via `npx wrangler deploy --config workers/<worker>/wrangler.jsonc` when `workers/` changes).
 2. Verify each tier:
    ```bash
    # Liveness & readiness
    curl -fsS https://ultra-news-emc.koyeb.app/api/v1/health/live
-   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/health | jq '{status, db, sources_total}'
+   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/health | jq '{status, db, pending_clustering, sources_failing}'
+   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/sources | jq length  # 261
 
-   # Edge Shield cache HIT + <1ms edge receipt verify
+   # Edge Shield cache HIT + <1ms edge receipt verify + Cron Dispatcher health
    curl -fsSI "https://ultra-news-edge.emma-moghalu.workers.dev/api/v1/stories?limit=5" | grep -i x-ultranews-edge-cache
+   curl -fsS "https://ultra-news-cron.emma-moghalu.workers.dev/health" | jq .
 
    # Remote MCP 5.1.0 discovery (17 tools, 5 resources, 6 templates, 5 prompts)
    curl -fsS https://ultra-news-emc.koyeb.app/api/v1/mcp | jq '{version, tools: (.tools|length), resources: (.resources|length), templates: (.resourceTemplates|length)}'
@@ -99,7 +101,7 @@ Active zero-cost production stack: **Vercel** (Next.js 16 frontend) → **Cloudf
 ### Rollback
 - **Vercel:** Instant rollback to any prior `READY` deployment via Vercel dashboard or CLI.
 - **Koyeb:** Instant rollback to the previous `HEALTHY` deployment.
-- **Cloudflare Edge Shield:** Roll back via `wrangler rollback` (ensure Cloudflare account is `Emma.moghalu@gmail.com`).
+- **Cloudflare Workers:** Roll back via `wrangler rollback` (ensure Cloudflare account is `Emma.moghalu@gmail.com`).
 - **Database:** Migrations are forward-only; never write destructive schema drops without a two-phase deploy.
 
 ---

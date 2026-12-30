@@ -17,8 +17,8 @@ Three of the highest-leverage ways to contribute — even without touching Djang
 ```bash
 git clone https://github.com/emmanuelrichard01/ULTRA-NEWS.git
 cd ULTRA-NEWS
-make setup          # build images, start postgres+pgvector & redis, migrate, seed 103 sources
-make test           # backend pytest (554 zero-network tests) + frontend tsc & eslint
+make setup          # build images, start postgres+pgvector & redis, migrate, seed 261 sources
+make test           # backend pytest (572 zero-network tests) + frontend tsc & eslint
 make lint           # ruff (backend) + tsc & eslint (frontend)
 make eval           # 72-pair + 3-wave B-Cubed V6 clustering benchmark
 ```
@@ -27,15 +27,15 @@ No LLM API key is required for local development or testing. Keyless mode is a f
 
 ### Running Directly Without Docker
 
-Backend requires **Python 3.11+**, **PostgreSQL 16 + `pgvector`**, and either **Redis 7** or `CACHE_BACKEND=locmem`. Frontend requires **Node.js 20+**. Optional polyglot verifiers use **Rust stable** and **Go 1.24**.
+Backend requires **Python 3.11+**, **PostgreSQL 16 + `pgvector`**, and either **Redis 7** or `CACHE_BACKEND=locmem`. Frontend requires **Node.js 20+**. Optional polyglot verifiers and the high-concurrency feed fetcher use **Rust stable** and **Go 1.24**.
 
 ```bash
 # Backend (from backend/)
 pip install -r requirements.txt
 pip install ruff==0.16.1
 
-# Prefetch the local 384d embedding model BEFORE running pytest (see §2 below)
-python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5')"
+# Prefetch the local 384d multilingual embedding model BEFORE running pytest (see §2 below)
+python -c "from core.embeddings import prefetch_embedding_model; prefetch_embedding_model()"
 
 ruff check .
 python manage.py makemigrations --check --dry-run
@@ -50,15 +50,17 @@ npx tsc --noEmit
 npm run lint
 NEXT_PUBLIC_API_URL=https://api.example.com npm run build
 
-# Polyglot verifiers, SDKs & Edge Shield (from repo root)
+# Polyglot verifiers, Go ingestd, SDKs & Cloudflare Workers (from repo root)
 (cd rust/ultranews-proof && cargo test && cargo clippy --all-targets -- -D warnings)
 (cd go/wirectl && go vet ./... && go test -race ./...)
+(cd go/ingestd && go vet ./... && go test -race ./...)
 npx --prefix frontend tsc --noEmit -p sdk/typescript/tsconfig.json
 ruff check sdk/python examples
 node workers/edge-shield/test/verify.mjs
+node workers/cron-dispatcher/test/dispatcher.mjs
 ```
 
-> **Note on migrations in pytest:** Never pass `--nomigrations`. Critical schema features — including `pgvector` (`0006`), the full-text `search_vector` trigger (`0013`), and V7 epistemic/trajectory tables (`0028`) — exist only in migrations.
+> **Note on migrations in pytest:** Never pass `--nomigrations`. Critical schema features — including `pgvector` (`0006`), the full-text `search_vector` trigger (`0013`), V7 epistemic/trajectory tables (`0028`), and ingestion v2 tiers/R2 raw-doc columns (`0029`) — exist only in migrations.
 
 ---
 
@@ -69,14 +71,14 @@ node workers/edge-shield/test/verify.mjs
 This prevents refactored HTTP/LLM calls from silently hitting live endpoints during test runs:
 
 - Always mock the HTTP client (`httpx`, `requests`) or provider adapter your code path actually invokes.
-- Always prefetch `BAAI/bge-small-en-v1.5` before running `pytest` on a fresh machine; otherwise a Hugging Face cache miss will trigger the socket guard.
+- Always prefetch `Xenova/multilingual-e5-small` (`onnx/model_quantized.onnx` + `sentencepiece.bpe.model`) before running `pytest` on a fresh machine; otherwise a Hugging Face cache miss will trigger the socket guard.
 - Only opt out with `@pytest.mark.allow_network` for explicit live-integration scripts that are not part of default CI.
 
 ---
 
 ## 3. Contributing Adversarial Pairs to the Clustering Eval Dataset
 
-The versioned benchmark lives in [`backend/core/evals/clustering_pairs.json`](backend/core/evals/clustering_pairs.json) and is evaluated on the live `BAAI/bge-small-en-v1.5` model alongside 3 multi-event cluster waves by [`backend/core/management/commands/eval_clustering.py`](backend/core/management/commands/eval_clustering.py).
+The versioned benchmark lives in [`backend/core/evals/clustering_pairs.json`](backend/core/evals/clustering_pairs.json) and is evaluated on the live `Xenova/multilingual-e5-small` model alongside 3 multi-event cluster waves by [`backend/core/management/commands/eval_clustering.py`](backend/core/management/commands/eval_clustering.py).
 
 For background on why single-stage cosine fails and how the multi-stage verifier works, read [`docs/engineering/two-stage-news-clustering.md`](docs/engineering/two-stage-news-clustering.md).
 
@@ -226,11 +228,11 @@ Every PR targeting `main` must pass all gates enforced by [`.github/workflows/ci
 | :--- | :--- | :--- |
 | **Backend Lint** | `ruff check .` (`ruff==0.16.1`, config in `backend/pyproject.toml`) | 0 findings |
 | **Migration Check** | `python manage.py makemigrations --check --dry-run` | No ungenerated migrations |
-| **Backend Tests** | `python -m pytest -q --create-db` | `554` tests, 100% pass, **0 outbound network calls** |
+| **Backend Tests** | `python -m pytest -q --create-db` | `572` tests, 100% pass, **0 outbound network calls** |
 | **V6 Clustering Benchmark** | `python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.88 --fail-under-bcubed-f1 0.90` | Pair Precision `>= 0.95`, F1 `>= 0.88`, Wave B-Cubed F1 `>= 0.90`, **0 Stage-2 regressions** |
 | **Editorial & Security Evals** | `python manage.py run_evals --strict` | **13/13** scenarios pass, `0.0%` false corroboration |
-| **Frontend Checks** | `npx tsc --noEmit && npm run lint && npm run build` | Clean type-check, 0 warnings, 58/58 Static ISR build |
-| **Polyglot Conformance** | `cargo test && cargo clippy -D warnings` · `go vet && go test -race ./...` · `node workers/edge-shield/test/verify.mjs` | 100% byte-for-byte `ultranews-receipt-v1` parity & `max_delta: 0.0` Rust epistemic audit |
+| **Frontend Checks** | `npx tsc --noEmit && npm run lint && npm run build` | Clean type-check, 0 warnings, clean Static ISR build |
+| **Polyglot & Workers Conformance** | `cargo test && cargo clippy -D warnings` · `go vet && go test -race ./...` (`wirectl` & `ingestd`) · `node workers/edge-shield/test/verify.mjs && node workers/cron-dispatcher/test/dispatcher.mjs` | 100% byte-for-byte `ultranews-receipt-v1` parity, `max_delta: 0.0` Rust epistemic audit, green Go & Worker tests |
 
 ### Code Review Expectations
 

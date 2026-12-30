@@ -107,7 +107,7 @@ Smithery detects root [`smithery.yaml`](../../smithery.yaml) and supports direct
 - **Authentication:** None (public read-only)
 - **Display Name:** `Ultra News`
 - **Summary (1-liner):**
-  > Epistemic corroborated news intelligence across 103 global feeds — Subjective Logic `(b, d, u, K)`, Cascade DAGs, offline Ed25519 receipts, and 17 read-only tools over Streamable HTTP (zero auth).
+  > Epistemic corroborated news intelligence across 261 global feeds (19 languages, 64 jurisdictions) — Subjective Logic `(b, d, u, K)`, Cascade DAGs, offline Ed25519 receipts, and 17 read-only tools over Streamable HTTP (zero auth).
 - **Recommended Tags:** `news`, `fact-checking`, `research`, `verification`, `intelligence`, `osint`, `read-only`
 - **Suggested Test Prompt in Smithery Playground:**
   > *"Call `get_wire_briefing` and summarize today's top corroborated stories, explicitly reporting independent reporting origins versus collapsed wire reprints and each story's Subjective Logic `(b, d, u, K)` score."*
@@ -126,7 +126,7 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 - **Category:** `Research` / `Search & Data Extraction`
 - **Tags:** `news`, `fact-checking`, `verification`, `journalism`, `osint`, `read-only`, `python`, `rust`, `go`
 - **Description:**
-  > Epistemic corroborated news intelligence and atomic claim verification MCP server (`v5.1.0`, protocol `2026-07-28`) monitoring 103 global newsroom and primary institutional feeds across 34 jurisdictions. Collapses syndicated wire reprints and corporate-parent echoes via Directed Cascade DAGs, scores evidence with Hierarchical Subjective Logic `(b, d, u, K)`, emits offline-verifiable Ed25519 + RFC 9162 Merkle receipts (`ultranews-receipt-v1`), and exposes 17 read-only tools, 5 static resources, 6 resource templates, and 5 investigative prompts over Streamable HTTP with zero authentication.
+  > Epistemic corroborated news intelligence and atomic claim verification MCP server (`v5.1.0`, protocol `2026-07-28`) monitoring 261 global newsroom and primary institutional feeds across 64 jurisdictions and 19 languages. Collapses syndicated wire reprints and corporate-parent echoes via Directed Cascade DAGs, scores evidence with Hierarchical Subjective Logic `(b, d, u, K)`, emits offline-verifiable Ed25519 + RFC 9162 Merkle receipts (`ultranews-receipt-v1`), and exposes 17 read-only tools, 5 static resources, 6 resource templates, and 5 investigative prompts over Streamable HTTP with zero authentication.
 - **After Glama Approves:** Copy the Glama listing URL (`https://glama.ai/mcp/servers/emmanuelrichard01/ULTRA-NEWS`) and score badge into `README.md` before opening the `punkpeye/awesome-mcp-servers` PR below.
 
 ---
@@ -198,7 +198,7 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 - **Exact Entry Line:**
   ```markdown
   - [Ultra News](https://ultra-news.vercel.app) `https://ultra-news-emc.koyeb.app/api/v1/mcp`
-    🔓 - Epistemic corroborated news intelligence, Subjective Logic `(b, d, u, K)` verification, Cascade DAGs, and offline-verifiable Ed25519 + RFC 9162 receipts across 103 global feeds (17 read-only tools, 5 static resources, 6 templates, 5 prompts).
+    🔓 - Epistemic corroborated news intelligence, Subjective Logic `(b, d, u, K)` verification, Cascade DAGs, and offline-verifiable Ed25519 + RFC 9162 receipts across 261 global feeds in 19 languages (17 read-only tools, 5 static resources, 6 templates, 5 prompts).
   ```
 - **PR Description:**
   ```markdown
