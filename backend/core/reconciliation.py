@@ -381,15 +381,28 @@ def _reconcile_splits(
     splits: list[SplitAction] = []
     reclassified = 0
 
+    # Only multi-article clusters can split; load all their articles in ONE query
+    # instead of issuing 400 sequential per-story round trips across Neon.
+    multi_stories = [s for s in stories if (s.source_count or 0) >= 2]
+    if not multi_stories:
+        return splits, reclassified
+
+    multi_ids = [s.id for s in multi_stories]
+    arts_by_story: dict[int, list[Article]] = {sid: [] for sid in multi_ids}
+    for art in (
+        Article.objects.filter(story_id__in=multi_ids)
+        .select_related("source")
+        .defer("content", "search_vector")
+        .order_by("story_id", "published_date", "id")
+    ):
+        arts_by_story[art.story_id].append(art)
+
     # Gather all candidate (story, medoid, member) checks for one batched ONNX pass.
-    check_items: list[tuple[Story, Article, Article, float]] = []
+    check_items: list[tuple[Story, Article, Article, float, bool]] = []
     story_remaining: dict[int, int] = {}
-    for story in stories:
-        arts = list(
-            story.articles.select_related("source")
-            .defer("content", "search_vector")
-            .order_by("published_date", "id")
-        )
+    reclassified_articles: list[Article] = []
+    for story in multi_stories:
+        arts = arts_by_story.get(story.id, [])
         story_remaining[story.id] = len(arts)
         if len(arts) < 2:
             continue
@@ -400,8 +413,7 @@ def _reconcile_splits(
             if a.content_kind != detected:
                 a.content_kind = detected
                 reclassified += 1
-                if not dry_run:
-                    a.save(update_fields=["content_kind"])
+                reclassified_articles.append(a)
 
         medoid = select_cluster_medoid(arts)
         if medoid is None:
@@ -415,8 +427,18 @@ def _reconcile_splits(
                 and _headline_near_match(medoid.title, art.title)
             ):
                 continue
-            cos = _cosine_lists(art.embedding, medoid.embedding)
-            check_items.append((story, medoid, art, cos))
+            has_vec = (
+                art.embedding is not None
+                and medoid.embedding is not None
+                and len(art.embedding) > 0
+                and len(medoid.embedding) > 0
+            )
+            # `_cosine_lists` already applies `calibrate_cosine` for E5 models.
+            cos = _cosine_lists(art.embedding, medoid.embedding) if has_vec else 0.0
+            check_items.append((story, medoid, art, cos, has_vec))
+
+    if not dry_run and reclassified_articles:
+        Article.objects.bulk_update(reclassified_articles, ["content_kind"], batch_size=200)
 
     if not check_items:
         return splits, reclassified
@@ -426,23 +448,23 @@ def _reconcile_splits(
             f"{medoid.title}. {(medoid.excerpt or '')[:160]}".strip(" ."),
             f"{art.title}. {(art.excerpt or '')[:160]}".strip(" ."),
         )
-        for _, medoid, art, _ in check_items
+        for _, medoid, art, _, _ in check_items
     ]
     ce_logits = score_pairs_batch_cross_encoder(ce_pairs)
 
     # First pass: deterministic + cross-encoder evaluation; collect borderline
     # split candidates for batched LLM Judge calls.
-    evaluated: list[tuple[Story, Article, Article, float, object]] = []
+    evaluated: list[tuple[Story, Article, Article, float, bool, object]] = []
     llm_candidates: list[tuple[int, Story, Article, Article, float, object]] = []
 
-    for idx, ((story, medoid, art, cos), ce_logit) in enumerate(
+    for idx, ((story, medoid, art, cos, has_vec), ce_logit) in enumerate(
         zip(check_items, ce_logits, strict=False)
     ):
         delta_h = abs((art.published_date - medoid.published_date).total_seconds()) / 3600.0
         verdict = verify_event_match(
             medoid.title,
             art.title,
-            cos if cos > 0 else 0.75,
+            cos if has_vec else 0.75,
             excerpt_a=medoid.excerpt or "",
             excerpt_b=art.excerpt or "",
             url_a=medoid.url or "",
@@ -451,7 +473,7 @@ def _reconcile_splits(
             lexical_hit=True,
             cross_encoder_logit=ce_logit,
         )
-        evaluated.append((story, medoid, art, cos, verdict))
+        evaluated.append((story, medoid, art, cos, has_vec, verdict))
 
         # Queue genuinely questionable members (commentary/gallery or low-cohesion
         # reports) for LLM adjudication before ejecting.
@@ -488,7 +510,7 @@ def _reconcile_splits(
     touched_stories: dict[int, Story] = {}
     split_events: dict[int, list[tuple[Article, str, str]]] = {}
 
-    for idx, (story, medoid, art, cos, verdict) in enumerate(evaluated):
+    for idx, (story, medoid, art, cos, has_vec, verdict) in enumerate(evaluated):
         if story_remaining.get(story.id, 0) <= 1:
             continue
 
@@ -523,7 +545,7 @@ def _reconcile_splits(
             ):
                 should_eject = True
                 eject_reason = f"{art.content_kind}_outlier:{','.join(verdict.reasons)}"
-            elif cos > 0 and cos < 0.60 and not verdict.matched:
+            elif has_vec and cos < 0.60 and not verdict.matched:
                 should_eject = True
                 eject_reason = f"low_cohesion:{cos:.2f}"
 
@@ -616,23 +638,39 @@ def _reconcile_merges(
     the same plane crash or same expert drone assessment) while complete-linkage
     cohesion checks guarantee zero single-link snowballing.
     """
+    from core.embeddings import calibrate_cosine
+
     merges: list[MergeAction] = []
     if np is None or len(stories) < 2:
         return merges
 
-    # Exclude digest stories and stories lacking embeddings.
+    # Pre-filter digest stories and fetch member articles for all candidate
+    # stories in ONE query instead of 450 sequential per-story round trips.
+    non_digest = [
+        s for s in stories
+        if classify_content_kind(s.title, s.summary or "") != "digest"
+    ]
+    if len(non_digest) < 2:
+        return merges
+
+    non_digest_ids = [s.id for s in non_digest]
+    arts_by_story: dict[int, list[Article]] = {sid: [] for sid in non_digest_ids}
+    for art in (
+        Article.objects.filter(story_id__in=non_digest_ids)
+        .select_related("source")
+        .defer("content", "search_vector")
+        .order_by("story_id", "published_date", "id")
+    ):
+        bucket = arts_by_story[art.story_id]
+        if len(bucket) < 12:
+            bucket.append(art)
+
     # Anchor similarity on each cluster's hard-news `medoid.embedding` (falling
     # back to `s.embedding`) so drifted historical mega-cluster mean centroids
     # cannot falsely pull in distinct sub-events from the same crisis.
     eligible: list[tuple[Story, Article | None, np.ndarray, set[str], set[str]]] = []
-    for s in stories:
-        if classify_content_kind(s.title, s.summary or "") == "digest":
-            continue
-        arts = list(
-            s.articles.select_related("source")
-            .defer("content", "search_vector")
-            .order_by("published_date", "id")[:12]
-        )
+    for s in non_digest:
+        arts = arts_by_story.get(s.id, [])
         medoid = select_cluster_medoid(arts)
         if medoid and medoid.content_kind == Article.ContentKind.DIGEST:
             continue
@@ -660,13 +698,13 @@ def _reconcile_merges(
     mat = np.vstack([row[2] for row in eligible])
     sim_mat = mat @ mat.T
 
-    # Build sparse candidate edge list (fast vectorized filter).
+    # Build sparse candidate edge list (fast vectorized filter on calibrated cosines).
     candidate_edges: list[tuple[int, int, float, bool]] = []
     for i in range(n):
         si, mi, _, ents_i, frames_i = eligible[i]
         for j in range(i + 1, n):
             sj, mj, _, ents_j, frames_j = eligible[j]
-            cos = float(sim_mat[i, j])
+            cos = calibrate_cosine(float(sim_mat[i, j]))
             if cos < 0.64:
                 continue
             delta_h = abs((si.first_seen_at - sj.first_seen_at).total_seconds()) / 3600.0
@@ -780,7 +818,7 @@ def _reconcile_merges(
         return merges
 
     # Complete-linkage union-find: merge two groups ONLY if every cross-group
-    # medoid pair satisfies sim >= 0.78 and zero modality conflict.
+    # medoid pair satisfies calibrated sim >= 0.78 and zero modality conflict.
     parent = list(range(n))
     members: dict[int, list[int]] = {i: [i] for i in range(n)}
 
@@ -801,7 +839,7 @@ def _reconcile_merges(
         ok = True
         for a in members[ri]:
             for b in members[rj]:
-                if float(sim_mat[a, b]) < 0.78:
+                if calibrate_cosine(float(sim_mat[a, b])) < 0.78:
                     ok = False
                     break
                 if frames_conflict(eligible[a][4], eligible[b][4]):
@@ -835,7 +873,7 @@ def _reconcile_merges(
                 continue
             key = (min(idx, target_idx), max(idx, target_idx))
             cos, ce_p, reason, llm_bool = edge_meta.get(
-                key, (float(sim_mat[idx, target_idx]), None, "complete_linkage_component", None)
+                key, (calibrate_cosine(float(sim_mat[idx, target_idx])), None, "complete_linkage_component", None)
             )
             merges.append(MergeAction(
                 source_story_id=src.id,
@@ -975,6 +1013,8 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
     if np is None:
         return 0, 0
 
+    from core.embeddings import calibrate_cosine
+
     cutoff = timezone.now() - timedelta(days=days)
     stories = list(
         Story.objects.filter(
@@ -1019,7 +1059,7 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
     for i in range(count):
         ci_canon = {e for e in ent_sets[i] if e.startswith("ent:")}
         for j in range(i + 1, count):
-            cos = float(sim_mat[i, j])
+            cos = calibrate_cosine(float(sim_mat[i, j]))
             if cos < 0.55:
                 continue
             cj_canon = {e for e in ent_sets[j] if e.startswith("ent:")}
@@ -1052,7 +1092,11 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
             continue
         if len(groups[ri]) + len(groups[rj]) > _MAX_STORYLINE_STORIES:
             continue
-        cross = [float(sim_mat[a, b]) for a in groups[ri] for b in groups[rj]]
+        cross = [
+            calibrate_cosine(float(sim_mat[a, b]))
+            for a in groups[ri]
+            for b in groups[rj]
+        ]
         if not cross:
             continue
         # Require tight average AND minimum cross-group cohesion so distinct
@@ -1068,6 +1112,16 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
     multi_groups = [idxs for idxs in groups.values() if len(idxs) >= 2]
     if dry_run:
         return len(multi_groups), sum(len(g) for g in multi_groups)
+
+    # Batch-fetch distinct publisher domains for all storyline member stories in ONE query.
+    pubs_by_story: dict[int, set[str]] = {}
+    if multi_groups:
+        all_group_story_ids = [stories[idx].id for idxs in multi_groups for idx in idxs]
+        for sid, pub_dom in Article.objects.filter(
+            story_id__in=all_group_story_ids
+        ).values_list("story_id", "source__publisher_domain"):
+            if pub_dom:
+                pubs_by_story.setdefault(sid, set()).add(pub_dom)
 
     active_ids: list[int] = []
     linked_story_ids: set[int] = set()
@@ -1092,13 +1146,9 @@ def refresh_storylines(*, days: int = 7, dry_run: bool = False) -> tuple[int, in
         centroid_list = [float(x) for x in (centroid / c_norm)] if c_norm > 0 else None
 
         story_ids = [s.id for s in group_stories]
-        distinct_pubs = set(
-            Article.objects.filter(story_id__in=story_ids).values_list(
-                "source__publisher_domain", flat=True
-            )
-        )
-        distinct_pubs.discard("")
-        distinct_pubs.discard(None)
+        distinct_pubs: set[str] = set()
+        for sid in story_ids:
+            distinct_pubs.update(pubs_by_story.get(sid, ()))
 
         cat_counts = Counter(
             s.primary_category_id for s in group_stories if s.primary_category_id is not None

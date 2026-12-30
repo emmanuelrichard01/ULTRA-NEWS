@@ -282,7 +282,10 @@ def test_digest_article_is_isolated_during_cluster_article():
 
 
 @pytest.mark.django_db
-def test_reconciler_ejects_outliers_merges_splits_and_builds_storylines(settings):
+def test_reconciler_ejects_outliers_merges_splits_and_builds_storylines(settings, monkeypatch):
+    monkeypatch.setattr("core.embeddings._active_model_name", None)
+    monkeypatch.delenv("EMBEDDING_MODEL", raising=False)
+    settings.EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
     settings.CLUSTERING_CROSS_ENCODER_ENABLED = False
     settings.CLUSTERING_LLM_JUDGE_ENABLED = False
     now = timezone.now()
@@ -389,6 +392,92 @@ def test_reconciler_ejects_outliers_merges_splits_and_builds_storylines(settings
     # Audit log captured both split & merge actions
     assert ClusteringDecisionLog.objects.filter(source="reconciler_split").exists()
     assert ClusteringDecisionLog.objects.filter(source="reconciler_merge").exists()
+
+
+@pytest.mark.django_db
+def test_reconciler_calibrates_e5_cosines_to_prevent_false_merges_and_storylines(settings, monkeypatch):
+    monkeypatch.setattr("core.embeddings._active_model_name", None)
+    monkeypatch.delenv("EMBEDDING_MODEL", raising=False)
+    settings.EMBEDDING_MODEL = "Xenova/multilingual-e5-small"
+    settings.CLUSTERING_CROSS_ENCODER_ENABLED = False
+    settings.CLUSTERING_LLM_JUDGE_ENABLED = False
+    now = timezone.now()
+
+    bbc = Source.objects.create(name="BBC E5", url="https://bbce5.example/rss", publisher_domain="bbce5.example")
+    gd = Source.objects.create(name="Guardian E5", url="https://gde5.example/rss", publisher_domain="gde5.example")
+
+    # 1. Two unrelated Nigerian stories with raw E5 dot product 0.75
+    #    (typical anisotropic InfoNCE background -> calibrated 0.342).
+    #    Without E5 calibration they would falsely link into a Storyline (>= 0.70).
+    v_ng_a = _unit_vec([1.0, 0.0, 0.0, 0.0, 0.0])
+    v_ng_b = _unit_vec([0.75, 0.6614378, 0.0, 0.0, 0.0])
+
+    ng_wind = Story.objects.create(
+        title="Nigeria approves offshore wind turbine zone near Lagos",
+        slug="ng-wind-e5",
+        first_seen_at=now - timedelta(hours=4),
+        source_count=2, independent_count=2, status=Story.Status.DEVELOPING,
+        embedding=v_ng_a,
+    )
+    Article.objects.create(source=bbc, story=ng_wind, title=ng_wind.title, url="https://bbce5.example/ng1", published_date=now - timedelta(hours=4), embedding=v_ng_a)
+    Article.objects.create(source=gd, story=ng_wind, title="Lagos offshore wind zone wins Nigeria approval", url="https://gde5.example/ng1", published_date=now - timedelta(hours=3), embedding=v_ng_a)
+
+    ng_cbn = Story.objects.create(
+        title="Nigeria central bank unveils digital payment guidelines",
+        slug="ng-cbn-e5",
+        first_seen_at=now - timedelta(hours=2),
+        source_count=2, independent_count=2, status=Story.Status.DEVELOPING,
+        embedding=v_ng_b,
+    )
+    Article.objects.create(source=bbc, story=ng_cbn, title=ng_cbn.title, url="https://bbce5.example/ng2", published_date=now - timedelta(hours=2), embedding=v_ng_b)
+    Article.objects.create(source=gd, story=ng_cbn, title="CBN issues new Nigeria digital payment rules", url="https://gde5.example/ng2", published_date=now - timedelta(hours=1), embedding=v_ng_b)
+
+    # 2. Two genuinely related Cuba saga stories with raw E5 dot product 0.87
+    #    (calibrated 0.658 >= 0.55 storyline floor, < 0.84 keyless merge floor),
+    #    plus a corroborated sibling member at raw E5 dot product 0.92
+    #    (calibrated 0.789 -> must NOT be falsely ejected by double-calibration).
+    v_cu_a = _unit_vec([0.0, 0.0, 1.0, 0.0, 0.0])
+    v_cu_a_member = _unit_vec([0.0, 0.0, 0.92, 0.0, 0.3919184])
+    v_cu_b = _unit_vec([0.0, 0.0, 0.87, 0.4930517, 0.0])
+
+    cuba_strikes = Story.objects.create(
+        title="Cuba vows defiance after U.S. military strikes",
+        slug="cuba-strikes-e5",
+        first_seen_at=now - timedelta(hours=5),
+        source_count=2, independent_count=2, status=Story.Status.DEVELOPING,
+        embedding=v_cu_a,
+    )
+    Article.objects.create(source=bbc, story=cuba_strikes, title=cuba_strikes.title, url="https://bbce5.example/cu1", published_date=now - timedelta(hours=5), embedding=v_cu_a)
+    Article.objects.create(source=gd, story=cuba_strikes, title="Havana condemns US airstrikes on Cuba", url="https://gde5.example/cu1", published_date=now - timedelta(hours=4), embedding=v_cu_a_member)
+
+    cuba_unsc = Story.objects.create(
+        title="UN Security Council to hold emergency meeting on Cuba",
+        slug="cuba-unsc-e5",
+        first_seen_at=now - timedelta(hours=3),
+        source_count=2, independent_count=2, status=Story.Status.DEVELOPING,
+        embedding=v_cu_b,
+    )
+    Article.objects.create(source=bbc, story=cuba_unsc, title=cuba_unsc.title, url="https://bbce5.example/cu2", published_date=now - timedelta(hours=3), embedding=v_cu_b)
+    Article.objects.create(source=gd, story=cuba_unsc, title="UN Security Council calls emergency Cuba session", url="https://gde5.example/cu2", published_date=now - timedelta(hours=2), embedding=v_cu_b)
+
+    report = reconcile_active_clusters(hours=24, dry_run=False, use_llm_judge=False, build_storylines=True)
+
+    # No spurious splits (Pass 1 must calibrate once, not twice) and no false merges.
+    assert report.splits == []
+    assert report.merges == []
+
+    # Only the genuinely cohesive Cuba pair links into a Storyline; unrelated raw-0.75
+    # Nigerian stories stay unlinked.
+    ng_wind.refresh_from_db()
+    ng_cbn.refresh_from_db()
+    cuba_strikes.refresh_from_db()
+    cuba_unsc.refresh_from_db()
+    assert ng_wind.storyline_id is None
+    assert ng_cbn.storyline_id is None
+    assert cuba_strikes.storyline_id is not None
+    assert cuba_strikes.storyline_id == cuba_unsc.storyline_id
+    assert report.storylines_active == 1
+    assert report.storylines_stories_linked == 2
 
 
 # ==========================================================================
