@@ -247,15 +247,15 @@ export default function StoryRail({
 
         {spread.note && (
           <p
-            className={`mt-2.5 rounded-[7px] border-l-2 py-1 pl-2 pr-1.5 text-[11px] leading-snug text-[var(--foreground-muted)] ${
+            className={`mt-2.5 rounded-[8px] px-2.5 py-1.5 text-[11px] leading-snug text-[var(--foreground-muted)] ${
               spread.note === 'tight'
-                ? 'border-[var(--signal-amber)] bg-[var(--signal-amber)]/[0.06]'
-                : 'border-[var(--verified-teal)] bg-[var(--verified-teal)]/[0.05]'
+                ? 'bg-[var(--signal-amber)]/[0.08]'
+                : 'bg-[var(--surface)]'
             }`}
           >
             {spread.note === 'tight'
-              ? 'Published in a tight burst — typical of outlets picking up one shared wire dispatch.'
-              : 'Newsrooms joined steadily over time — strong sign of separate independent reporting.'}
+              ? 'Published in a tight burst — typical of one shared wire dispatch.'
+              : 'Newsrooms joined steadily — strong sign of independent reporting.'}
           </p>
         )}
 

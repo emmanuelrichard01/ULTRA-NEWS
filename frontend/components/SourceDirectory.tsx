@@ -604,18 +604,18 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
           {regions.length > 1 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-data mr-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                Region:
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className="text-[12px] font-medium text-[var(--foreground-subtle)]">
+                Region
               </span>
               <button
                 type="button"
                 onClick={() => setRegion('all')}
                 aria-pressed={region === 'all'}
-                className={`font-data cursor-pointer rounded-full border px-2.5 py-1 text-[11px] transition-[background-color,border-color,color] duration-150 ${
+                className={`cursor-pointer border-b-2 pb-0.5 text-[12px] transition-colors duration-150 ${
                   region === 'all'
-                    ? 'border-[var(--foreground)] bg-[var(--inverse)] text-[var(--inverse-foreground)]'
-                    : 'border-[var(--border)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                    ? 'border-[var(--foreground)] font-medium text-[var(--foreground)]'
+                    : 'border-transparent text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
                 }`}
               >
                 All
@@ -626,10 +626,10 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
                   type="button"
                   onClick={() => setRegion(r)}
                   aria-pressed={region === r}
-                  className={`font-data cursor-pointer rounded-full border px-2.5 py-1 text-[11px] capitalize transition-[background-color,border-color,color] duration-150 ${
+                  className={`cursor-pointer border-b-2 pb-0.5 text-[12px] capitalize transition-colors duration-150 ${
                     region === r
-                      ? 'border-[var(--foreground)] bg-[var(--inverse)] text-[var(--inverse-foreground)]'
-                      : 'border-[var(--border)] text-[var(--foreground-muted)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]'
+                      ? 'border-[var(--foreground)] font-medium text-[var(--foreground)]'
+                      : 'border-transparent text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
                   }`}
                 >
                   {r.replace('-', ' ')}
@@ -642,12 +642,12 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
 
           {/* Mobile sort selector */}
           <div className="flex items-center gap-2 md:hidden">
-            <label className="font-data text-[10.5px] uppercase tracking-wider text-[var(--foreground-subtle)]">
-              Sort:
+            <label className="text-[12px] font-medium text-[var(--foreground-subtle)]">
+              Sort
               <select
                 value={sort.key}
                 onChange={(e) => setSortKey(e.target.value as SortKey)}
-                className="ml-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--foreground)]"
+                className="ml-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[12px] text-[var(--foreground)]"
               >
                 <option value="article_count">Articles</option>
                 <option value="original_reporting_rate">Original %</option>
@@ -728,7 +728,11 @@ export default function SourceDirectory({ sources }: { sources: SourceInfo[] }) 
                               {s.name}
                             </span>
                             {s.source_type === 'primary' && (
-                              <span className="font-data shrink-0 rounded-full border border-[var(--verified-teal)]/35 bg-[var(--verified-teal)]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--verified-teal)]">
+                              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--verified-teal)]">
+                                <span
+                                  aria-hidden="true"
+                                  className="h-1.5 w-1.5 rounded-full bg-[var(--verified-teal)]"
+                                />
                                 Primary
                               </span>
                             )}

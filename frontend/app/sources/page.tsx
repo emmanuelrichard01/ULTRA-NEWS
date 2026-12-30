@@ -78,18 +78,20 @@ export default async function SourcesPage() {
             <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
               <RevealLine immediate>Every source, counted.</RevealLine>
             </h1>
-            <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
-              A corroboration count is only as trustworthy as the list behind it. Multiple RSS feeds
-              from one publisher domain share a single independence group so an outlet can never
-              corroborate itself, and technical feed health never lowers editorial reliability.
+            <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
+              Multiple feeds from one publisher domain share a single independence group so an
+              outlet can never corroborate itself, and feed uptime never lowers editorial trust.
             </p>
-            <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2.5">
               <Link href="/rss" className="pill pill-solid group">
                 RSS feeds &amp; watchlists
                 <ArrowRight size={13} className="nudge-arrow" />
               </Link>
               <OpmlDownloadButton sources={sources} apiBase={apiBase} />
-              <Link href="/methodology" className="pill pill-outline">
+              <Link
+                href="/methodology"
+                className="text-[13px] font-medium text-[var(--foreground-muted)] underline-offset-4 transition-colors hover:text-[var(--foreground)] hover:underline"
+              >
                 Methodology
               </Link>
             </div>
@@ -99,22 +101,22 @@ export default async function SourcesPage() {
           <dl className="grid grid-cols-2 gap-3">
             <Reveal immediate index={0}>
               <EditorialCard tone="elevated" surfaceClassName="p-4 sm:p-5">
-                <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                  Independent Newsrooms
+                <dt className="text-[12px] font-medium text-[var(--foreground-subtle)]">
+                  Independent newsrooms
                 </dt>
                 <dd className="font-display mt-1.5 text-[36px] leading-none tabular-nums text-[var(--foreground)]">
                   {publishers.toLocaleString()}
                 </dd>
                 <dd className="font-data mt-2 text-[11px] text-[var(--foreground-subtle)]">
-                  from {sources.length} monitored feeds · {regions} regions
+                  from {sources.length} feeds · {regions} regions
                 </dd>
               </EditorialCard>
             </Reveal>
 
             <Reveal immediate index={1}>
               <EditorialCard tone="elevated" surfaceClassName="p-4 sm:p-5">
-                <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                  Primary Institutional
+                <dt className="text-[12px] font-medium text-[var(--foreground-subtle)]">
+                  Primary institutions
                 </dt>
                 <dd className="font-display mt-1.5 text-[36px] leading-none tabular-nums text-[var(--foreground)]">
                   {primaryPublishers.toLocaleString()}
@@ -127,8 +129,8 @@ export default async function SourcesPage() {
 
             <Reveal immediate index={2}>
               <EditorialCard tone="elevated" surfaceClassName="p-4 sm:p-5">
-                <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                  Avg Originality
+                <dt className="text-[12px] font-medium text-[var(--foreground-subtle)]">
+                  Average originality
                 </dt>
                 <dd className="font-display mt-1.5 text-[36px] leading-none tabular-nums text-[var(--foreground)]">
                   {avgOriginality !== null ? `${avgOriginality.toFixed(0)}%` : '—'}
@@ -141,8 +143,8 @@ export default async function SourcesPage() {
 
             <Reveal immediate index={3}>
               <EditorialCard tone="elevated" surfaceClassName="p-4 sm:p-5">
-                <dt className="font-data text-[10.5px] font-semibold uppercase tracking-wider text-[var(--foreground-subtle)]">
-                  Ingest Reachability
+                <dt className="text-[12px] font-medium text-[var(--foreground-subtle)]">
+                  Feed uptime
                 </dt>
                 <dd className="font-display mt-1.5 text-[36px] leading-none tabular-nums text-[var(--foreground)]">
                   {healthy}

@@ -98,46 +98,33 @@ export function OutletBadge({
     outlets <= 0 ? 0 : Math.max(1, Math.round(corroborationScale(outlets) * 4));
   const strong = outlets >= 3;
   const collapseLabel = wireCollapsePhrase(outlets, originalCount);
-  const compactCollapseLabel =
-    collapseLabel && typeof originalCount === 'number'
-      ? originalCount > 0
-        ? `${Math.trunc(originalCount)} orig · ${outlets - Math.trunc(originalCount)} wire`
-        : `${outlets} wire`
-      : null;
+  void compact;
 
   return (
-    <span className="inline-flex shrink-0 flex-col items-end gap-1">
-      <span
-        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(13_14_16/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f5f7] shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_10px_-2px_rgb(0_0_0/0.35)] backdrop-blur-md"
-        title={collapseLabel ? `${outletPhrase(outlets)} (${collapseLabel})` : outletPhrase(outlets)}
-      >
-        <span className="flex items-end gap-[2px]" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <span
-              key={i}
-              className="w-[2.5px] rounded-[1px]"
-              style={{
-                height: `${5 + i * 2}px`,
-                backgroundColor:
-                  i < filled
-                    ? strong
-                      ? '#8ac4f4'
-                      : '#f4f5f7'
-                    : 'rgb(255 255 255 / 0.28)',
-              }}
-            />
-          ))}
-        </span>
-        <span className="font-data tabular-nums">{outletPhrase(outlets)}</span>
+    <span
+      className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-pill)] border border-white/22 bg-[rgb(13_14_16/0.62)] px-2.5 py-1 text-[11px] font-medium text-[#f4f5f7] backdrop-blur-md"
+      title={collapseLabel ? `${outletPhrase(outlets)} (${collapseLabel})` : outletPhrase(outlets)}
+    >
+      <span className="flex items-end gap-[2px]" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <span
+            key={i}
+            className="w-[2.5px] rounded-[1px]"
+            style={{
+              height: `${5 + i * 2}px`,
+              backgroundColor:
+                i < filled
+                  ? strong
+                    ? '#8ac4f4'
+                    : '#f4f5f7'
+                  : 'rgb(255 255 255 / 0.28)',
+            }}
+          />
+        ))}
       </span>
-      {collapseLabel && (
-        <span
-          className="font-data whitespace-nowrap rounded-[var(--radius-chip)] border border-white/16 bg-[rgb(13_14_16/0.58)] px-2 py-[2px] text-[9.5px] tabular-nums tracking-[0.02em] text-[#f4f5f7]/82 backdrop-blur-md"
-          title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
-        >
-          {compact ? compactCollapseLabel : collapseLabel}
-        </span>
-      )}
+      <span className="font-data tabular-nums">
+        {compact && collapseLabel ? `${outletPhrase(outlets)}` : outletPhrase(outlets)}
+      </span>
     </span>
   );
 }
@@ -416,13 +403,14 @@ export function StoryTile({
               <CorroborationMeter outlets={story.independent_count} size="sm" />
               {disputed && (
                 <span
-                  className="font-data border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
+                  className="font-data inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--wire-red)]"
                   title={
                     typeof conflictK === 'number'
-                      ? `Independent desks conflict on key details (K = ${conflictK.toFixed(2)})`
+                      ? `Independent desks conflict on key details (conflict K = ${conflictK.toFixed(2)})`
                       : 'Independent desks conflict on key details'
                   }
                 >
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--wire-red)]" aria-hidden="true" />
                   Disputed
                 </span>
               )}
@@ -553,7 +541,8 @@ export function RankedList({
                         +{gained} in 12h
                       </span>
                       {disputed && (
-                        <span className="border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--wire-red)]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[var(--wire-red)]" aria-hidden="true" />
                           Disputed
                         </span>
                       )}
@@ -566,7 +555,8 @@ export function RankedList({
                   <span className="inline-flex items-center gap-2">
                     <CorroborationMeter outlets={story.independent_count} size="sm" />
                     {disputed && (
-                      <span className="border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--wire-red)]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--wire-red)]" aria-hidden="true" />
                         Disputed
                       </span>
                     )}

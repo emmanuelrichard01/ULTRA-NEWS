@@ -3,7 +3,6 @@ import Link from 'next/link';
 import CorroborationMeter from './CorroborationMeter';
 import { EditorialCard } from './EditorialMotion';
 import VideoBadge from './VideoBadge';
-import CategoryPill from './CategoryPill';
 import NewsImage from './NewsImage';
 import SourceChain from './SourceChain';
 import FramingCompare, { type Framing } from './FramingCompare';
@@ -179,9 +178,10 @@ export default function StoryCard({
             )}
             {disputed && (
               <span
-                className="font-data border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
-                title={`Independent desks conflict on key details (K = ${resolvedConflictK.toFixed(2)})`}
+                className="font-data inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--wire-red)]"
+                title={`Independent desks conflict on key details (conflict K = ${resolvedConflictK.toFixed(2)})`}
               >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--wire-red)]" aria-hidden="true" />
                 Disputed
               </span>
             )}
@@ -258,23 +258,29 @@ export default function StoryCard({
                 <CorroborationMeter outlets={outlets} size="sm" />
                 {collapseLabel && (
                   <span
-                    className="font-data inline-flex shrink-0 items-center border-l border-[var(--border-strong)] pl-2.5 text-[10.5px] tabular-nums text-[var(--foreground-muted)]"
+                    className="font-data inline-flex shrink-0 items-center text-[11px] tabular-nums text-[var(--foreground-subtle)]"
                     title={`${collapseLabel} — syndicated wire reprints do not inflate independent corroboration`}
                   >
-                    {collapseLabel}
+                    · {collapseLabel}
                   </span>
                 )}
                 {disputed && (
                   <span
-                    className="font-data inline-flex shrink-0 items-center border-l-[1.5px] border-[var(--wire-red)] pl-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]"
-                    title={`Independent desks conflict on key details (Dempster conflict K = ${resolvedConflictK.toFixed(2)})`}
+                    className="font-data inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--wire-red)]"
+                    title={`Independent desks conflict on key details (conflict K = ${resolvedConflictK.toFixed(2)})`}
                   >
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--wire-red)]" aria-hidden="true" />
                     Disputed
                   </span>
                 )}
                 {momentum}
                 {categories.slice(0, 1).map((cat) => (
-                  <CategoryPill key={cat} label={cat} size="xs" />
+                  <span
+                    key={cat}
+                    className="text-[11.5px] capitalize text-[var(--foreground-subtle)]"
+                  >
+                    · {cat}
+                  </span>
                 ))}
                 <VideoBadge outlets={videoOutlets} />
               </div>

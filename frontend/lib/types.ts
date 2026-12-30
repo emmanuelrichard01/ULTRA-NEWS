@@ -132,6 +132,7 @@ export interface SpokenSegment {
 
 export interface ClaimEvidenceLink {
   article_id?: number | null;
+  title?: string | null;
   outlet: string;
   publisher_domain: string;
   parent_organization?: string | null;
@@ -148,11 +149,14 @@ export interface ClaimEvidenceLink {
     | 'secondary_reporting'
     | 'wire_reprint'
     | 'official_statement'
-    | 'expert_analysis';
+    | 'expert_analysis'
+    | 'fact_check';
   origin: 'original_reporting' | 'wire_reprint' | 'primary_source';
   is_syndicated: boolean;
   wire_credit?: string | null;
   independence_group_id: string;
+  provenance?: 'wire_archive' | 'live_newsroom_scan' | string;
+  story_slug?: string | null;
   span_excerpt: string;
   rationale: string;
 }
@@ -589,6 +593,12 @@ export interface VerificationStoryMatch {
 
 export interface ClaimVerificationResult {
   claim: string;
+  normalized_claim?: string;
+  extracted_from_url?: {
+    url: string;
+    domain: string;
+    original_title: string;
+  } | null;
   generated_at: string;
   verdict: 'corroborated' | 'developing' | 'single_source_unconfirmed' | 'not_seen_on_wire';
   expanded_status: string;
@@ -597,9 +607,23 @@ export interface ClaimVerificationResult {
   freshness: 'breaking' | 'recent' | 'aging' | 'stale' | 'unknown';
   sensitive_category: string | null;
   sources_incomplete: boolean;
+  editorial_summary?: string | null;
+  confirmed_points?: string[];
+  disputed_points?: string[];
   note: string;
   syndication_warning: string | null;
   sub_claims: VerificationSubClaim[];
+  evidence_sources?: ClaimEvidenceLink[];
+  search_scope?: {
+    wire_matches_count: number;
+    wire_independent_origins: number;
+    live_articles_scanned: number;
+    live_independent_origins: number;
+    collapsed_reprints: number;
+    live_scan_used: boolean;
+    live_provider?: string;
+    llm_adjudicated?: boolean;
+  } | null;
   limitations: string[];
   methodology_version: string;
   lead_match: VerificationStoryMatch | null;

@@ -204,11 +204,9 @@ export default async function BriefingPage() {
           {health?.sources_incomplete && health.coverage_note && (
             <div
               role="status"
-              className="mt-4 border-l-2 border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/[0.07] px-4 py-2.5 text-[12.5px] text-[var(--foreground-muted)]"
+              className="mt-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12.5px] text-[var(--foreground-muted)]"
             >
-              <span className="font-data mr-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">
-                Coverage notice
-              </span>
+              <strong className="mr-1.5 font-medium text-[var(--foreground)]">Coverage notice:</strong>
               {health.coverage_note}
             </div>
           )}
@@ -232,11 +230,10 @@ export default async function BriefingPage() {
                 <p className="font-display mt-3 text-[clamp(1.28rem,1.45vw+0.78rem,1.68rem)] leading-[1.3] text-[var(--foreground)] first-letter:float-left first-letter:mr-2.5 first-letter:text-[3.4em] first-letter:leading-[0.82]">
                   <CitedText text={briefing.overview} hrefFor={hrefFor} titleFor={titleFor} />
                 </p>
-                <p className="font-data mt-4 text-[11px] leading-relaxed text-[var(--foreground-subtle)]">
+                <p className="mt-4 text-[12px] leading-relaxed text-[var(--foreground-subtle)]">
                   {briefing.synthesis_type === 'llm'
-                    ? `Synthesised by ${formatModelName(briefing.model)} from the dispatches below. Check original reporting.`
-                    : 'Assembled directly from the dispatches below without a language model.'}
-                  {briefing.methodology_version ? ` · ${briefing.methodology_version}` : ''}
+                    ? `Compiled by ${formatModelName(briefing.model)} from the dispatches below.`
+                    : 'Assembled directly from the dispatches below.'}
                 </p>
               </Reveal>
             </div>

@@ -55,22 +55,15 @@ export default async function CorrectionsPage() {
             <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
               <RevealLine immediate>Corrections &amp; revisions.</RevealLine>
             </h1>
-            <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
+            <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
               When a monitored newsroom updates a headline, amends figures, or issues a retraction,
               Ultra News preserves the archived snapshot immutably rather than overwriting the
               record.
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <span className="font-data rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 py-1 text-[11px] font-medium tabular-nums text-[var(--foreground)]">
-              {totalCount.toLocaleString()} {totalCount === 1 ? 'entry' : 'entries'} logged
-            </span>
-            {data?.methodology_version && (
-              <span className="font-data rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[10.5px] text-[var(--foreground-subtle)]">
-                {data.methodology_version}
-              </span>
-            )}
-          </div>
+          <p className="font-data shrink-0 text-[12px] tabular-nums text-[var(--foreground-subtle)]">
+            {totalCount.toLocaleString()} {totalCount === 1 ? 'snapshot' : 'snapshots'} logged
+          </p>
         </div>
       </header>
 

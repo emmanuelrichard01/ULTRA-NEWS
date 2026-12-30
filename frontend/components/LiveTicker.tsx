@@ -432,25 +432,26 @@ export default function LiveTicker({ stories }: { stories: StoryDetail[] }) {
             {story.title}
           </Link>
           {disputed && (
-            <span className="font-data border-l-[1.5px] border-[var(--wire-red)] pl-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--wire-red)]">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--wire-red)]">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--wire-red)]" />
               Disputed
             </span>
           )}
           {!disputed && story.isLivePromotion && (
-            <span className="font-data text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--verified-teal)]">
+            <span className="text-[11px] font-medium text-[var(--verified-teal)]">
               {story.promotionLabel ?? 'Live'}
             </span>
           )}
           {!disputed && !story.isLivePromotion && gaining && (
             <span
-              className="font-data rounded-[4px] bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--accent)]"
+              className="font-data text-[11px] font-medium tabular-nums text-[var(--accent)]"
               title={`${story.recent_outlets} newsrooms joined recently`}
             >
               +{story.recent_outlets}
             </span>
           )}
           {!disputed && !story.isLivePromotion && fresh && !gaining && (
-            <span className="font-data text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--verified-teal)]">
+            <span className="text-[11px] font-medium text-[var(--verified-teal)]">
               New
             </span>
           )}

@@ -148,7 +148,7 @@ function RecordIntelligence({
         <div className="min-w-0">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <p className="font-data text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+              <p className="text-[12px] font-medium text-[var(--foreground-subtle)]">
                 Corroboration depth
               </p>
               <p className="font-data mt-0.5 text-[11.5px] tabular-nums text-[var(--foreground-muted)]">
@@ -166,7 +166,7 @@ function RecordIntelligence({
               <button
                 type="button"
                 onClick={() => setSelectedBin(null)}
-                className="font-data cursor-pointer text-[10.5px] text-[var(--foreground-subtle)] underline underline-offset-2 transition-colors hover:text-[var(--foreground)]"
+                className="font-data cursor-pointer text-[11px] text-[var(--foreground-subtle)] underline underline-offset-2 transition-colors hover:text-[var(--foreground)]"
               >
                 Clear
               </button>
@@ -221,8 +221,8 @@ function RecordIntelligence({
           </div>
 
           {activeBin && activeBin.items.length > 0 && (
-            <div className="scroll-slim mt-3 max-h-28 overflow-y-auto border-l-2 border-[var(--verified-teal)] pl-3">
-              <p className="font-data mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--verified-teal)]">
+            <div className="scroll-slim mt-3 max-h-28 overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--background)] px-3 py-2.5">
+              <p className="mb-1 text-[11px] font-medium text-[var(--verified-teal)]">
                 {activeBin.label} ({activeBin.count})
               </p>
               <ul className="space-y-1">
@@ -253,7 +253,7 @@ function RecordIntelligence({
         >
           <div>
             <div className="mb-1.5 flex items-baseline justify-between gap-2">
-              <span className="font-data text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+              <span className="text-[12px] font-medium text-[var(--foreground-subtle)]">
                 Originality index
               </span>
               <span className="font-data text-[12.5px] font-semibold tabular-nums text-[var(--verified-teal)]">
@@ -290,24 +290,24 @@ function RecordIntelligence({
 
           {metrics.topBeats.length > 0 && (
             <div className="border-t border-[var(--border)] pt-3.5">
-              <p className="font-data mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+              <p className="mb-2 text-[12px] font-medium text-[var(--foreground-subtle)]">
                 Leading beats
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                 {metrics.topBeats.map((b) => (
                   <Link
                     key={b.slug}
                     href={`/${b.slug}`}
                     data-cursor="inspect"
-                    className="font-data inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-[var(--border)] bg-[var(--background)]/80 px-2.5 py-1 text-[10.5px] text-[var(--foreground-muted)] transition-colors duration-150 ease-[var(--ease-out)] hover:border-[var(--border-hover)] hover:text-[var(--foreground)]"
+                    className="inline-flex items-center gap-1.5 text-[12px] text-[var(--foreground-muted)] transition-colors duration-150 ease-[var(--ease-out)] hover:text-[var(--foreground)]"
                   >
                     <span
                       className="h-1.5 w-1.5 rounded-full"
                       style={{ backgroundColor: topicHue(b.slug) }}
                       aria-hidden="true"
                     />
-                    {b.name}
-                    <span className="tabular-nums text-[var(--foreground-subtle)]">
+                    <span>{b.name}</span>
+                    <span className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
                       {b.count}
                     </span>
                   </Link>
@@ -432,10 +432,10 @@ function DevelopingRadar({
   const radarCard = (
     <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 sm:p-5">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <p className="font-data text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
+        <p className="text-[12px] font-medium text-[var(--foreground-subtle)]">
           Momentum radar · 12h pickup vs age
         </p>
-        <div className="font-data flex items-center gap-2.5 text-[10px] text-[var(--foreground-subtle)]">
+        <div className="font-data flex items-center gap-2.5 text-[10.5px] text-[var(--foreground-subtle)]">
           <span className="inline-flex items-center gap-1">
             <span
               className="h-2 w-2 rounded-full bg-[var(--signal-amber)]"
@@ -616,7 +616,7 @@ function DevelopingRadar({
 
   const crossingWatchCard = (
     <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 shadow-[var(--shadow-sm)] sm:p-5">
-      <p className="font-data text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--signal-amber)]">
+      <p className="text-[12px] font-medium text-[var(--signal-amber)]">
         Crossing watch · 1 outlet from Record
       </p>
       <p className="mt-1 text-[12px] leading-snug text-[var(--foreground-muted)]">

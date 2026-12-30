@@ -2340,25 +2340,30 @@ def get_methodology_evals_endpoint(request):
 class VerifyClaimRequest(Schema):
     claim: str = Field(..., min_length=3, max_length=500)
     limit: int = Field(5, ge=1, le=10)
+    live_search: bool = True
 
 
 @api.post("/verify", response=dict)
 @rate_limit(20, 60)
 def verify_claim_endpoint(request, payload: VerifyClaimRequest):
     """
-    Atomic Claim Verification Workbench endpoint (Blueprint §4.4).
+    Atomic Claim Verification Workbench endpoint (Verify v2).
 
-    Decomposes compound claims into atomic propositions, matches them against
-    verified Wire Room story clusters using semantic + entity verification,
-    collapses syndicated wire reprints to one reporting origin, separates
-    official assertions from independent confirmation, and never marks
-    unobserved claims (`not_seen_on_wire`) as false.
+    Accepts any headline, compound claim, or news article URL. Checks Ultra
+    News's curated Wire Room archive first and sweeps live global newsrooms
+    when `live_search=True`, collapsing syndicated wire reprints to one origin,
+    separating official assertions from independent confirmation, adjudicating
+    evidence stances, and never marking unobserved claims as false.
     """
     from core.mcp import MCPValidationError, _tool_check_claim_corroboration
 
     try:
         return _tool_check_claim_corroboration(
-            {"claim": payload.claim.strip(), "limit": payload.limit}
+            {
+                "claim": payload.claim.strip(),
+                "limit": payload.limit,
+                "live_search": payload.live_search,
+            }
         )
     except MCPValidationError as exc:
         raise HttpError(400, str(exc)) from exc

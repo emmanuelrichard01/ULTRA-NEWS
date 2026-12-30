@@ -2,17 +2,14 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 
 import CorroborationMeter from '@/components/CorroborationMeter';
-import CategoryPill from '@/components/CategoryPill';
 import VideoBadge from '@/components/VideoBadge';
 import { RevealLine } from '@/components/EditorialMotion';
 import ShareMenu from '@/components/ShareMenu';
 import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
 import AskAboutStory from './AskAboutStory';
 import DossierExport from './DossierExport';
-import { EpistemicGauge } from './EpistemicGauge';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
 import StoryLeadVisual, { type StoryImageOption } from './StoryLeadVisual';
-import { VerificationReceiptTrigger } from './VerificationReceiptModal';
 import { describeCorroboration } from '@/lib/corroboration';
 import { storyEvidence } from '@/lib/share';
 import { relativeTime } from '@/lib/time';
@@ -20,13 +17,6 @@ import type { StoryDetailFull } from '@/lib/types';
 
 /**
  * StoryMasthead — the verification verdict, above everything else.
- *
- * Sculpted to fit cleanly inside the opening `svh` viewport on 1280×800 and
- * mobile: breadcrumb, corroboration verdict, RevealLine headline, primary
- * dossier actions (Listen to brief, Ask, Share, Proof receipt, .md, Export),
- * compact telemetry hairline (Subjective Logic EpistemicGauge, original vs wire
- * reporting mix, geographic reach, freshness), trajectory strip, and a
- * calibrated lead visual (or darkroom corroboration plate).
  */
 
 interface StoryMastheadProps {
@@ -37,7 +27,7 @@ interface StoryMastheadProps {
   image?: { url: string; credit: string } | null;
   /** Ranked multi-newsroom photo candidates for cascade & visual comparison. */
   imageGallery?: StoryImageOption[];
-  /** Optional forensic strip mounted directly under the telemetry ledger (e.g. CorroborationTrajectoryStrip). */
+  /** Optional forensic strip mounted directly under the actions (e.g. CorroborationTrajectoryStrip). */
   afterTelemetry?: ReactNode;
 }
 
@@ -66,19 +56,6 @@ const REGION_DISPLAY: Record<string, string> = {
 function normalizeRegionLabel(raw?: string | null): string {
   const key = (raw || '').trim().toLowerCase().replace(/\s+/g, '-');
   return REGION_DISPLAY[key] ?? 'Global wire';
-}
-
-function strengthFallbackLabel(level?: string): string {
-  switch (level) {
-    case 'high':
-      return 'High corroboration';
-    case 'moderate':
-      return 'Moderate support';
-    case 'limited':
-      return 'Limited support';
-    default:
-      return 'Developing';
-  }
 }
 
 function freshnessMeta(level?: string) {
@@ -143,11 +120,7 @@ export default function StoryMasthead({
         ? 'International wires'
         : 'Regional feed';
 
-  const fallbackStrength = strengthFallbackLabel(story.evidence_strength);
   const fresh = freshnessMeta(story.freshness);
-  const origDenominator = Math.max(originalCount + wireReprintCount, 1);
-  const origPct = Math.round((originalCount / origDenominator) * 100);
-  const wirePct = Math.max(0, 100 - origPct);
 
   return (
     <header id="top" className="border-b border-[var(--border)] pb-8 sm:pb-10">
@@ -193,21 +166,16 @@ export default function StoryMasthead({
           </ol>
         </nav>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {story.categories.slice(0, 2).map((cat) => (
-            <CategoryPill key={cat} label={cat} href={`/${cat}`} size="xs" />
-          ))}
-          <time
-            dateTime={firstSeen.toISOString()}
-            className="font-data text-[11.5px] text-[var(--foreground-subtle)]"
-          >
-            {firstSeen.toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
-            })}
-          </time>
-        </div>
+        <time
+          dateTime={firstSeen.toISOString()}
+          className="font-data text-[11.5px] text-[var(--foreground-subtle)]"
+        >
+          {firstSeen.toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          })}
+        </time>
       </div>
 
       {/* Editorial headline with clip-up RevealLine */}
@@ -261,26 +229,17 @@ export default function StoryMasthead({
                 </strong>
               </span>
             )}
-            {showSyndication ? (
+            {showSyndication && (
               <span className="tabular-nums text-[var(--foreground-subtle)]">
                 {'· '}
                 {originalCount} original · {wireReprintCount} wire{' '}
                 {wireReprintCount === 1 ? 'reprint' : 'reprints'} collapsed
               </span>
-            ) : (
-              outlets >= 2 && (
-                <span className="tabular-nums text-[var(--foreground-subtle)]">
-                  {'· '}
-                  {originalCount} original {originalCount === 1 ? 'origin' : 'origins'} · 0 wire reprints
-                </span>
-              )
             )}
-            {story.source_count > outlets && (
-              <span className="tabular-nums text-[var(--foreground-subtle)]">
-                {'· '}
-                {story.source_count} articles
-              </span>
-            )}
+            <span className="tabular-nums text-[var(--foreground-subtle)]" suppressHydrationWarning>
+              {'· '}
+              {fresh.label} · Updated {relativeTime(new Date(story.last_updated_at))}
+            </span>
           </p>
 
           {videoOutlets > 0 && (
@@ -295,7 +254,7 @@ export default function StoryMasthead({
         </div>
       </div>
 
-      {/* Primary Dossier Action Row: Listen, Ask, Share, Cryptographic Proof, .md, Export */}
+      {/* Primary Dossier Action Row — calm, single-priority controls */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <StoryAudioTrigger label="Listen to brief" />
@@ -314,136 +273,20 @@ export default function StoryMasthead({
             align="left"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <VerificationReceiptTrigger
-            receipt={story.verification_receipt}
-            slug={story.slug}
-            title={story.title}
-            compact
-          />
-          <a
-            href={`/story/${story.slug}.md`}
-            title={`Open citation-ready Markdown dossier (/story/${story.slug}.md)`}
-            aria-label="Open Markdown dossier"
-            className="font-data inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-elevated)]/70 px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--foreground-muted)] transition-[color,border-color] duration-150 hover:border-[var(--foreground)] hover:text-[var(--foreground)]"
-          >
-            .md
-          </a>
+        <div className="flex flex-wrap items-center gap-3">
           <DossierExport story={story} className="hidden sm:inline-flex" />
           <Link
             href={`/verify?q=${encodeURIComponent(story.title)}`}
             data-cursor="verify"
-            className="font-data inline-flex items-center gap-1 text-[11px] font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--verified-teal)]"
+            className="text-[12.5px] font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
           >
-            <span>Verify claim</span>
-            <span aria-hidden="true">→</span>
+            Verify claim
           </Link>
         </div>
       </div>
 
-      {/* Broadsheet Evidence Telemetry Strip — four hairline-separated audit signals */}
-      <dl
-        aria-label="Evidence telemetry"
-        className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3.5 border-y border-[var(--border)] py-3 sm:grid-cols-4"
-      >
-        <div>
-          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            {story.epistemic ? 'Newsroom agreement' : 'Evidence strength'}
-          </dt>
-          <dd className="mt-1.5">
-            {story.epistemic ? (
-              <EpistemicGauge
-                opinion={story.epistemic}
-                variant="compact"
-                className="w-full max-w-[12rem]"
-              />
-            ) : (
-              <div>
-                <span className="font-data block text-[12.5px] font-semibold text-[var(--foreground)]">
-                  {fallbackStrength}
-                </span>
-                <span className="font-data block text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                  {originalCount} independent {originalCount === 1 ? 'desk' : 'desks'}
-                </span>
-              </div>
-            )}
-          </dd>
-        </div>
-
-        <div>
-          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            Original reporting
-          </dt>
-          <dd className="mt-1">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-data text-[12.5px] font-semibold tabular-nums text-[var(--foreground)]">
-                {originalCount} original
-                {wireReprintCount > 0 ? ` · ${wireReprintCount} wire` : ''}
-              </span>
-              <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                {origPct}%
-              </span>
-            </div>
-            <div
-              className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
-              role="img"
-              aria-label={`${originalCount} original reporting desks (${origPct}%), ${wireReprintCount} wire reprints (${wirePct}%)`}
-            >
-              <div
-                style={{ width: `${origPct}%`, backgroundColor: 'var(--verified-teal)' }}
-                className="h-full"
-              />
-              {wireReprintCount > 0 && (
-                <div
-                  style={{ width: `${wirePct}%`, backgroundColor: 'var(--signal-amber)' }}
-                  className="h-full"
-                />
-              )}
-            </div>
-          </dd>
-        </div>
-
-        <div>
-          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            Geographic reach
-          </dt>
-          <dd className="mt-1">
-            <span className="font-data block text-[12.5px] font-semibold tabular-nums text-[var(--foreground)]">
-              {regionCount > 0
-                ? `${regionCount} ${regionCount === 1 ? 'region' : 'regions'}`
-                : 'Global wire'}
-            </span>
-            <span className="font-data block truncate text-[10.5px] text-[var(--foreground-subtle)]">
-              {regionSummary}
-            </span>
-          </dd>
-        </div>
-
-        <div>
-          <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            Freshness
-          </dt>
-          <dd className="mt-1">
-            <span className="font-data inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--foreground)]">
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: fresh.color }}
-                aria-hidden="true"
-              />
-              {fresh.label}
-            </span>
-            <span
-              className="font-data block truncate text-[10.5px] text-[var(--foreground-subtle)]"
-              suppressHydrationWarning
-            >
-              Updated {relativeTime(new Date(story.last_updated_at))}
-            </span>
-          </dd>
-        </div>
-      </dl>
-
-      {/* Corroboration trajectory rail mounted directly under telemetry */}
-      {afterTelemetry && <div className="mt-3">{afterTelemetry}</div>}
+      {/* Corroboration trajectory rail mounted cleanly beneath actions */}
+      {afterTelemetry && <div className="mt-4 border-t border-[var(--border)] pt-3">{afterTelemetry}</div>}
 
       {/* Calibrated Lead Visual — multi-newsroom photograph cascade OR darkroom dossier plate */}
       <StoryLeadVisual

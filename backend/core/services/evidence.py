@@ -23,6 +23,7 @@ database or breaking any existing Ultra News MCP / REST contract:
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 from collections import Counter, defaultdict
@@ -398,7 +399,10 @@ def classify_article_evidence(
     is_retracted = bool(_article_field(art, "is_retracted", False)) or cascade_role == "retracted"
 
     # 1. Evidence class
-    if src["source_type"] == "primary":
+    is_fact_check_refutation = bool(_article_field(art, "is_fact_check_refutation", False))
+    if is_fact_check_refutation or src["source_role"] == "fact_check":
+        evidence_class = "fact_check"
+    elif src["source_type"] == "primary":
         evidence_class = "primary" if _PRIMARY_DOC_RE.search(combined) else "official_statement"
     elif is_syndicated:
         evidence_class = "wire_reprint"
@@ -409,26 +413,40 @@ def classify_article_evidence(
     else:
         evidence_class = "secondary_reporting"
 
-    # 2. Token overlap and stance (using V7 scoped contradiction detection so
-    #    narrative idioms like "denied charges" or "rejected proposal" never
-    #    falsely trigger `contradicts`).
+    # 2. Token + lightweight stem overlap and stance (using V7 scoped
+    #    contradiction detection so narrative idioms like "denied charges" or
+    #    "rejected proposal" never falsely trigger `contradicts`).
+    from core.services.live_verify import _stem_lite
+
     claim_tokens = _tokenize(claim_text)
     art_tokens = _tokenize(combined)
-    overlap = len(claim_tokens & art_tokens)
+    exact_overlap = len(claim_tokens & art_tokens)
+    stem_overlap = len({_stem_lite(t) for t in claim_tokens} & {_stem_lite(t) for t in art_tokens})
+    overlap = max(exact_overlap, stem_overlap)
     overlap_ratio = overlap / max(len(claim_tokens), 1)
 
     has_attribution = bool(_ATTRIBUTION_RE.search(combined))
     scoped_conflict = analyze_scoped_contradiction(claim_text, title, excerpt)
 
+    adjudicated_stance = str(_article_field(art, "adjudicated_stance", "") or "").strip().lower()
+    adjudicated_rationale = str(_article_field(art, "adjudicated_rationale", "") or "").strip()
+
     if is_retracted:
         stance = "unclear"
         rationale = "Article was retracted by the publisher and carries zero corroboration weight."
-    elif is_contradicted or scoped_conflict.is_contradiction:
+    elif adjudicated_stance in ("supports", "contradicts", "attributes", "contextualises"):
+        stance = adjudicated_stance
+        rationale = adjudicated_rationale or f"Verified reporting from {src['name']}."
+    elif is_fact_check_refutation or is_contradicted or scoped_conflict.is_contradiction:
         stance = "contradicts"
         rationale = (
-            scoped_conflict.reason
-            if scoped_conflict.is_contradiction
-            else "Article disputes, denies, or contradicts elements of the claim."
+            f"Fact-check from {src['name']} refutes or challenges this claim."
+            if is_fact_check_refutation
+            else (
+                scoped_conflict.reason
+                if scoped_conflict.is_contradiction
+                else "Article disputes, denies, or contradicts elements of the claim."
+            )
         )
     elif evidence_class == "official_statement":
         stance = "attributes"
@@ -446,7 +464,7 @@ def classify_article_evidence(
     ) and not _FIRSTHAND_RE.search(combined):
         stance = "attributes"
         rationale = "Report attributes the assertion to officials or third parties rather than independent verification."
-    elif explicit_support or overlap_ratio >= 0.30 or overlap >= 3:
+    elif explicit_support or overlap_ratio >= 0.28 or overlap >= 3:
         if evidence_class == "expert_analysis":
             stance = "contextualises"
             rationale = "Provides analytical context on the claim."
@@ -466,7 +484,7 @@ def classify_article_evidence(
         rationale = "Insufficient textual overlap in excerpt to establish stance."
 
     # 3. Directness
-    if evidence_class in ("primary", "firsthand_reporting") and stance in ("supports", "contradicts"):
+    if evidence_class in ("primary", "firsthand_reporting", "fact_check") and stance in ("supports", "contradicts"):
         directness = "direct"
     elif stance in ("contextualises", "unclear"):
         directness = "inferred"
@@ -475,9 +493,12 @@ def classify_article_evidence(
 
     pub_dt = _article_field(art, "published_date", None)
     upd_dt = _article_field(art, "source_updated_at", None)
+    provenance = str(_article_field(art, "provenance", "") or "wire_archive")
+    story_slug = _article_field(art, "story_slug", None)
 
     return {
         "article_id": _article_field(art, "id", None),
+        "title": title,
         "outlet": src["name"],
         "publisher_domain": src["publisher_domain"] or src["name"],
         "parent_organization": src["parent_organization"],
@@ -500,6 +521,8 @@ def classify_article_evidence(
         "is_syndicated": is_syndicated,
         "wire_credit": wire_credit or None,
         "independence_group_id": resolve_independence_group(art),
+        "provenance": provenance,
+        "story_slug": story_slug,
         "span_excerpt": _best_matching_sentence(combined, claim_tokens, max_len=360),
         "rationale": rationale,
     }
@@ -1270,7 +1293,8 @@ def verify_claim_atomic(
     sensitive = classify_sensitive_claim(claim_text)
     claim_id = _claim_hash(claim_text)
 
-    if not lead or not verified:
+    has_live_articles = bool(matched_articles)
+    if (not lead or not verified) and not has_live_articles:
         vacuous_epistemic = compute_epistemic_opinion([])
         sub_claims_unseen = [
             {
@@ -1310,8 +1334,8 @@ def verify_claim_atomic(
             coverage_health=health,
         )
         limitations = [
-            "No verified matching story cluster found in Ultra News's monitored feeds.",
-            "not_seen_on_wire indicates absence from the monitored corpus, NOT that the claim is false.",
+            "No matching independent newsroom coverage found in Ultra News's wire or live scan.",
+            "not_seen_on_wire indicates absence of observed reporting, NOT that the claim is false.",
         ]
         if health.get("sources_incomplete") and health.get("coverage_note"):
             limitations.append(health["coverage_note"])
@@ -1324,8 +1348,8 @@ def verify_claim_atomic(
             "sensitive_category": sensitive or None,
             "sources_incomplete": bool(health.get("sources_incomplete", False)),
             "note": (
-                "No verified matching story cluster found in the ingested wire corpus. "
-                "This reflects absence from monitored sources, not proof that the claim is false."
+                "No matching independent reporting found in Ultra News's wire archive or live newsroom scan. "
+                "This reflects absence of coverage, not proof that the claim is false."
             ),
             "syndication_warning": None,
             "sub_claims": sub_claims_unseen,
@@ -1335,9 +1359,31 @@ def verify_claim_atomic(
             "methodology_version": METHODOLOGY_VERSION,
         }
 
-    ind = int(lead.get("independent_count") or 0)
-    orig = min(int(lead.get("original_reporting_count", ind)), ind)
-    wire_reprints = max(ind - orig, 0)
+    # Derive publisher & independent-origin counts from matched_articles when
+    # live newsroom coverage is present (or from lead story when articles are absent).
+    if matched_articles:
+        all_pubs: set[str] = set()
+        orig_groups: set[str] = set()
+        reprint_count = 0
+        for art in matched_articles:
+            src_info = _article_source_info(art)
+            pub_key = (src_info["publisher_domain"] or src_info["name"]).lower()
+            all_pubs.add(pub_key)
+            if bool(_article_field(art, "is_syndicated", False)):
+                reprint_count += 1
+            else:
+                orig_groups.add(resolve_independence_group(art))
+        art_ind = len(all_pubs)
+        art_orig = len(orig_groups)
+        lead_ind = int(lead.get("independent_count") or 0) if (lead and verified) else 0
+        lead_orig = min(int(lead.get("original_reporting_count", lead_ind)), lead_ind) if (lead and verified) else 0
+        ind = max(art_ind, lead_ind)
+        orig = min(max(art_orig, lead_orig), ind)
+        wire_reprints = max(reprint_count, ind - orig)
+    else:
+        ind = int(lead.get("independent_count") or 0) if lead else 0
+        orig = min(int(lead.get("original_reporting_count", ind)), ind) if lead else 0
+        wire_reprints = max(ind - orig, 0)
 
     # Evaluate each atomic sub-claim against matched articles when available.
     sub_results: list[dict[str, Any]] = []
@@ -1362,7 +1408,7 @@ def verify_claim_atomic(
                 "uncertainty": assessed["uncertainty"],
                 "conflict_k": assessed["conflict_k"],
                 "effective_origins": assessed["effective_origins"],
-                "evidence_sample": relevant[:4],
+                "evidence_sample": relevant[:6],
             })
     else:
         # Cluster-level evaluation respecting original reporting count
@@ -1397,6 +1443,59 @@ def verify_claim_atomic(
                 "effective_origins": synth_ep["effective_origins"],
             })
 
+    # If articles were passed in from live scan but NONE actually supported/contradicted/attributed
+    # any sub-claim (all mentions/unclear), stay epistemically honest: `not_seen_on_wire`.
+    if (
+        matched_articles
+        and not (lead and verified)
+        and all(s["expanded_status"] == "not_seen_on_wire" for s in sub_results)
+    ):
+        vacuous_epistemic = compute_epistemic_opinion([])
+        receipt = build_verification_receipt(
+            subject_type="claim",
+            subject_id=claim_id,
+            title=claim_text[:240],
+            story_slug=None,
+            epistemic=vacuous_epistemic,
+            articles=[],
+            claims=[
+                {
+                    "claim_hash": _claim_hash(sc["text"]),
+                    "claim_text": sc["text"],
+                    "status": "not_seen_on_wire",
+                    "expanded_status": "not_seen_on_wire",
+                    "belief": 0.0,
+                    "disbelief": 0.0,
+                    "uncertainty": 1.0,
+                    "conflict_k": 0.0,
+                }
+                for sc in sub_results
+            ],
+            coverage_health=health,
+        )
+        return {
+            "verdict": "not_seen_on_wire",
+            "expanded_status": "not_seen_on_wire",
+            "evidence_strength": "insufficient",
+            "coverage_completeness": health.get("coverage_completeness", "partial"),
+            "freshness": "unknown",
+            "sensitive_category": sensitive or None,
+            "sources_incomplete": bool(health.get("sources_incomplete", False)),
+            "note": (
+                "No direct corroborating or contradicting reporting matched this claim in the wire or live scan. "
+                "Absence of coverage is not proof that the claim is false."
+            ),
+            "syndication_warning": None,
+            "sub_claims": sub_results,
+            "epistemic": vacuous_epistemic,
+            "verification_receipt": receipt,
+            "limitations": [
+                "No independent newsroom reporting directly confirmed or refuted this claim.",
+                "not_seen_on_wire indicates absence of observed reporting, NOT that the claim is false.",
+            ],
+            "methodology_version": METHODOLOGY_VERSION,
+        }
+
     # Compute overall Subjective Logic epistemic summary for this claim check.
     if matched_articles:
         if len(sub_epistemics) == 1:
@@ -1408,7 +1507,7 @@ def verify_claim_atomic(
             max_sub_k = max((float(ep.get("conflict_k", 0.0) or 0.0) for ep in sub_epistemics), default=0.0)
             if max_sub_k > float(overall_epistemic.get("conflict_k", 0.0) or 0.0):
                 overall_epistemic = {**overall_epistemic, "conflict_k": round(max_sub_k, 4)}
-    elif isinstance(lead.get("epistemic"), dict):
+    elif lead and isinstance(lead.get("epistemic"), dict):
         overall_epistemic = lead["epistemic"]
     else:
         overall_epistemic = sub_epistemics[0] if sub_epistemics else compute_epistemic_opinion([])
@@ -1421,6 +1520,8 @@ def verify_claim_atomic(
             effective_origins = 1
         elif ev_orig > 0:
             effective_origins = min(orig, ev_orig) if orig else ev_orig
+        else:
+            effective_origins = 0
 
     if effective_origins >= 3:
         verdict_label = "corroborated"
@@ -1461,17 +1562,28 @@ def verify_claim_atomic(
         evidence_strength = "limited"
 
     freshness = "unknown"
-    last_upd = lead.get("last_updated_at")
+    last_upd = lead.get("last_updated_at") if lead else None
     if isinstance(last_upd, str):
         try:
             freshness = compute_freshness(datetime.fromisoformat(last_upd.replace("Z", "+00:00")))
         except ValueError:
             freshness = "unknown"
+    elif matched_articles:
+        latest_dt = None
+        for art in matched_articles:
+            dt = _article_field(art, "published_date", None)
+            if isinstance(dt, str):
+                with contextlib.suppress(ValueError):
+                    dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+            if isinstance(dt, datetime) and (latest_dt is None or dt > latest_dt):
+                latest_dt = dt
+        if latest_dt is not None:
+            freshness = compute_freshness(latest_dt)
 
     syndication_warning = (
         f"Syndication notice: only {orig} of {ind} publishers contributed original reporting; "
         f"the remaining {wire_reprints} appear to carry wire reprints and are counted as one reporting origin."
-        if orig < ind else None
+        if wire_reprints > 0 and orig < ind else None
     )
 
     limitations: list[str] = []
@@ -1489,7 +1601,7 @@ def verify_claim_atomic(
         limitations.append("Coverage reflects attributed/official assertions without independent verification.")
 
     note = (
-        f"Matched cluster carries {ind} publisher(s) across {orig} independent reporting origin(s) "
+        f"Matched reporting across {ind} publisher(s) and {orig} independent reporting origin(s) "
         f"({wire_reprints} wire reprint(s)). "
         "Corroboration measures independent newsroom agreement, not absolute truth."
     )
@@ -1515,7 +1627,7 @@ def verify_claim_atomic(
         subject_type="claim",
         subject_id=claim_id,
         title=claim_text[:240],
-        story_slug=lead.get("slug"),
+        story_slug=lead.get("slug") if lead else None,
         epistemic=overall_epistemic,
         articles=receipt_articles,
         claims=[

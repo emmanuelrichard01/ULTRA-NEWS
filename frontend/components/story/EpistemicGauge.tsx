@@ -495,10 +495,10 @@ export function EpistemicGauge({
       {hasConflict && (
         <div
           role="note"
-          className={`mt-3 rounded-[10px] border-l-2 py-2.5 pl-3 pr-3 text-[12.5px] leading-[1.5] ${
+          className={`mt-3 rounded-[10px] border px-3 py-2.5 text-[12.5px] leading-[1.5] ${
             highConflict
-              ? 'border-[var(--wire-red)] bg-[var(--wire-red)]/[0.06]'
-              : 'border-[var(--signal-amber)] bg-[var(--signal-amber)]/[0.07]'
+              ? 'border-[var(--wire-red)]/35 bg-[var(--wire-red)]/[0.06]'
+              : 'border-[var(--signal-amber)]/35 bg-[var(--signal-amber)]/[0.07]'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">

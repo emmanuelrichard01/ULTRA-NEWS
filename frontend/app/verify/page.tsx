@@ -1,16 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { RevealLine } from '@/components/EditorialMotion';
-import { ArrowRight } from '@/components/icons';
 import VerifyWorkbench from '@/components/VerifyWorkbench';
 import { fetchBriefing } from '@/lib/api';
-import { CATEGORY_MAP } from '@/lib/types';
 
 export const metadata: Metadata = {
   title: 'Verify a Claim',
   description:
-    'Check any headline or compound claim against Ultra News’s independent reporting graph — wire reprints collapsed, primary assertions separated, absence never marked false.',
+    'Check any headline, factual claim, or news article URL against Ultra News and independent newsrooms worldwide — wire reprints collapsed, absence never marked false.',
   alternates: { canonical: '/verify' },
 };
 
@@ -20,63 +17,40 @@ export default async function VerifyPage() {
   const briefing = await fetchBriefing();
   const topStory = briefing?.items?.[0];
   const secondStory = briefing?.items?.[1];
-  const secondBeat = secondStory?.categories?.[0]
-    ? CATEGORY_MAP[secondStory.categories[0]]?.displayName
-    : null;
 
   const examples = [
-    ...(topStory
-      ? [{ label: 'Live lead story', claim: topStory.title }]
-      : []),
-    ...(secondStory
-      ? [
-          {
-            label: secondBeat ? `Live · ${secondBeat}` : 'Live wire dispatch',
-            claim: secondStory.title,
-          },
-        ]
-      : []),
+    ...(topStory ? [{ label: 'Lead wire story', claim: topStory.title }] : []),
+    ...(secondStory ? [{ label: 'Developing report', claim: secondStory.title }] : []),
     {
-      label: 'Compound claim test',
-      claim: topStory
-        ? `${topStory.title} while global regulators announced an immediate emergency ban`
-        : 'Central bank raised benchmark interest rates while unemployment fell to a record low',
+      label: 'Global check',
+      claim: 'Nigeria inflation rate slows',
     },
     {
-      label: 'Epistemic test (unobserved)',
+      label: 'Unobserved test',
       claim: 'Antarctica ratified a bilateral customs union with Mars in 2026',
     },
   ];
 
   return (
-    <div className="svh-stage mx-auto flex max-w-5xl flex-col pb-20">
-      <header className="border-b border-[var(--border)] pb-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
-              <RevealLine immediate>Verify a claim.</RevealLine>
-            </h1>
-            <p className="text-body-md mt-2.5 max-w-xl text-[var(--foreground-muted)]">
-              Splits compound headlines into atomic propositions, collapses wire reprints, and
-              separates corroboration strength from freshness.
-            </p>
-          </div>
-          <p className="font-data shrink-0 text-[11px] text-[var(--foreground-subtle)] lg:text-right">
-            Absence returns <code className="text-[var(--foreground-muted)]">not_seen_on_wire</code> — never “false”.{' '}
-            <Link
-              href="/methodology"
-              className="group inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
-            >
-              Methodology
-              <ArrowRight size={11} className="nudge-arrow" />
-            </Link>
-          </p>
-        </div>
+    <div className="mx-auto max-w-4xl pb-24">
+      <header className="pb-6">
+        <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
+          Verify a claim.
+        </h1>
+        <p className="mt-2.5 max-w-[60ch] text-[15.5px] leading-[1.55] text-[var(--foreground-muted)]">
+          Paste any headline, claim, or article link. Ultra News checks its wire and sweeps
+          independent newsrooms worldwide, collapsing wire reprints so copies never look like
+          confirmation.{' '}
+          <Link
+            href="/methodology"
+            className="text-[var(--foreground)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:text-[var(--accent)]"
+          >
+            How it works
+          </Link>
+        </p>
       </header>
 
       <VerifyWorkbench examples={examples} />
     </div>
   );
 }
-
-

@@ -80,26 +80,32 @@ export default async function MethodologyPage() {
             <h1 className="text-display-2xl font-display text-balance text-[var(--foreground)]">
               <RevealLine immediate>How evidence is weighed.</RevealLine>
             </h1>
-            <p className="text-body-lg measure mt-4 text-[var(--foreground-muted)]">
-              Ultra News never assigns opaque truth percentages. Across 103 live feeds and 95
-              independent desks in 34 jurisdictions, every corroboration count, Subjective Logic
-              opinion <code className="font-data text-[14px]">(b, d, u, K)</code>, framing diff, and
-              signed verification receipt follows deterministic rules published openly below (
-              {method?.methodology_version ?? 'evidence-graph-v7'}).
+            <p className="text-body-lg measure mt-3 text-[var(--foreground-muted)]">
+              Every corroboration count, evidence score, framing comparison, and signed verification
+              receipt follows open, deterministic rules across our monitored newsrooms.
             </p>
-            <div className="mt-6 flex flex-wrap gap-2">
+            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2.5">
               <Link href="/verify" className="pill pill-solid group">
                 Verify a claim
                 <ArrowRight size={13} className="nudge-arrow" />
               </Link>
-              <Link href="/track-record" className="pill pill-outline">
-                Public track record
+              <Link
+                href="/track-record"
+                className="text-[13px] font-medium text-[var(--foreground-muted)] underline-offset-4 transition-colors hover:text-[var(--foreground)] hover:underline"
+              >
+                Track record
               </Link>
-              <Link href="/sources" className="pill pill-outline">
-                Source transparency
+              <Link
+                href="/sources"
+                className="text-[13px] font-medium text-[var(--foreground-muted)] underline-offset-4 transition-colors hover:text-[var(--foreground)] hover:underline"
+              >
+                Sources
               </Link>
-              <Link href="/corrections" className="pill pill-outline">
-                Corrections ledger
+              <Link
+                href="/corrections"
+                className="text-[13px] font-medium text-[var(--foreground-muted)] underline-offset-4 transition-colors hover:text-[var(--foreground)] hover:underline"
+              >
+                Corrections
               </Link>
             </div>
           </div>

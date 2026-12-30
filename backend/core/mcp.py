@@ -205,11 +205,12 @@ TOOLS: list[dict[str, Any]] = [
         "name": "check_claim_corroboration",
         "title": "Check Claim Corroboration",
         "description": (
-            "Decompose and check how well a breaking headline or factual claim is corroborated "
-            "across independent reporting origins in the Wire Room. Returns a backward-compatible "
-            "status (corroborated | developing | single_source_unconfirmed | not_seen_on_wire), "
-            "expanded claim status, atomic sub-claim evaluations, evidence strength, coverage "
-            "completeness, syndication warning, and matched stories. Never treats not_seen_on_wire as false."
+            "Decompose and verify a breaking headline, factual claim, or news article URL "
+            "across independent reporting origins in Ultra News's Wire Room and live global "
+            "newsrooms. Returns a backward-compatible status (corroborated | developing | "
+            "single_source_unconfirmed | not_seen_on_wire), plain-English editorial summary, "
+            "per-source evidence ledger (with wire reprints collapsed), atomic sub-claims, "
+            "Subjective Logic opinion, and signed receipt. Never treats not_seen_on_wire as false."
         ),
         "inputSchema": {
             "type": "object",
@@ -218,13 +219,18 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "minLength": 3,
                     "maxLength": MAX_CLAIM_LEN,
-                    "description": "Headline or factual claim to check against clustered reporting.",
+                    "description": "Headline, factual claim, or news article URL to verify.",
                 },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 10,
                     "default": 5,
+                },
+                "live_search": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "When true, cross-checks live global newsrooms in addition to the local Wire Room archive.",
                 },
             },
             "required": ["claim"],
@@ -1365,24 +1371,57 @@ def _tool_get_story_dossier(raw_args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
+    import os
+
     from core.clustering import embed_text
     from core.event_verifier import verify_event_match
     from core.models import Source, Story
     from core.services.crypto_receipt import build_verification_receipt
     from core.services.epistemics import compute_epistemic_opinion, evaluate_story_epistemics
-    from core.services.evidence import _claim_hash, get_coverage_health, verify_claim_atomic
+    from core.services.evidence import (
+        _claim_hash,
+        classify_article_evidence,
+        get_coverage_health,
+        resolve_independence_group,
+        verify_claim_atomic,
+    )
+    from core.services.live_verify import (
+        _content_tokens,
+        _extract_named_entities,
+        _relevance_score,
+        _stem_lite,
+        adjudicate_claim_with_llm,
+        build_deterministic_summary,
+        extract_claim_from_input,
+        fetch_live_newsroom_articles,
+    )
     from core.services.retrieval import retrieve_stories
 
     args = _ensure_dict(raw_args)
-    _reject_unknown_keys(args, {"claim", "limit"})
-    claim = _validated_str(args, "claim", required=True, min_len=3, max_len=MAX_CLAIM_LEN) or ""
+    _reject_unknown_keys(args, {"claim", "limit", "live_search"})
+    raw_claim = _validated_str(args, "claim", required=True, min_len=3, max_len=MAX_CLAIM_LEN) or ""
     limit = _bounded_int(args, "limit", default=5, minimum=1, maximum=10) or 5
+    live_search = args.get("live_search", True)
+    if not isinstance(live_search, bool):
+        raise MCPValidationError("'live_search' must be a boolean.")
 
+    # 1. Normalize pasted headline or extract headline from a pasted news URL.
+    extracted = extract_claim_from_input(raw_claim)
+    claim = extracted["claim"] or raw_claim
+    extracted_from_url = extracted["extracted_from_url"]
+
+    claim_tokens = _content_tokens(claim)
+    claim_stems = {_stem_lite(t) for t in claim_tokens}
+    claim_entities = _extract_named_entities(claim)
+
+    # 2. Local Wire Room retrieval (calibrated for claim/paraphrase recall rather
+    #    than strict article-deduplication clustering thresholds).
     matched_rows: list[dict[str, Any]] = []
+    verified_story_objs: list[Any] = []
     lead_story_obj = None
     vec = embed_text(claim)
     if vec is not None:
-        candidates = retrieve_stories(vec, limit=max(limit * 2, 8), query=claim)
+        candidates = retrieve_stories(vec, limit=max(limit * 3, 12), query=claim)
         by_id = {
             s.id: s
             for s in (
@@ -1398,19 +1437,38 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
             verdict = verify_event_match(
                 claim, story.title, cand.similarity, excerpt_b=story.summary or ""
             )
-            if verdict.matched or cand.similarity >= 0.72:
+            # Claim-aware relevance check across story title + summary + top headlines
+            # so short or paraphrased claims ("US strikes Cuba") match their dossier.
+            headline_blob = " ".join(h for _, h in (cand.headlines or [])[:4])
+            rel_ok, rel_score = _relevance_score(
+                claim_tokens,
+                claim_stems,
+                claim_entities,
+                f"{story.title} {headline_blob}",
+                story.summary or "",
+            )
+            claim_matched = bool(
+                verdict.matched
+                or (rel_ok and (cand.similarity >= 0.56 or rel_score >= 0.52))
+                or (cand.similarity >= 0.72 and rel_score >= 0.30)
+            )
+            if claim_matched or cand.similarity >= 0.65:
                 row = _story_summary_dict(story)
                 row["raw_similarity"] = round(cand.similarity, 4)
-                row["verified_event_match"] = verdict.matched
-                row["verification_stage"] = verdict.stage
+                row["verified_event_match"] = claim_matched
+                row["verification_stage"] = (
+                    verdict.stage if verdict.matched else ("claim_semantic_match" if claim_matched else verdict.stage)
+                )
                 row["outlets"] = cand.outlets[:6]
                 matched_rows.append(row)
-                if verdict.matched and lead_story_obj is None:
-                    lead_story_obj = story
+                if claim_matched:
+                    verified_story_objs.append(story)
+                    if lead_story_obj is None:
+                        lead_story_obj = story
                 if len(matched_rows) >= limit:
                     break
     else:
-        words = [w for w in claim.split() if len(w) > 3][:4]
+        words = [w for w in claim_tokens if len(w) > 3][:4] or [w for w in claim.split() if len(w) > 3][:4]
         qs = Story.objects.defer(
             "embedding", "ai_summary", "cascade_dag", "framing_matrix"
         ).prefetch_related("categories")
@@ -1419,18 +1477,101 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         for story in qs.order_by("-independent_count", "-first_seen_at")[:limit]:
             row = _story_summary_dict(story)
             row["verified_event_match"] = True
+            row["verification_stage"] = "lexical_title_match"
             matched_rows.append(row)
+            verified_story_objs.append(story)
             if lead_story_obj is None:
                 lead_story_obj = story
 
-    lead_articles = None
-    if lead_story_obj is not None:
-        lead_articles = list(
-            lead_story_obj.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
+    # 3. Collect local Wire Room articles from top matching clusters.
+    wire_article_dicts: list[dict[str, Any]] = []
+    wire_domains: set[str] = set()
+    wire_origin_groups: set[str] = set()
+    for s_obj in verified_story_objs[:2]:
+        arts = list(
+            s_obj.articles.filter(source__trust_tier=Source.TrustTier.AUTO_PUBLISH)
             .select_related("source")
             .defer("content", "embedding", "search_vector")
-            .order_by("published_date", "id")[:20]
+            .order_by("published_date", "id")[:16]
         )
+        for art in arts:
+            pub_dom = (art.source.publisher_domain or art.source.independence_key or art.source.name).lower()
+            if pub_dom in wire_domains:
+                continue
+            wire_domains.add(pub_dom)
+            gid = resolve_independence_group(art)
+            if not art.is_syndicated:
+                wire_origin_groups.add(gid)
+            wire_article_dicts.append({
+                "id": art.id,
+                "title": art.title,
+                "excerpt": art.excerpt or "",
+                "url": art.url,
+                "canonical_url": art.canonical_url or art.url,
+                "content_hash": getattr(art, "content_hash", "") or "",
+                "outlet": art.source.name,
+                "publisher_domain": pub_dom,
+                "parent_organization": art.source.parent_organization or "",
+                "source_type": art.source.source_type,
+                "source_role": getattr(art.source, "source_role", "major_newsroom"),
+                "region": art.source.region or "global",
+                "published_date": art.published_date,
+                "source_updated_at": art.source_updated_at,
+                "author": art.author or "",
+                "is_syndicated": art.is_syndicated,
+                "wire_credit": art.wire_credit or "",
+                "independence_group_id": gid,
+                "cascade_role": getattr(art, "cascade_role", "") or "",
+                "cascade_parent_id": getattr(art, "cascade_parent_id", None),
+                "is_retracted": bool(getattr(art, "is_retracted", False)),
+                "provenance": "wire_archive",
+                "story_slug": s_obj.slug,
+            })
+
+    # 4. Live Global Multi-Newsroom Sweep (Google News RSS + Bing fallback)
+    #    Cross-checks external newsrooms worldwide when `live_search=True`
+    #    (automatically skipped during offline pytest runs unless mocked).
+    allow_live_network = bool(live_search) and not bool(os.environ.get("PYTEST_CURRENT_TEST"))
+    live_scan = (
+        fetch_live_newsroom_articles(
+            claim,
+            existing_domains=wire_domains,
+            max_results=12,
+            allow_network=allow_live_network,
+        )
+        if live_search
+        else {"articles": [], "raw_scanned": 0, "collapsed_reprints": 0, "provider": "disabled", "cached": False}
+    )
+    live_articles: list[dict[str, Any]] = live_scan.get("articles") or []
+    live_origin_groups = {
+        a.get("independence_group_id")
+        for a in live_articles
+        if not a.get("is_syndicated") and a.get("independence_group_id")
+    } - wire_origin_groups
+
+    combined_articles: list[dict[str, Any]] = wire_article_dicts + live_articles
+
+    # 5. Optional Grounded LLM Adjudication (refines stances, filters noise,
+    #    writes crisp plain-English editorial summary; gracefully skips when keyless).
+    pre_classified = [classify_article_evidence(art, claim) for art in combined_articles]
+    llm_result = adjudicate_claim_with_llm(claim, pre_classified) if pre_classified else None
+
+    if llm_result:
+        verdicts_by_idx = llm_result.get("verdicts_by_index") or {}
+        filtered_articles: list[dict[str, Any]] = []
+        for idx, art in enumerate(combined_articles):
+            verdict_pair = verdicts_by_idx.get(idx)
+            if verdict_pair is not None:
+                st, rsn = verdict_pair
+                if st == "unrelated":
+                    continue
+                art = {
+                    **art,
+                    "adjudicated_stance": st,
+                    "adjudicated_rationale": rsn,
+                }
+            filtered_articles.append(art)
+        combined_articles = filtered_articles
 
     health = get_coverage_health()
     verified = [m for m in matched_rows if m.get("verified_event_match")]
@@ -1439,9 +1580,46 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
     assessment = verify_claim_atomic(
         claim,
         matched_rows,
-        matched_articles=lead_articles,
+        matched_articles=combined_articles if combined_articles else None,
         coverage_health=health,
     )
+
+    # Build deduplicated per-source evidence ledger for frontend & MCP consumers
+    evidence_sources: list[dict[str, Any]] = []
+    if combined_articles:
+        classified_final = [classify_article_evidence(art, claim) for art in combined_articles]
+        # Keep actionable sources first (supports, contradicts, attributes, contextualises)
+        stance_rank = {"contradicts": 0, "supports": 1, "attributes": 2, "contextualises": 3, "mentions": 4, "unclear": 5}
+        classified_final.sort(
+            key=lambda e: (
+                0 if not e.get("is_syndicated") else 1,
+                stance_rank.get(e.get("stance", "unclear"), 5),
+                0 if e.get("provenance") == "wire_archive" else 1,
+            )
+        )
+        evidence_sources = [
+            e for e in classified_final
+            if e.get("stance") in ("supports", "contradicts", "attributes", "contextualises")
+        ][:16]
+
+    collapsed_reprints_total = sum(1 for e in evidence_sources if e.get("is_syndicated")) + int(
+        live_scan.get("collapsed_reprints", 0) or 0
+    )
+
+    # Editorial summary: prefer grounded LLM summary when available, else crisp deterministic brief
+    if llm_result and llm_result.get("summary"):
+        editorial_summary = llm_result["summary"]
+        confirmed_points = llm_result.get("confirmed_points") or []
+        disputed_points = llm_result.get("disputed_points") or []
+    else:
+        editorial_summary, confirmed_points, disputed_points = build_deterministic_summary(
+            claim,
+            expanded_status=assessment["expanded_status"],
+            evidence_sources=evidence_sources,
+            wire_origins=len(wire_origin_groups),
+            live_origins=len(live_origin_groups),
+            collapsed_reprints=collapsed_reprints_total,
+        )
 
     now_iso = timezone.now().isoformat()
     if isinstance(assessment.get("epistemic"), dict) and isinstance(
@@ -1450,7 +1628,7 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         claim_epistemic = assessment["epistemic"]
         claim_receipt = assessment["verification_receipt"]
     else:
-        lead_art_dicts = project_articles_for_v7(lead_articles or [])
+        lead_art_dicts = project_articles_for_v7(combined_articles or [])
         if lead and verified and lead_art_dicts:
             claim_epistemic = evaluate_story_epistemics(
                 lead_story_obj,
@@ -1488,7 +1666,9 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         )
 
     return {
-        "claim": claim,
+        "claim": raw_claim,
+        "normalized_claim": claim,
+        "extracted_from_url": extracted_from_url,
         "generated_at": now_iso,
         "verdict": assessment["verdict"],
         "expanded_status": assessment["expanded_status"],
@@ -1497,9 +1677,23 @@ def _tool_check_claim_corroboration(raw_args: dict[str, Any]) -> dict[str, Any]:
         "freshness": assessment["freshness"],
         "sensitive_category": assessment["sensitive_category"],
         "sources_incomplete": assessment["sources_incomplete"],
+        "editorial_summary": editorial_summary,
+        "confirmed_points": confirmed_points,
+        "disputed_points": disputed_points,
         "note": assessment["note"],
         "syndication_warning": assessment["syndication_warning"],
         "sub_claims": assessment["sub_claims"],
+        "evidence_sources": evidence_sources,
+        "search_scope": {
+            "wire_matches_count": len(verified),
+            "wire_independent_origins": len(wire_origin_groups),
+            "live_articles_scanned": int(live_scan.get("raw_scanned", 0) or 0),
+            "live_independent_origins": len(live_origin_groups),
+            "collapsed_reprints": collapsed_reprints_total,
+            "live_scan_used": bool(live_search and live_scan.get("provider") not in ("disabled", "none")),
+            "live_provider": live_scan.get("provider", "none"),
+            "llm_adjudicated": bool(llm_result),
+        },
         "limitations": assessment["limitations"],
         "methodology_version": assessment["methodology_version"],
         "lead_match": lead,

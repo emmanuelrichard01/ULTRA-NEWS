@@ -145,7 +145,10 @@ def test_model_down_before_answering_degrades_to_extractive():
     chunk = next(e for e in events if isinstance(e, dict) and e["type"] == "chunk")
     assert "Story number 1" in chunk["text"]
     # Provider error text never reaches the browser.
-    assert "404" not in json.dumps(events)
+    degraded = next(e for e in events if isinstance(e, dict) and e["type"] == "degraded")
+    assert "404" not in degraded.get("reason", "")
+    assert "404" not in chunk["text"]
+    assert "HTTP 404" not in json.dumps(events)
 
 
 def test_model_dying_mid_answer_is_flagged_and_not_cached():

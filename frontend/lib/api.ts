@@ -366,12 +366,13 @@ export async function fetchBriefing(
 
 export async function verifyClaim(
   claim: string,
-  limit = 5
+  limit = 5,
+  liveSearch = true
 ): Promise<import('./types').ClaimVerificationResult> {
   const res = await fetch(`${BROWSER_API_URL}/api/v1/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ claim, limit }),
+    body: JSON.stringify({ claim, limit, live_search: liveSearch }),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
