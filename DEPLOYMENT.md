@@ -10,25 +10,26 @@
 
 ## 1. The `$0/month` Production Topology (Live Reference Architecture)
 
-Ultra News V7 runs with **zero paid infrastructure and zero disabled features** — including all 103 feeds, V6 4-stage event resolution, Subjective Logic `(b, d, u, K)`, Ed25519 receipts, Remote MCP `5.1.0`, Studio Broadcast Audio, coalesced SSE, and Wire Room v2 `/ask`:
+Ultra News V7 runs with **zero paid infrastructure and zero disabled features** — including all **261 multilingual feeds across 19 languages**, 3-plane Cloudflare Edge + Go `ingestd` + fixed-round-trip batch clustering, low-RAM `Xenova/multilingual-e5-small`, Subjective Logic `(b, d, u, K)`, Ed25519 receipts, Remote MCP `5.1.0`, Studio Broadcast Audio, coalesced SSE, and Wire Room v2 `/ask`:
 
 ```mermaid
 flowchart LR
-    GHA["GitHub Actions (Hourly :17, 7 GB RAM)"] -->|"Ingest, V6 Cluster, V7 Forensics"| NEON[("Neon Postgres 16 + pgvector (Frankfurt eu-central-1, 512 MB)")]
-    GHA -->|"Upload -16 LUFS MP3"| R2[("Cloudflare R2 ($0 Egress)")]
-    NEON -->|".defer() Projections"| KOYEB["Koyeb Free ASGI API (fra, 512 MB RAM, ~305 MB RSS)"]
-    KOYEB -->|"Origin Fill + SSE/Ask/MCP"| EDGE["Cloudflare Edge Shield Worker (300+ PoPs SWR + sub-1ms Verify)"]
+    CRON["Cloudflare Cron Dispatcher (10m)"] -.->|"workflow_dispatch"| GHA["GitHub Actions (Go ingestd + Batch Cluster, 7 GB RAM)"]
+    GHA -->|"Bulk unnest SQL + 384d E5 Vectors"| NEON[("Neon Postgres 16 + pgvector (Frankfurt eu-central-1, 512 MB)")]
+    GHA <-->|"Gzipped raw-docs/ + WebSub Inbox + -16 LUFS MP3"| R2[("Cloudflare R2 ($0 Egress)")]
+    NEON -->|".defer() Projections"| KOYEB["Koyeb Free ASGI API (fra, 512 MB RAM, ~365 MB Total RSS)"]
+    KOYEB -->|"Origin Fill + SSE/Ask/MCP"| EDGE["Cloudflare Edge Shield Worker (300+ PoPs SWR + WebSub + sub-1ms Verify)"]
     EDGE <-->|"R2 Snapshots / STALE-R2-FALLBACK"| R2
     EDGE -->|"API_URL (Server ISR)"| VERCEL["Vercel Next.js 16 App Router (Pure Static ISR)"]
 ```
 
 | Layer | Provider | Measured V7 Footprint | Why This Choice |
 | :--- | :--- | :--- | :--- |
-| **Frontend** | **Vercel** Free | 58/58 Static ISR routes | Global CDN, pure Static ISR (`revalidate = 60–300s`), `proxy.ts` Markdown negotiation. |
-| **Edge Shield & Storage** | **Cloudflare Workers + R2** Free | `<1 ms` edge Ed25519 verify · 5 R2 failover snapshots · 48h audio CDN | Cuts Neon Postgres egress by `>90%` (live measured: **`26.55 MB` = `0.52%`** of 5 GB cap) and serves `STALE-R2-FALLBACK` during cold starts. |
-| **API & MCP Server** | **Koyeb** Free (`fra`, 512 MB RAM) | `~292–305 MB` steady-state RSS (`WEB_CONCURRENCY=1`) | Co-located in Frankfurt with Neon; fits warmed `bge-small-en-v1.5` (`threads=2`) with `~200 MB` headroom. |
-| **Database** | **Neon** Free (`aws-eu-central-1`, 512 MB) | **`33.0 MB` / `512 MB` (6%)** disk · **`26.55 MB` / `5 GB` (0.52%)** egress | Postgres 16 + `pgvector` HNSW; cap-safe retention keeps live + indexes `< 290 MB` indefinitely. |
-| **Batch Compute** | **GitHub Actions** (`ubuntu-latest`) | 7 GB RAM, 4 vCPU, ~14 min full run (`--cluster-seconds 420`) | Heavy embedding, ONNX Cross-Encoder, Kokoro-82M TTS, and retention run off the 512 MB API host. |
+| **Frontend** | **Vercel** Free | Static ISR routes | Global CDN, pure Static ISR (`revalidate = 60–300s`), `proxy.ts` Markdown negotiation. |
+| **Edge Shield, Cron & R2** | **Cloudflare Workers + R2** Free | `<1 ms` edge Ed25519 verify · 10m Cron Dispatcher · WebSub push receiver · Private `raw-docs/` + 48h audio CDN | Cuts Neon Postgres egress by `>90%`, offloads raw HTML from Neon disk, and serves `STALE-R2-FALLBACK` during cold starts. |
+| **API & MCP Server** | **Koyeb** Free (`fra`, 512 MB RAM) | `~274 MB` model RSS (`~365 MB` total with `WEB_CONCURRENCY=1`) | Co-located in Frankfurt with Neon; fits SentencePiece + int8 ONNX `Xenova/multilingual-e5-small` (`threads=2`, no ORT arena) with `~145 MB` headroom. |
+| **Database** | **Neon** Free (`aws-eu-central-1`, 512 MB) | **`< 45 MB` / `512 MB`** disk · **`< 1%` / `5 GB`** egress | Postgres 16 + `pgvector` HNSW; lazy deep-fetch + R2 raw-doc offloading + cap-safe retention keep DB well under cap. |
+| **3-Plane Batch Compute** | **GitHub Actions** (`ubuntu-latest`) | 7 GB RAM, 4 vCPU, Go `ingestd` (`32x` HTTP/2) + `2.6` SQL q/article batch clustering | Fast 10m ingest (`ingest.yml`) decoupled from hourly editorial reconciliation, LLM judge, and audio (`pipeline.yml`). |
 | **LLM & TTS** | **Groq** / **Gemini** / **Keyless** | Optional (`LLM_PROVIDER=none` supported) | Keyless extractive fallback + local Apache-2.0 Kokoro-82M ONNX audio failover. |
 
 ### 1.1 Neon Postgres (`aws-eu-central-1`)
@@ -39,17 +40,20 @@ flowchart LR
 ### 1.2 Koyeb ASGI API (`fra`)
 - **Builder:** Dockerfile · **Work directory:** `backend` · **Instance:** Free (`512 MB`, `fra`) · **Port:** leave Koyeb default (`$PORT`).
 - **Health check path:** **`/api/v1/health/live`** *(always use `/health/live` for orchestrators — `/health` returns `503` on stale ingest, which restarting the container cannot fix)*.
-- **Critical memory invariant:** Keep `WEB_CONCURRENCY=1` (1 ASGI worker = `~305–349 MiB` RSS; 2 workers = `587 MiB` → OOM on 512 MB). The `BAAI/bge-small-en-v1.5` model is baked into the Docker image at build time and warmed at ASGI boot (`config/asgi.py`).
-- **Anti-sleep:** `.github/workflows/keepalive.yml` pings `/api/v1/health/live` every 15 minutes as a backstop; add a free 5-minute external monitor (UptimeRobot / Better Stack) on `/api/v1/health/live` (and an alert on `/api/v1/health`) so Koyeb's 60-minute idle sleep never triggers.
+- **Critical memory invariant:** Keep `WEB_CONCURRENCY=1` (1 ASGI worker = `~365 MiB` total RSS with SentencePiece + int8 ONNX `Xenova/multilingual-e5-small`; 2 workers would OOM on 512 MB). Both ONNX (`118 MB`) and SentencePiece (`5.1 MB`) artifacts are baked into the Docker image at build time and warmed at ASGI boot (`config/asgi.py`).
+- **Anti-sleep:** `workers/audio-cdn` runs a 5-minute Cloudflare Cron keepalive against `/api/v1/health/live` (backed up by `.github/workflows/keepalive.yml` every 15m) so Koyeb's 60-minute idle sleep never triggers.
 
-### 1.3 Cloudflare Edge Shield Worker (`workers/edge-shield/`) & R2 Audio CDN
+### 1.3 Cloudflare Workers (`edge-shield`, `audio-cdn`, `cron-dispatcher`) & R2
 - Create R2 bucket `ultra-news-audio` in your Cloudflare account.
-- Deploy Edge Shield:
+- Deploy all three Workers:
   ```bash
   npx wrangler deploy --config workers/edge-shield/wrangler.jsonc
+  npx wrangler deploy --config workers/audio-cdn/wrangler.jsonc
+  npx wrangler deploy --config workers/cron-dispatcher/wrangler.jsonc
   ```
-- Bindings (`wrangler.jsonc`): `SNAPSHOT_BUCKET -> ultra-news-audio`, `ORIGIN_URL -> https://<your-koyeb-app>.koyeb.app`, cron `*/10 * * * *`.
-- Edge Shield caches public read routes (`/api/v1/stories*`, `/api/v1/topics`, `/api/v1/briefing*`, `/api/v1/track-record`, `/api/v1/sources*`, `/api/v1/corrections`, `/api/v1/methodology*`, `/api/v1/.well-known/*`, `/api/v1/feeds/*`), forwards `X-Internal-Token` on cache MISS, bypasses `/api/v1/stream`, `/api/v1/ask`, `/api/v1/verify`, `POST /api/v1/mcp`, and `/api/v1/admin/*`, and verifies `POST /api/v1/receipts/verify` in `<1 ms` at the edge.
+- **Edge Shield (`workers/edge-shield/`):** Caches public read routes across 300+ PoPs, verifies `POST /api/v1/receipts/verify` in `<1 ms`, serves `STALE-R2-FALLBACK` cold failover, and accepts real-time publisher pushes at `GET/POST /webhooks/websub` into R2 `websub-inbox/`.
+- **Audio & Private RawDocs CDN (`workers/audio-cdn/`):** Serves public `-16 LUFS` MP3s (`HTTP 206`), strictly enforces `AUDIO_UPLOAD_TOKEN` bearer auth on private `raw-docs/` & `websub-inbox/` prefixes, and pings Koyeb `/api/v1/health/live` every 5 minutes.
+- **Cron Dispatcher (`workers/cron-dispatcher/`):** Runs every 10 minutes (`*/10 * * * *`), dispatching `pipeline.yml` at `:00` hourly and `ingest.yml` every 10 minutes (auto-switching to `skip_ingest=true` drain mode if `pending_clustering > 600`). Requires a fine-grained GitHub PAT (`Actions: Read and write`) stored as Worker secret `GITHUB_DISPATCH_TOKEN`.
 
 ### 1.4 Vercel Frontend (`frontend/`)
 - **Root directory:** `frontend` · **Framework:** Next.js 16.
@@ -60,12 +64,13 @@ flowchart LR
 ### 1.5 GitHub Actions Workflows (`.github/workflows/`)
 | Workflow | Schedule | Responsibilities |
 | :--- | :--- | :--- |
-| **`pipeline.yml`** | Hourly (`17 * * * *`) + `workflow_dispatch` | Migrations, 103-feed ingest (`<= 14d` freshness guard), V6 4-stage clustering (`--cluster-seconds 420`), V7 Cascade/Subjective Logic/Framing/Trajectory, brief synthesis (`--synthesize 4`), chaptered `-16 LUFS` studio audio (`--story-audio 8`), signed watchlist alerts, daily retention (`03:17 UTC`), and `db_report`. |
-| **`maintenance.yml`** | Daily (`17 4 * * *`) | Topic calibration, cap-safe retention + headroom-verified `VACUUM FULL` compaction (`--apply --compact`), Trust Graph refresh (`compute_trust`), source-health audit (`validate_sources`), and `db_report`. |
-| **`keepalive.yml`** | Every 15 min (`7,22,37,52 * * * *`) | Retried liveness ping against `API_URL/api/v1/health/live`. |
-| **`ci.yml`** | Push & PR to `main` | `ruff==0.16.1`, migration check, `554` zero-network pytest tests, V6 72-pair + 3-wave clustering benchmark, `13/13` strict editorial evals, and Next.js 16 typecheck/lint/build. |
+| **`ingest.yml`** | Every 10 min (CF Cron) / 20 min fallback + `workflow_dispatch` | Migrations + registry sync, Go `ingestd` (`32x` HTTP/2 across 261 due feeds + WebSub R2 inbox drain), fixed-round-trip multilingual batch clustering (`2.6` q/article, no slow LLM calls), lazy R2 deep-fetch for promoted/primary stories, and momentum refresh. |
+| **`pipeline.yml`** | Hourly (`:00` via CF Cron / `:17` fallback) + `workflow_dispatch` (supports `reembed_days`) | Full editorial pass: Go `ingestd`, V6 4-stage clustering with Stage-3 LLM judge & cluster reconciliation, V7 Cascade/Subjective Logic/Framing/Trajectory, brief synthesis (`--synthesize 6`), chaptered `-16 LUFS` studio audio (`--story-audio 8`), signed watchlist alerts, daily retention, and `db_report`. |
+| **`maintenance.yml`** | Daily (`17 4 * * *`) | Topic calibration, cap-safe retention + headroom-verified `VACUUM FULL` compaction (plus R2 raw-doc GC), Trust Graph refresh (`compute_trust`), source-health audit (`validate_sources`), and `db_report`. |
+| **`keepalive.yml`** | Every 15 min (`7,22,37,52 * * * *`) | Secondary liveness ping against `API_URL/api/v1/health/live` (primary 5m keepalive runs on Cloudflare `ultra-news-audio`). |
+| **`ci.yml`** | Push & PR to `main` | `workers-test`, `go-ingestd-test` (`go vet`, `-race`), `ruff`, migration check, `572` zero-network pytest tests, multilingual V6 72-pair + 3-wave clustering benchmark (`1.000` Prec, `0.971` B3-F1), `13/13` strict editorial evals, and Next.js 16 typecheck/lint/build. |
 
-> **GitHub 60-day cron pause:** GitHub disables scheduled workflows after 60 days without repo commits; re-enable anytime with `gh workflow enable pipeline.yml maintenance.yml keepalive.yml`.
+> **GitHub 60-day cron pause:** GitHub disables scheduled workflows after 60 days without repo commits; re-enable anytime with `gh workflow enable ingest.yml pipeline.yml maintenance.yml keepalive.yml`.
 
 ---
 
@@ -78,7 +83,7 @@ git clone https://github.com/emmanuelrichard01/ULTRA-NEWS.git
 cd ULTRA-NEWS
 cp .env.example .env
 # Edit .env with strong SECRET_KEY, ADMIN_API_KEY, and optional LLM_PROVIDER/LLM_API_KEY
-make setup      # build containers, migrate, seed 103 feeds & 9 categories
+make setup      # build containers, migrate, seed 261 feeds & 9 categories
 make pipeline   # populate initial corroborated stories & briefing immediately
 ```
 

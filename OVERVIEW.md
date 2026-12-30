@@ -19,17 +19,18 @@ That second question is the one that actually matters — and almost no news agg
 
 Think of Ultra News as an **automated newsroom audit desk** that works continuously in the background, turning raw RSS feeds into structured, verifiable dossiers for both humans and AI agents.
 
-### 1. Collects Coverage Globally (103 Feeds, 95 Desks, 34 Countries)
-Every hour, Ultra News polls **103 vetted RSS/Atom feeds** covering **95 independent publishers** across **34 countries/jurisdictions** — including 5 major wire agencies (AP, Reuters, UPI, Yonhap, Anadolu), 23 official primary institutions (central banks, regulators, UN, WHO, NASA, AI labs), global broadsheets, specialist desks, and regional newsrooms across Africa, Europe, the Americas, Asia, the Middle East, and Oceania.
+### 1. Collects Coverage Globally (261 Feeds, 221 Desks, 64 Countries, 19 Languages)
+Every 10 minutes, Ultra News runs a high-concurrency Go ingestion engine (`ingestd`) backed by a Cloudflare Edge WebSub push receiver to poll **261 vetted newsroom and institutional feeds** covering **221 independent publishers** across **64 countries/jurisdictions** and **19 languages** — including **13** wire agencies (AP, Reuters, UPI, Yonhap, Anadolu, Kyodo, Antara, CNA...), **36** official primary institutions (Federal Reserve, ECB, Bank of England, Bank of Japan, RBA, Bank of Canada, SNB, BIS, SEC EDGAR, WHO OData, UN, WTO, IAEA, NASA, ESA, USGS, AI labs), global broadsheets, specialist desks, and regional newsrooms across Africa, Europe, the Americas, Asia, the Middle East, and Oceania.
 
-- It never republishes full copyrighted articles — it shows a short excerpt and links straight back to each original newsroom.
+- Adaptive scheduling polls breaking wire services every 5 minutes, general newsrooms every 15 minutes, and primary institutions every 60 minutes (with automatic backoff when a feed has no new items).
+- It never republishes full copyrighted articles — it shows a short excerpt and links straight back to each original newsroom, and only deep-fetches full article text lazily into private gzipped Cloudflare R2 storage once a story is corroborated (`2+` independent outlets) or from an official primary source.
 - It strips bot-blocker walls (like DataDome JavaScript screens) and HTML noise before storing anything, and logs whenever a publisher edits, corrects, or retracts an article (`ArticleVersion`).
 
-### 2. Groups Articles Into Real-World Events (Without False Merges)
-Instead of showing you 20 headlines for one story, Ultra News groups articles describing the **exact same real-world event** into a single **Story** (and links multi-day evolving crises into a broader **Storyline** saga).
+### 2. Groups Articles Into Real-World Events — Across Languages (Without False Merges)
+Instead of showing you 20 headlines for one story, Ultra News groups articles describing the **exact same real-world event** into a single **Story** — even when one outlet reports in English, another in Arabic, French, Spanish, German, Portuguese, Japanese, Hindi, Ukrainian, or Swahili — and links multi-day evolving crises into a broader **Storyline** saga.
 
 - A single naive AI similarity score easily confuses *"Central bank holds rates at 27.25%"* with *"Central bank cuts rates to 26.25%"* — and falsely merging two different stories would fabricate fake corroboration.
-- Ultra News therefore uses a **4-stage precision-first matcher**: fast local vector search + full-text recall → deterministic event-frame & number-conflict checks + cross-encoder reranking → batched LLM adjudication only for genuinely ambiguous pairs → post-batch graph cleanup. On its benchmark, it holds **100% precision (0% false merges)**.
+- Ultra News therefore uses a **4-stage precision-first multilingual matcher** (`Xenova/multilingual-e5-small` via low-RAM SentencePiece + int8 ONNX): fixed-round-trip batched vector + full-text recall (`2.6` SQL queries/article) → deterministic multilingual entity aliases, event-frame & number-conflict checks + cross-encoder reranking → batched LLM adjudication only for genuinely ambiguous pairs → hourly graph cleanup. On its benchmark, it holds **100% precision (0% false merges)** and **0.971 B-Cubed F1**.
 
 ### 3. Separates Original Reporting From Wire Echo Chambers
 Once articles are grouped into a Story, Ultra News traces **who copied whom**:
@@ -61,7 +62,7 @@ Every story feeds multiple clean interfaces simultaneously:
 
 | Surface | What You Use It For |
 | :--- | :--- |
-| **The Wire (`/`)** | Everything newest first, with a live stream ticker and confirmed vs. single-desk columns side by side. |
+| **The Wire (`/`)** | Everything newest first, with a live stream ticker, interactive 3D Wire Observatory Globe, and confirmed vs. single-desk columns side by side. |
 | **Developing (`/developing`)** | Stories picking up new independent outlets *right now* (12-hour velocity). |
 | **The Record (`/record`)** | Corroborated reporting ordered by weight of independent evidence. |
 | **Story Dossiers (`/story/[slug]`)** | Consensus brief, `(b, d, u, K)` epistemic gauge, cascade lineage graph, framing matrix, atomic claims, corroboration timeline, and offline receipt verifier. |
@@ -76,7 +77,7 @@ Every story feeds multiple clean interfaces simultaneously:
 ## What Ultra News Explicitly Does *Not* Claim
 
 1. **Corroboration is independent agreement, not infallible truth.** Three separate newsrooms can all accurately report the same early miscount or flawed official briefing. High `b` means strong multi-desk agreement within our monitored feeds — never omniscience.
-2. **"Not seen on wire" never means "false."** If a claim hasn't appeared in our 103 monitored feeds (for instance, hyper-local news or a non-English local broadcast), Ultra News reports `not_seen_on_wire` (`u = 1.0`) — never `"debunked"` or `"false"`.
+2. **"Not seen on wire" never means "false."** If a claim hasn't appeared in our 261 monitored feeds (for instance, hyper-local news or an unmonitored local broadcast), Ultra News reports `not_seen_on_wire` (`u = 1.0`) — never `"debunked"` or `"false"`.
 3. **A low outlet count is not a red flag.** Every genuine investigative scoop starts at one desk before anyone else confirms it.
 4. **A signed receipt proves audit integrity, not that a reporter was right.** It proves *what Ultra News observed and computed* at timestamp `T`, without tampering.
 
@@ -84,9 +85,9 @@ Every story feeds multiple clean interfaces simultaneously:
 
 ## How It Runs at `$0/month`
 
-- **Batch Engine:** GitHub Actions runs hourly ingestion, 4-stage clustering, cascade/epistemic computation, synthesis, and broadcast audio mastering (`Gemini 3.8 Flash TTS` → local `Kokoro-82M ONNX` failover).
-- **Database:** Frankfurt **Neon PostgreSQL 16 + `pgvector`** with automated cap-safe retention (`< 35 MB` live footprint against a `512 MB` free tier).
-- **API & Edge Shield:** Co-located Frankfurt **Koyeb** Django Ninja API fronted by a **Cloudflare Edge Shield Worker** + **Cloudflare R2** (caching reads across 300+ PoPs, keeping Neon egress below `1%` of quota, verifying Ed25519 receipts in `<1 ms`, and serving cold-failover snapshots + audio).
+- **3-Plane Ingestion & Batch Engine:** Cloudflare Cron Dispatcher triggers fast 10-minute **Go `ingestd`** + fixed-round-trip multilingual batch clustering on GitHub Actions (`ingest.yml`), plus hourly editorial reconciliation, cascade/epistemic forensics, synthesis, and broadcast audio mastering (`pipeline.yml`, `Gemini 3.8 Flash TTS` → local `Kokoro-82M ONNX` failover).
+- **Database:** Frankfurt **Neon PostgreSQL 16 + `pgvector`** with automated cap-safe retention and gzipped Cloudflare R2 raw-document offloading (`< 45 MB` live footprint against a `512 MB` free tier).
+- **API & Edge Shield:** Co-located Frankfurt **Koyeb** Django Ninja API (`multilingual-e5-small` in `~274 MB` RSS) fronted by **Cloudflare Workers + R2** (caching reads across 300+ PoPs, keeping Neon egress below `1%` of quota, verifying Ed25519 receipts in `<1 ms`, receiving WebSub pushes, and serving cold-failover snapshots + audio).
 - **Web Frontend:** **Vercel** Next.js 16 Static ISR with zero-JS SSR and self-hosted Satoshi Variable typography.
 
 For full technical formulas, data schemas, and engineering benchmarks, see **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** and **[`README.md`](README.md)**.

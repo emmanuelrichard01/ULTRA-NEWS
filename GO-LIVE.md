@@ -1,6 +1,6 @@
 # Go Live — `$0/month` V7 Deployment, Step by Step
 
-A follow-along walkthrough for deploying **Ultra News V7** into production at zero cost with every feature live: 103 global feeds, V6 4-stage clustering, Hierarchical Subjective Logic `(b, d, u, K)`, Cascade DAGs, Ed25519 cryptographic receipts, Remote MCP `5.1.0`, Cloudflare Edge Shield + R2 failover, Studio Broadcast Audio, and Wire Room v2 `/ask`.
+A follow-along walkthrough for deploying **Ultra News V7** into production at zero cost with every feature live: **261 global multilingual feeds across 19 languages**, Go `ingestd` + fixed-round-trip batch clustering, low-RAM `Xenova/multilingual-e5-small`, Hierarchical Subjective Logic `(b, d, u, K)`, Cascade DAGs, Ed25519 cryptographic receipts, Remote MCP `5.1.0`, Cloudflare Edge Shield + Cron Dispatcher + R2 RawDocs/failover, Studio Broadcast Audio, and Wire Room v2 `/ask`.
 
 For the full reference (including Self-Hosted Docker/VPS + Celery), see **[`DEPLOYMENT.md`](DEPLOYMENT.md)**.
 
@@ -13,7 +13,7 @@ For the full reference (including Self-Hosted Docker/VPS + Celery), see **[`DEPL
 | 1 | [Database (`pgvector`)](#step-1--database-neon--co-located-region) | Neon | 3 min |
 | 2 | [AI & Audio keys (optional)](#step-2--ai--audio-keys-optional) | Groq / Gemini | 2 min |
 | 3 | [Backend API](#step-3--backend-api-koyeb) | Koyeb (`fra`) | 12 min |
-| 4 | [Cloudflare Edge Shield & R2](#step-4--cloudflare-edge-shield--r2-egress-shield--audio) | Cloudflare | 5 min |
+| 4 | [Cloudflare Edge Shield, Cron & R2](#step-4--cloudflare-edge-shield--r2-egress-shield--audio) | Cloudflare | 5 min |
 | 5 | [Batch Pipeline](#step-5--batch-pipeline-github-actions) | GitHub Actions | 5 min |
 | 6 | [Frontend](#step-6--frontend-vercel) | Vercel | 4 min |
 | 7 | [Connect CORS & Revalidation](#step-7--connect-cors--site-urls) | Koyeb | 2 min |
@@ -96,7 +96,7 @@ ALLOWED_HOSTS=<exact Koyeb hostname from dashboard>
 DB_CONN_MAX_AGE=0
 DB_DISABLE_SERVER_SIDE_CURSORS=1
 
-# Single ASGI worker (~305 MB steady-state RSS with warmed bge-small-en-v1.5)
+# Single ASGI worker (~274 MB model RSS / ~365 MB total with warmed multilingual-e5-small)
 WEB_CONCURRENCY=1
 CACHE_BACKEND=locmem
 
@@ -109,13 +109,13 @@ LLM_PROVIDER=groq
 LLM_API_KEY=<step 2>
 ```
 
-Deploy (~10 minutes on first build; `BAAI/bge-small-en-v1.5` is baked into the image). Wait for **Healthy** and note your Koyeb URL (`https://<your-app>.koyeb.app`).
+Deploy (~10 minutes on first build; `Xenova/multilingual-e5-small` `onnx/model_quantized.onnx` + `sentencepiece.bpe.model` are baked into the image). Wait for **Healthy** and note your Koyeb URL (`https://<your-app>.koyeb.app`).
 
 ---
 
 ## Step 4 — Cloudflare Edge Shield & R2 (Egress Shield + Audio)
 
-This layer is what keeps Neon Postgres well below `1%` of its 5 GB monthly egress quota (`26.55 MB` measured live), verifies Ed25519 receipts at 300+ PoPs in `<1 ms`, serves `STALE-R2-FALLBACK` cold-failover snapshots, and hosts mastered `-16 LUFS` audio MP3s with `$0` egress.
+This layer keeps Neon Postgres well below `1%` of its 5 GB monthly egress quota, verifies Ed25519 receipts at 300+ PoPs in `<1 ms`, accepts real-time WebSub pushes, offloads gzipped `raw-docs/` HTML from Neon, serves `STALE-R2-FALLBACK` cold-failover snapshots, runs a 10-minute backlog-aware ingestion dispatcher, and hosts mastered `-16 LUFS` audio MP3s with `$0` egress.
 
 1. Create an R2 bucket named `ultra-news-audio` in your Cloudflare dashboard (or via `npx wrangler r2 bucket create ultra-news-audio`).
 2. Update `ORIGIN_URL` in [`workers/edge-shield/wrangler.jsonc`](workers/edge-shield/wrangler.jsonc) to your Koyeb URL and deploy the Edge Shield Worker:
@@ -123,7 +123,8 @@ This layer is what keeps Neon Postgres well below `1%` of its 5 GB monthly egres
    npx wrangler deploy --config workers/edge-shield/wrangler.jsonc
    ```
    Verify it responds at `https://ultra-news-edge.<your-subdomain>.workers.dev/api/v1/stories?limit=3` (returning `X-UltraNews-Edge-Cache: MISS`, then `HIT` on retry).
-3. *(Optional Studio Audio CDN)* Deploy `workers/audio-cdn/` bound to the same `ultra-news-audio` bucket and set `AUDIO_UPLOAD_TOKEN` as a Worker secret (`npx wrangler secret put AUDIO_UPLOAD_TOKEN`).
+3. Deploy the Audio & Private RawDocs CDN (`workers/audio-cdn/`) bound to `ultra-news-audio` and set `AUDIO_UPLOAD_TOKEN` (`npx wrangler secret put AUDIO_UPLOAD_TOKEN`).
+4. Deploy the 10-minute Cron Dispatcher (`workers/cron-dispatcher/`) and set `GITHUB_DISPATCH_TOKEN` (fine-grained PAT with `Actions: Read and write` on your repo) via `npx wrangler secret put GITHUB_DISPATCH_TOKEN`.
 
 ---
 
@@ -143,12 +144,13 @@ In GitHub → **Settings → Secrets and variables → Actions → New repositor
 
 Trigger **Actions → Pipeline — ingest, cluster, momentum → Run workflow**.
 
-`run_pipeline` automatically seeds all **103 live feeds & 9 categories**, ingests fresh articles (`<= 14` days old), runs V6 4-stage clustering (`--cluster-seconds 420`), computes V7 Cascade DAGs + Subjective Logic + trajectories, synthesizes briefs, masters chaptered studio audio, and prints `db_report`.
+`pipeline.yml` automatically seeds all **261 live feeds & 9 categories**, polls them concurrently via Go `ingestd` (`-concurrency 32`, `<= 14` days freshness guard), runs fixed-round-trip multilingual V6 clustering (`2.6` queries/article), lazily deep-fetches promoted/primary articles into R2, computes V7 Cascade DAGs + Subjective Logic + trajectories, synthesizes briefs, masters chaptered studio audio, and prints `db_report`.
 
 **Active scheduled workflows:**
-- `pipeline.yml` — hourly at `:17` (ingest, V6 cluster, V7 forensics, briefing + audio, alerts, `db_report`)
-- `maintenance.yml` — daily `04:17 UTC` (cap-safe retention + compaction, Trust Graph, source health, `db_report`)
-- `keepalive.yml` — every 15 min (pings `/api/v1/health/live`; pair with a free 5-min external UptimeRobot / Better Stack monitor to prevent Koyeb's 60-minute sleep)
+- `ingest.yml` — every 10 min via Cloudflare Cron Dispatcher (20m fallback): Go `ingestd` + fast batch cluster + lazy R2 enrich
+- `pipeline.yml` — hourly (`:00` via CF Cron / `:17` fallback): full editorial reconciliation, LLM judge, V7 forensics, briefing + audio, alerts, `db_report` (supports `reembed_days` on demand)
+- `maintenance.yml` — daily `04:17 UTC`: cap-safe retention + Neon compaction + R2 raw-doc GC, Trust Graph, source health, `db_report`
+- `keepalive.yml` — every 15 min fallback alongside Cloudflare `ultra-news-audio`'s 5-minute keepalive
 
 ---
 
@@ -199,9 +201,9 @@ WEB=https://<your-app>.vercel.app
 
 # 1. Liveness (200) and readiness (200 when fresh, 503 if degraded)
 curl -fsS "$API/api/v1/health/live"
-curl -fsS "$API/api/v1/health" | jq '{status, db, sources_total}'
+curl -fsS "$API/api/v1/health" | jq '{status, db, pending_clustering, sources_failing}'
 
-# 2. Edge Shield cache (MISS -> HIT) & 103 seeded sources
+# 2. Edge Shield cache (MISS -> HIT) & 261 seeded sources
 curl -fsSI "$EDGE/api/v1/stories?limit=3" | grep -i x-ultranews-edge-cache
 curl -fsS "$EDGE/api/v1/sources" | jq 'length'
 
