@@ -358,7 +358,7 @@ function ListenButtonInner({
           onClick={toggle}
           disabled={status === 'loading'}
           aria-pressed={false}
-          className="glass-control pill group relative overflow-hidden !py-2 text-[13px] disabled:opacity-80"
+          className="glass-control pill group relative overflow-hidden !px-3.5 !py-2 text-[13px] disabled:opacity-80"
         >
           <span className="relative flex items-center gap-2">
             {status === 'loading' ? (

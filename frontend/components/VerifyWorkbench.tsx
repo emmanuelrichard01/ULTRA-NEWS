@@ -118,7 +118,8 @@ const LOADING_STAGES = [
 function readUrlQuery(): string {
   if (typeof window === 'undefined') return '';
   try {
-    return (new URLSearchParams(window.location.search).get('q') || '').slice(0, 500);
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('q') || params.get('claim') || '').slice(0, 500);
   } catch {
     return '';
   }
