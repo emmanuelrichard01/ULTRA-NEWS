@@ -3,12 +3,15 @@
 > **Events, not articles — resolved across 103 global newsroom and primary institutional feeds, stripped of syndicated wire echo chambers via directed cascade DAGs, evaluated with Hierarchical Subjective Logic `(b, d, u, K)`, signed as offline-verifiable Ed25519 + RFC 9162 Merkle receipts (`ultranews-receipt-v1`), and queryable live over Streamable HTTP MCP `5.1.0`.**
 
 [![Live Web](https://img.shields.io/badge/live-ultra--news.vercel.app-0f766e.svg)](https://ultra-news.vercel.app)
+[![Edge Shield](https://img.shields.io/badge/edge_shield-Cloudflare_Workers_+_R2-f38020.svg)](https://ultra-news-edge.emma-moghalu.workers.dev/api/v1/stories?limit=3)
 [![Remote MCP 5.1.0](https://img.shields.io/badge/MCP_5.1.0-2026--07--28_Streamable_HTTP-1d4ed8.svg)](https://ultra-news-emc.koyeb.app/api/v1/mcp)
 [![Global Corpus](https://img.shields.io/badge/corpus-103_feeds_·_95_desks_·_34_jurisdictions-0f766e.svg)](backend/core/source_registry.py)
 [![Crypto Receipts](https://img.shields.io/badge/receipts-Ed25519_+_RFC_9162_(5_runtimes)-15803d.svg)](backend/core/services/crypto_receipt.py)
 [![Clustering F1](https://img.shields.io/badge/clustering_F1-0.918_(0%25_FMR)-15803d.svg)](docs/engineering/two-stage-news-clustering.md)
 [![Eval Gates](https://img.shields.io/badge/eval_gates-13%2F13_strict-0f766e.svg)](https://ultra-news-emc.koyeb.app/api/v1/methodology/evals)
 [![License: MIT](https://img.shields.io/badge/license-MIT-gray.svg)](#license)
+
+> Looking for a jargon-free explanation of how Ultra News works? Read **[`OVERVIEW.md`](OVERVIEW.md)** first.
 
 ---
 
@@ -17,23 +20,24 @@
 News aggregators and LLM search wrappers fail at three structural fault lines:
 
 1. **Syndication echo chambers:** Ten newspapers reprinting one Associated Press or Reuters wire dispatch look like ten independent confirmations unless reporting lineage, cross-outlet citations, and corporate parent ownership are collapsed before fusion.
-2. **Official-statement inflation & Zadeh's paradox:** When four outlets quote one ministry press release, standard RAG treats a single interested-party assertion as corroborated consensus; when two outlets flatly contradict each other, naive Dempster normalization divides by $1 - K$ and hides the dispute.
+2. **Official-statement inflation & Zadeh's paradox:** When four outlets quote one ministry press release, standard RAG treats a single interested-party assertion as corroborated consensus; when two outlets flatly contradict each other, naive Dempster normalization divides by `1 - K` and hides the dispute.
 3. **Unverifiable server claims & opaque framing labels:** Most news-AI pipelines emit unsigned summaries, assign black-box partisan labels that penalize paywalled RSS excerpts for "omitting" deep-body text, and hallucinate `"false"` when an event simply has not appeared in monitored feeds.
 
 **ULTRA-NEWS V7** solves these deterministically in PostgreSQL 16 + `pgvector` and pure, zero-ORM domain kernels:
 
 - **Global Multi-Origin Corpus:** **103 live feeds · 95 independent publisher domains · 92 distinct parent organizations · 34 countries/jurisdictions** (Wires: **5**, Primary Institutions: **23**, Americas: **37** including **3** Latin America regional desks, Europe: **20**, Global: **14**, Africa: **12** across **6** countries, Asia: **11**, Middle East: **6**, Oceania: **3**).
-- **Causal Lineage & Epistemic Calculus:** Reconstructs a **Directed Information Cascade DAG** (explicit cross-outlet attribution + `external_origin` virtual scoop nodes + quote-stripped asymmetric 5-gram containment), fuses evidence via **Hierarchical Subjective Logic** (idempotent intra-group **ABF** + order-invariant inter-group **CBF** + exact binary-frame **Dempster Conflict Mass `K`** immune to Zadeh's paradox + single-non-primary ceiling $b \le 0.55$), and audits cross-desk emphasis via **Length-Guarded Framing & Omission JSD** (`headline + 80 words` universal window vs `>= 200`-word full-body subset).
-- **5-Runtime Cryptographic Receipt Conformance (`ultranews-receipt-v1`):** Every story dossier and claim check commits article hashes, claims, `(b, d, u, K)` opinions, and negative feed `coverage_health` into an **RFC 9162 domain-separated SHA-256 Merkle tree** signed with **Ed25519** over **RFC 8785 JCS** — verified bit-for-bit across **Python**, **Browser TypeScript WebCrypto**, **`#![forbid(unsafe_code)]` Rust** (`ultranews-proof`, 870 KB binary + independent Subjective Logic auditor), **zero-dependency Go 1.24** (`wirectl`), and **Cloudflare Edge Shield** (`<1ms` edge verification).
+- **Causal Lineage & Epistemic Calculus:** Reconstructs a **Directed Information Cascade DAG** (explicit cross-outlet attribution + `external_origin` virtual scoop nodes + quote-stripped asymmetric 5-gram containment), fuses evidence via **Hierarchical Subjective Logic** (idempotent intra-group **ABF** + order-invariant inter-group **CBF** + exact binary-frame **Dempster Conflict Mass `K`** immune to Zadeh's paradox + single-non-primary ceiling `b <= 0.55`), and audits cross-desk emphasis via **Length-Guarded Framing & Omission JSD** (`headline + 80 words` universal window vs `>= 200`-word full-body subset).
+- **5-Runtime Cryptographic Receipt Conformance (`ultranews-receipt-v1`):** Every story dossier and claim check commits article provenance hashes, claims, `(b, d, u, K)` opinions, and negative feed `coverage_health` into an **RFC 9162 domain-separated SHA-256 Merkle tree** signed with **Ed25519** over **RFC 8785 JCS** — verified bit-for-bit across **Python**, **Browser TypeScript WebCrypto**, **`#![forbid(unsafe_code)]` Rust** (`ultranews-proof`, 870 KB binary + independent Subjective Logic cross-auditor matching declared `(b, d, u, K)` to `max_delta: 0.0`), **zero-dependency Go 1.24** (`wirectl`), and **Cloudflare Edge Shield** (`<1 ms` edge verification).
 - **Epistemic Restraint:** Absence from monitored feeds is always surfaced as `not_seen_on_wire` — never `"false"`. Material headline edits, corrections, and retractions append immutable `ArticleVersion` and `StoryStatusEvent` records.
 
 ### Live Production Endpoints
 
 | Surface | Live URL | Capabilities |
 | :--- | :--- | :--- |
-| **Web Application (Vercel)** | [ultra-news.vercel.app](https://ultra-news.vercel.app) | Next.js 16 App Router Static ISR · Archival broadsheet UI + pure-SVG forensic instruments |
-| **REST & SSE API (Koyeb / Edge Shield)** | [ultra-news-emc.koyeb.app/api/v1/docs](https://ultra-news-emc.koyeb.app/api/v1/docs) | Django Ninja v7 OpenAPI · Postgres `Last-Event-ID` SSE (`/stream`) · Wire Room v2 (`/ask`) |
-| **Remote MCP `5.1.0` (Streamable HTTP)** | `https://ultra-news-emc.koyeb.app/api/v1/mcp` | Zero-auth · Read-only · `2026-07-28` + `2025-11-25` + `2025-03-26` + `2024-11-05` · **17 tools, 7 resources, 5 prompts** |
+| **Web Application (Vercel)** | [ultra-news.vercel.app](https://ultra-news.vercel.app) | Next.js 16 App Router Static ISR · Self-hosted **Satoshi Variable** + `IBM Plex Mono` · Pure-SVG forensic instruments |
+| **Cloudflare Edge Shield** | [ultra-news-edge.emma-moghalu.workers.dev](https://ultra-news-edge.emma-moghalu.workers.dev/api/v1/stories?limit=3) | 300+ PoP SWR read cache (`>90%` Neon egress shield) · R2 `STALE-R2-FALLBACK` cold failover · `<1 ms` edge Ed25519 verification |
+| **REST & SSE API (Koyeb `fra`)** | [ultra-news-emc.koyeb.app/api/v1/docs](https://ultra-news-emc.koyeb.app/api/v1/docs) | Django Ninja v7 OpenAPI · Coalesced Postgres `Last-Event-ID` SSE (`/stream`) · Wire Room v2 (`/ask`) |
+| **Remote MCP `5.1.0` (Streamable HTTP)** | `https://ultra-news-emc.koyeb.app/api/v1/mcp` | Zero-auth · Read-only · `2026-07-28`, `2025-11-25`, `2025-03-26`, `2024-11-05` · **17 tools, 5 static resources, 6 templates, 5 prompts** |
 | **Ed25519 Receipt Issuer JWKS** | [api/v1/.well-known/ultranews-issuer.json](https://ultra-news-emc.koyeb.app/api/v1/.well-known/ultranews-issuer.json) | RFC 8037 OKP Ed25519 public keyset for offline `ultranews-receipt-v1` auditing |
 | **Agent & API Discovery** | [/.well-known/mcp/server-card.json](https://ultra-news-emc.koyeb.app/api/v1/.well-known/mcp/server-card.json) · [/.well-known/api-catalog](https://ultra-news-emc.koyeb.app/api/v1/.well-known/api-catalog) | MCP Server Card + RFC 9727 `application/linkset+json` API Catalog |
 | **Agent Markdown & LLM Indices** | [`/llms.txt`](https://ultra-news.vercel.app/llms.txt) · [`/llms-full.txt`](https://ultra-news.vercel.app/llms-full.txt) · [`/briefing.md`](https://ultra-news.vercel.app/briefing.md) · [`/track-record.md`](https://ultra-news.vercel.app/track-record.md) | `Accept: text/markdown` & `.md` routes (~80% fewer tokens than HTML) + `X-Markdown-Tokens` budget header |
@@ -49,35 +53,201 @@ News aggregators and LLM search wrappers fail at three structural fault lines:
 | :--- | :--- | :--- |
 | **Global & Tier-0 Primary Corpus** | **103 live feeds · 95 independent `publisher_domain`s · 92 `parent_organization`s · 34 countries/jurisdictions** (5 wires, 23 primary institutions, 23 major newsrooms, 24 specialist, 28 regional) | [`core/source_registry.py`](backend/core/source_registry.py) · `python manage.py validate_sources --max-age-days 30` |
 | **V6 4-Stage Event Resolution** | **Pair Precision `1.000` · Recall `0.849` · F1 `0.918` · `0.0%` FMR · Wave B-Cubed F1 `0.952` · Wave Purity `1.000`** across 72 labeled pairs + 3 multi-event waves + `Storyline` sagas | [`core/clustering.py`](backend/core/clustering.py) · [`core/reconciliation.py`](backend/core/reconciliation.py) · `make eval` |
-| **Hierarchical Subjective Logic** | 4-factor Shafer discounting ($\alpha \le 0.95$) → intra-group idempotent **ABF** → inter-group **CBF** `(b, d, u)` + exact $O(\|G\|)$ binary-frame **Dempster `K`** (no $1-K$ division) + single-org ceiling $b \le 0.55$ + 4-pathway scoped contradiction detector | [`core/services/epistemics.py`](backend/core/services/epistemics.py) |
-| **Directed Cascade DAG** | Explicit cross-outlet attribution (overrides feed clock skew) + `ext:<slug>` virtual external scoop nodes + quote-stripped asymmetric 5-gram containment ($\ge 0.55$ wire copy, $\ge 0.25$ secondary citation) + 12 wire dateline agencies | [`core/cascade.py`](backend/core/cascade.py) · [`core/syndication.py`](backend/core/syndication.py) |
-| **Length-Guarded Framing & JSD** | Universal `headline + 80 words` comparison window vs `>= 200`-word full-body omission (`not_comparable` guard for paywalled excerpts), inverted-pyramid entity $\text{JSD}_2 \in [0,1]$, interval numeric spread $> 15\%$, hedging index $\in [-1,1]$ | [`core/services/framing.py`](backend/core/services/framing.py) |
-| **5-Runtime Crypto Receipts** | `ultranews-receipt-v1`: RFC 8785 JCS + RFC 9162 `0x00`/`0x01` split-promote SHA-256 Merkle tree + Ed25519 verified identically in **Python**, **Browser WebCrypto TS**, **Rust** (`870 KB` `#![forbid(unsafe_code)]`), **Go 1.24** (`0` deps), and **Cloudflare Edge Shield** (`<1ms`) | [`core/services/crypto_receipt.py`](backend/core/services/crypto_receipt.py) · [`rust/ultranews-proof`](rust/ultranews-proof) · [`go/wirectl`](go/wirectl) · [`workers/edge-shield`](workers/edge-shield) |
-| **Living Trajectory & Track Record** | Monotonic `StoryStatusEvent` ledger + coalesced 100-client Postgres `Last-Event-ID` SSE (`0` idle DB queries) + Empirical-Bayes ($\tau = 15$) & Wilson 95% CI break-first ledger | [`core/lifecycle.py`](backend/core/lifecycle.py) · [`api/stream.py`](backend/api/stream.py) · [`core/services/track_record.py`](backend/core/services/track_record.py) |
-| **Capacity, Egress & Test Rigor** | **`>90%` Neon egress reduction** (zero duplicate `Article.content`, `.defer()` projections, pure Static ISR, Edge Shield SWR + R2 failover) · **`13/13` strict eval gates** · **`540+` zero-network pytest tests** · **`$0/mo`** live footprint | `python manage.py run_evals --strict` · `python manage.py db_report` · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| **Hierarchical Subjective Logic** | 4-factor Shafer discounting (`alpha <= 0.95`) → intra-group idempotent **ABF** → inter-group **CBF** `(b, d, u)` + exact `O(|G|)` binary-frame **Dempster `K`** (no `1 - K` division) + single-org ceiling `b <= 0.55` + 4-pathway scoped contradiction detector | [`core/services/epistemics.py`](backend/core/services/epistemics.py) |
+| **Directed Cascade DAG** | Explicit cross-outlet attribution (overrides feed clock skew) + `ext:<slug>` virtual external scoop nodes + quote-stripped asymmetric 5-gram containment (`>= 0.55` wire copy, `>= 0.25` secondary citation) + 12 wire dateline agencies | [`core/cascade.py`](backend/core/cascade.py) · [`core/syndication.py`](backend/core/syndication.py) |
+| **Length-Guarded Framing & JSD** | Universal `headline + 80 words` comparison window vs `>= 200`-word full-body omission (`not_comparable` guard for paywalled excerpts), inverted-pyramid entity `JSD_2 in [0, 1]`, interval numeric spread `> 15%`, hedging index `in [-1, 1]` | [`core/services/framing.py`](backend/core/services/framing.py) |
+| **5-Runtime Crypto Receipts** | `ultranews-receipt-v1`: RFC 8785 JCS + RFC 9162 `0x00`/`0x01` split-promote SHA-256 Merkle tree + Ed25519 verified identically in **Python**, **Browser WebCrypto TS**, **Rust** (`870 KB` `#![forbid(unsafe_code)]`, `max_delta: 0.0` epistemic audit), **Go 1.24** (`0` deps), and **Cloudflare Edge Shield** (`<1 ms`) | [`core/services/crypto_receipt.py`](backend/core/services/crypto_receipt.py) · [`rust/ultranews-proof`](rust/ultranews-proof) · [`go/wirectl`](go/wirectl) · [`workers/edge-shield`](workers/edge-shield) |
+| **Living Trajectory & Track Record** | Monotonic `StoryStatusEvent` ledger + coalesced 100-client Postgres `Last-Event-ID` SSE (`0` idle DB queries) + Empirical-Bayes (`tau = 15`) & Wilson 95% CI break-first ledger | [`core/lifecycle.py`](backend/core/lifecycle.py) · [`api/stream.py`](backend/api/stream.py) · [`core/services/track_record.py`](backend/core/services/track_record.py) |
+| **Capacity, Egress & Test Rigor** | **`0.52%` Neon monthly egress** (`26.55 MB / 5 GB`) & **`33 MB / 512 MB` DB disk** · **`13/13` strict eval gates** · **`554` zero-network pytest tests** · **`$0/mo`** live footprint | `python manage.py run_evals --strict` · `python manage.py db_report` · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 
 ---
 
-## V7 System Architecture Overview
+## System Architecture Diagrams
 
-Full mathematical derivations, ER schemas, Neon 512 MB / 1 GB & Koyeb 512 MB RAM capacity budgets, SSE sequence flows, and explicit epistemic non-claims live in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)**.
+Full mathematical derivations, ER schemas, Neon `512 MB` & Koyeb `512 MB` capacity budgets, and explicit epistemic non-claims live in **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)**.
+
+### 1. End-to-End Platform & Multi-Surface Architecture
+
+```mermaid
+flowchart TB
+    subgraph L1["1 · Global Ingestion & Perimeter Guards (Hourly CI / Celery)"]
+        direction LR
+        F1["103 Monitored Feeds (95 Publisher Domains, 92 Parent Orgs, 34 Jurisdictions)"]
+        F2["SSRF & URL Canonicalizer + Conditional GET (ETag / 304) + 14-Day Freshness Cutoff"]
+        F3["4 MiB Streaming HTML Guard + Shared lxml DOM + Trafilatura + nh3 Sanitizer"]
+        F4["RawDocument (3d) + Article Metadata + Lazy ArticleVersion Revisions"]
+        F1 --> F2 --> F3 --> F4
+    end
+
+    subgraph L2["2 · V6 4-Stage Hybrid Event Resolution & Storylines"]
+        direction LR
+        C1["fastembed BAAI/bge-small-en-v1.5 (384d CPU, 2 Threads)"]
+        C2["Stage 1: Story HNSW + Article Max-Sim HNSW + Postgres GIN FTS"]
+        C3["Stage 2: Deterministic Frame & Quantity Guards + ONNX Cross-Encoder"]
+        C4["Stage 3 & 4: Batched Gemini Flash-Lite Judge + Graph Reconciler + Storylines"]
+        C1 --> C2 --> C3 --> C4
+    end
+
+    subgraph L3["3 · V7 Zero-ORM Forensic & Epistemic Core"]
+        direction LR
+        E1["Directed Cascade DAG (Cross-Outlet Attribution, ext: Virtual Scoops, 5-Grams)"]
+        E2["Hierarchical Subjective Logic (Shafer -> ABF -> CBF + Exact Dempster K)"]
+        E3["Length-Guarded Framing Matrix (Headline+80w vs >=200w JSD_2 & Hedging)"]
+        E4["StoryStatusEvent Trajectory + RFC 9162 Merkle + Ed25519 Receipt"]
+        E1 --> E2 --> E3 --> E4
+    end
+
+    subgraph L4["4 · Persistence & Broadcast Audio Mastering"]
+        direction LR
+        DB[("Neon PostgreSQL 16 + pgvector (Frankfurt eu-central-1)")]
+        AUD["Gemini 3.8 Flash TTS -> Kokoro-82M ONNX -> FFmpeg -16 LUFS MP3"]
+        R2[("Cloudflare R2 (Chaptered Audio CDN + Edge Failover Snapshots)")]
+        AUD --> R2
+    end
+
+    subgraph L5["5 · Global Edge Shield, Serving Surfaces & Independent Verifiers"]
+        direction LR
+        API["Django Ninja v7 API (Koyeb fra, 512 MB RAM, .defer Projections)"]
+        EDGE["Cloudflare Edge Shield Worker (300+ PoP SWR, R2 Failover, sub-1ms Verify)"]
+        WEB["Vercel Next.js 16 Static ISR (Satoshi UI, Pure SVG, Browser WebCrypto)"]
+        MCP["Remote MCP 5.1.0 (17 Tools, 5 Resources, 6 Templates, 5 Prompts) + Agent .md"]
+        RT["Coalesced Postgres SSE (/stream) + Wire Room v2 (/ask) + HMAC Webhooks"]
+        POLY["Offline Verifiers: Rust ultranews-proof, Go wirectl, TS & Python SDKs"]
+    end
+
+    F4 --> C1
+    C4 --> E1
+    E4 --> DB
+    E4 --> AUD
+    DB --> API
+    API --> EDGE
+    API --> RT
+    EDGE <--> R2
+    EDGE --> WEB
+    EDGE --> MCP
+    E4 -.->|"Signed Receipt + Issuer JWKS"| POLY
+```
+
+### 2. Inside the Verification Engine — From Cluster to Signed Epistemic Receipt
 
 ```mermaid
 flowchart TD
-    ING["103 Live Feeds (95 Domains, 92 Parent Orgs, 34 Jurisdictions, SSRF + 4 MiB Stream Guard)"]
-    CLU["V6 4-Stage Event Resolution (bge-small 384d HNSW + Cross-Encoder + Flash-Lite + Graph Reconciler)"]
-    DAG["Directed Cascade DAG (Cross-Outlet Attribution, ext: Virtual Origins, Quote-Stripped 5-Grams)"]
-    SL["Hierarchical Subjective Logic (Shafer Discount -> Intra-Group ABF -> Inter-Group CBF + Dempster K)"]
-    FRM["Length-Guarded Framing Engine (Headline+80w vs >=200w JSD_2, Interval Spread, Hedging Index)"]
-    RCPT["Cryptographic Receipts (ultranews-receipt-v1: RFC 8785 JCS + RFC 9162 Merkle + Ed25519)"]
-    PG[("PostgreSQL 16 + pgvector (Story, StoryClaim, StoryStatusEvent, CorpusState)")]
-    EDGE["Cloudflare Edge Shield Worker (300+ PoP SWR Cache + R2 Cold-Failover + sub-1ms Edge Verify)"]
-    SRV["Next.js 16 Static ISR · Remote MCP 5.1.0 (17 Tools) · Postgres SSE · Agent Markdown · Webhooks"]
-    VER["5 Independent Verifiers: Python · Browser WebCrypto · Rust ultranews-proof · Go wirectl · Edge Worker"]
+    IN["Matched Story Cluster (Articles + RawDocument Prose + Source Registry Metadata)"]
 
-    ING --> CLU --> DAG --> SL --> FRM --> RCPT --> PG
-    PG --> EDGE --> SRV
-    RCPT --> VER
+    subgraph CASCADE["Causal Reporting Lineage (core/cascade.py)"]
+        direction LR
+        S1["Signal 1: Explicit Attribution & Outbound Links (Overrides Clock Skew -> ext: Virtual Origins)"]
+        S2["Signal 2: Quote-Stripped Asymmetric 5-Gram Containment (>= 0.55 Wire Copy, >= 0.25 Citation)"]
+        S3["Signal 3: 12 Wire Agency Datelines (AP, Reuters, AFP, UPI, Yonhap, Anadolu, NAN...)"]
+        S1 --> S2 --> S3
+    end
+
+    subgraph EPI["Hierarchical Subjective Logic (core/services/epistemics.py)"]
+        direction TB
+        SC["4-Pathway Scoped Contradiction Detector (Defense-Idiom Mask + Disjoint Intervals > 15%)"]
+        SH["4-Factor Shafer Discount: alpha = min(0.95, class * cascade * parent_org * reliability)"]
+        ABF["Intra-Group Idempotent ABF (50 Reprints of One Wire == 1 Report; Uncertainty Unchanged)"]
+        CBF["Inter-Group Order-Invariant CBF -> Belief b, Disbelief d, Uncertainty u"]
+        DK["Exact O(|G|) Binary-Frame Dempster Conflict Mass K (No 1-K Division; Zadeh-Immune)"]
+        GT["Verification Gates: Single Non-Primary Ceiling (b <= 0.55) + Corroborated Gate (K < 0.35)"]
+        SC --> SH --> ABF --> CBF --> DK --> GT
+    end
+
+    subgraph FRAME["Framing & Omission Audit (core/services/framing.py)"]
+        direction TB
+        W1["Universal Comparison: Headline + First 80 Words (Paywall-Fair Omission & Salience)"]
+        W2["Full-Body Subset: >= 200 Words Only (Short Excerpts Marked not_comparable)"]
+        W3["Inverted-Pyramid Entity JSD_2, Unit-Normalized Numeric Spreads & Hedging Index"]
+        W1 --> W3
+        W2 --> W3
+    end
+
+    subgraph CRYPTO["Cryptographic Attestation (core/services/crypto_receipt.py)"]
+        direction LR
+        MK["RFC 9162 Domain-Separated SHA-256 Merkle Tree (Articles + Provenance + Claims + Epistemics + Coverage Health)"]
+        JCS["RFC 8785 Canonical JSON (JCS) + SHA-256 proof_hash + Ed25519 Signature"]
+        OUT["ultranews-receipt-v1 Bundle (Verified Offline Across 5 Runtimes, max_delta = 0.0)"]
+        MK --> JCS --> OUT
+    end
+
+    IN --> CASCADE
+    IN --> FRAME
+    CASCADE --> EPI
+    EPI --> CRYPTO
+    FRAME --> CRYPTO
+```
+
+### 3. Zero-Cost (`$0/mo`) Cloud Topology & Neon Egress Shield
+
+```mermaid
+flowchart TB
+    subgraph BATCH["Batch Compute · GitHub Actions (7 GB RAM, 4 vCPU, $0)"]
+        PIPE["pipeline.yml (Hourly :17, --cluster-seconds 420): Ingest -> V6 Cluster -> V7 Forensics -> Briefing + Audio -> Alerts"]
+        MAINT["maintenance.yml (Daily 04:17 UTC): Cap-Safe Retention (DELETE -> VACUUM -> UPDATE) + Trust Graph + db_report"]
+        KEEP["keepalive.yml (Every 15m): Liveness Ping -> /api/v1/health/live"]
+    end
+
+    subgraph CORE["Co-Located EU Core (Frankfurt)"]
+        NEON[("Neon Postgres 16 + pgvector (eu-central-1): 33 MB / 512 MB Disk, 26.55 MB Transfer (0.52% Cap)")]
+        KOYEB["Koyeb Free ASGI API (fra, 512 MB RAM, ~305 MB RSS, 1 Worker, bge-small Warmed)"]
+    end
+
+    subgraph EDGE["Cloudflare Global Edge (300+ PoPs, $0)"]
+        SHIELD["Edge Shield Worker (ultra-news-edge): SWR Cache + sub-1ms Ed25519 Verify + 10m Snapshot Cron"]
+        R2[("Cloudflare R2 ($0 Egress): 5 Hot Cold-Failover JSON Snapshots + 48h Mastered Audio MP3s")]
+    end
+
+    subgraph CLIENT["Consumers & Web Frontend"]
+        VERCEL["Vercel Next.js 16 Static ISR (API_URL -> Edge Shield; NEXT_PUBLIC_API_URL -> Koyeb)"]
+        USERS["Readers (Browser WebCrypto) · AI Agents (MCP 5.1.0 & .md) · CLI (Rust / Go / SDKs)"]
+    end
+
+    PIPE -->|"Write Stories, Vectors, Receipts"| NEON
+    MAINT -->|"Prune & Compact"| NEON
+    PIPE -->|"Upload -16 LUFS MP3"| R2
+    KEEP -.->|"Keep Warm"| KOYEB
+    NEON -->|".defer() Scalar Projections"| KOYEB
+    KOYEB -->|"Cache Fill + Zero-Buffer SSE/Ask/MCP"| SHIELD
+    SHIELD <-->|"ctx.waitUntil Save / STALE-R2-FALLBACK"| R2
+    SHIELD -->|"Cached JSON & Markdown"| VERCEL
+    R2 -->|"HTTP 206 Audio Stream"| USERS
+    VERCEL --> USERS
+    SHIELD -->|"Edge-Verified Receipts & API"| USERS
+```
+
+### 4. Live Request, Coalesced SSE & 5-Runtime Proof Verification Flow
+
+```mermaid
+sequenceDiagram
+    actor User as Human Reader or AI Agent
+    participant Web as Vercel SSR / MCP 5.1.0
+    participant Edge as Cloudflare Edge Shield
+    participant API as Koyeb Django Ninja API
+    participant PG as Neon Postgres 16
+    participant Verifier as Offline Verifier (Browser / Rust / Go / Python)
+
+    User->>Web: Request Story Dossier, /track-record, or MCP tools/call
+    Web->>Edge: GET /api/v1/stories/{slug} (Accept: json or text/markdown)
+    alt Edge Cache HIT
+        Edge-->>Web: Cached Response (X-UltraNews-Edge-Cache: HIT, 0 DB queries)
+    else Edge Cache MISS
+        Edge->>API: Forward Request (+ X-Internal-Token)
+        API->>PG: Projected .defer() Query
+        PG-->>API: Story + Epistemic (b, d, u, K) + Cascade + Claims
+        API-->>Edge: JSON / Markdown + Cache-Control
+        Edge-->>Web: Response (async snapshot backup to R2)
+    end
+    Web-->>User: Rendered Dossier / Structured MCP Content
+
+    User->>API: GET /api/v1/stream (Last-Event-ID, min_sources=2)
+    Note over API,PG: Coalesced SharedTickerBuffer (100 clients max, 0 SQL queries while CorpusState generation unchanged)
+    API-->>User: event: status_event (created -> developing -> corroborated -> dispute_detected)
+
+    User->>Edge: GET /stories/{slug}/receipt + /.well-known/ultranews-issuer.json
+    Edge-->>User: ultranews-receipt-v1 + RFC 8037 Ed25519 JWKS
+    User->>Verifier: Audit Locally Offline (or POST Edge /api/v1/receipts/verify <1ms)
+    Verifier->>Verifier: Recompute RFC 8785 JCS + RFC 9162 Merkle Root + Ed25519 Sig + Subjective Logic (b, d, u, K)
+    Verifier-->>User: VERIFIED (valid=true, epistemic_matches_declared=true, max_delta=0.0)
 ```
 
 ---
@@ -86,11 +256,11 @@ flowchart TD
 
 | Route | Surface | Forensic Instruments Delivered |
 | :--- | :--- | :--- |
-| [`/`](https://ultra-news.vercel.app/) | **The Wire** | Broadsheet front page with `LiveTicker` (`EventSource` on `/api/v1/stream?min_sources=2` with `visibilitychange` slot release), `WirePulseStrip`, collapsed wire-reprint badges (`N original · M wire collapsed`), `--wire-red` `Disputed` (`K >= 0.25`) markers, and active `Storyline` threads. |
-| `/story/[slug]` | **Story Verification Dossier** | `CorroborationTrajectoryStrip` (milestone lag rail), `EpistemicGauge` (`(b, u, d)` archival tri-mass simplex bar + 45° hatched uncertainty + Conflict `K` notch + expandable Shafer/ABF/CBF math ledger), `CascadeLineageGraph` (log-lag causal DAG with collapsed wire pools & shared-owner brackets), `FramingOmissionMatrix` (3-tab length-guarded omission, regional $\text{JSD}_2$ split & numeric discrepancies), atomic `ClaimLedger`, chaptered studio audio, and `VerificationReceiptModal` (*"Verify locally in browser"* via WebCrypto + `.md` / `.receipt.json` export). |
+| [`/`](https://ultra-news.vercel.app/) | **The Wire** | Broadsheet front page set in self-hosted **Satoshi Variable** + `IBM Plex Mono` with `LiveTicker` (`EventSource` on `/api/v1/stream?min_sources=2` with `visibilitychange` slot release), `WirePulseStrip`, collapsed wire-reprint badges (`N original · M wire collapsed`), `--wire-red` `Disputed` (`K >= 0.25`) markers, and active `Storyline` threads. |
+| `/story/[slug]` | **Story Verification Dossier** | `CorroborationTrajectoryStrip` (milestone lag rail), `EpistemicGauge` (`(b, u, d)` archival tri-mass simplex bar + 45° hatched uncertainty + Conflict `K` notch + expandable Shafer/ABF/CBF math ledger), `CascadeLineageGraph` (log-lag causal DAG with collapsed wire pools & shared-owner brackets), `FramingOmissionMatrix` (3-tab length-guarded omission, regional `JSD_2` split & numeric discrepancies), atomic `ClaimLedger`, chaptered studio audio, and `VerificationReceiptModal` (*"Verify locally in browser"* via WebCrypto + `.md` / `.receipt.json` export). |
 | `/storyline/[slug]` | **Developing Storyline Sagas** | Macro multi-day narrative threads linking distinct corroborated atomic `Story` clusters without fusing their atomic claim ledgers. |
-| [`/track-record`](https://ultra-news.vercel.app/track-record) | **Public Track Record** | Pure Static ISR (`revalidate = 300`) asymmetric bento: pure-SVG Corroboration Funnel, dimensional `p25/p50/p75/p90` confirmation latency quantile ruler, inverted ink stability monolith, live `StoryStatusEvent` promotions, and sortable Empirical-Bayes ($\tau = 15$) + Wilson 95% CI Publisher Break-First Ledger with `low_sample` guard (`n < 5`). |
-| [`/verify`](https://ultra-news.vercel.app/verify) | **Claim Verification Workbench** | Pure Static ISR workbench with `?q=` client permalink sync, atomic sub-claim decomposition, `EpistemicGauge`, signed `ultranews-receipt-v1` receipt even on `not_seen_on_wire` checks, dynamic 1200×630 shareable Proof Card PNG (`/api/og/verify?q=...`), and 4-beat token-native interactive specimen. |
+| [`/track-record`](https://ultra-news.vercel.app/track-record) | **Public Track Record** | Pure Static ISR (`revalidate = 300`) asymmetric bento: pure-SVG Corroboration Funnel, dimensional `p25/p50/p75/p90` confirmation latency quantile ruler, inverted ink stability monolith, live `StoryStatusEvent` promotions, and sortable Empirical-Bayes (`tau = 15`) + Wilson 95% CI Publisher Break-First Ledger with `low_sample` guard (`n < 5`). |
+| [`/verify`](https://ultra-news.vercel.app/verify) | **Claim Verification Workbench** | Pure Static ISR workbench with `?q=` client permalink sync, atomic sub-claim decomposition, `EpistemicGauge`, signed `ultranews-receipt-v1` receipt even on `not_seen_on_wire` checks, dynamic 1200×630 shareable Proof Card PNG (`/api/og/verify?q=...`), and 4-beat interactive specimen. |
 | [`/briefing`](https://ultra-news.vercel.app/briefing) · `/briefing/[region]` | **The Briefing** | Pure Static ISR (`revalidate = 120`) hourly global and 7 pre-rendered regional editions (`africa`, `americas`, `europe`, `asia`, `middle-east`, `oceania`, `nigeria`) with synced `-16 LUFS` chaptered studio audio and edition diffs. |
 | [`/record`](https://ultra-news.vercel.app/record) · [`/developing`](https://ultra-news.vercel.app/developing) | **The Record & Developing** | Corroboration-weighted archive (`independent_count` desc) and 12-hour velocity-ranked feed (`momentum_outlets`) with Velocity Radar and Crossing Watch (`2 -> 3+` origins). |
 | [`/sources`](https://ultra-news.vercel.app/sources) · `/sources/[domain]` | **Publisher Transparency Profiles** | Registry of 95 publisher domains across 34 jurisdictions separating feed ingestion health from rolling 90-day Empirical-Bayes break-first confirmation rate, Wilson 95% CI ruler, median lead time, originality %, and logged corrections. |
@@ -101,7 +271,7 @@ flowchart TD
 
 ### The Wire Room v2 (`Cmd/Ctrl + K` Investigative Desk — `POST /api/v1/ask`)
 
-Accessible globally or scoped to a single story dossier with four analytical modes (`Brief` / `synthesize`, `Fact-Check` / `verify`, `Framing` / `framing`, `Timeline` / `timeline`), real-time corroboration floors (`1+` · `2+ Confirmed` · `3+ Record`), live SSE stage telemetry (`parse` → `retrieve` → `audit` → `verify` → `synthesize`), Evidence Audit origin-vs-reprint provenance bar, `[n]` citations, and first-class **keyless extractive fallback** when no LLM API key is configured.
+Accessible globally or scoped to a single story dossier with four analytical modes (`Brief` / `synthesize`, `Fact-Check` / `verify`, `Framing` / `framing`, `Timeline` / `timeline`), real-time corroboration floors (`1+` · `2+ Confirmed` · `3+ Record`), live SSE stage telemetry (`parse` → `retrieve` → `audit` → `verify` → `synthesize`), Evidence Audit origin-vs-reprint provenance bar, `[n]` citations, up to 5 turns of conversational follow-up, and first-class **keyless extractive fallback** when no LLM API key is configured.
 
 ---
 
@@ -111,9 +281,9 @@ Every story (`/api/v1/stories/{slug}/receipt`) and claim check (`POST /api/v1/ve
 
 | Runtime | Location | Footprint & Verification Capabilities |
 | :--- | :--- | :--- |
-| **1. Python Signer & Verifier** | [`backend/core/services/crypto_receipt.py`](backend/core/services/crypto_receipt.py) · [`sdk/python`](sdk/python) | Signs via `cryptography` (or HKDF-SHA256 key derived from `SECRET_KEY`); stateless verification in `<1 ms` with zero DB queries. |
+| **1. Python Signer & Verifier** | [`backend/core/services/crypto_receipt.py`](backend/core/services/crypto_receipt.py) · [`sdk/python`](sdk/python) | Signs via `cryptography` (or HKDF-SHA256 key derived from `SECRET_KEY`); commits per-article epistemic provenance into Merkle leaves; stateless verification in `<1 ms`. |
 | **2. Browser TypeScript WebCrypto** | [`frontend/lib/cryptoVerify.ts`](frontend/lib/cryptoVerify.ts) · [`sdk/typescript`](sdk/typescript) | Zero-dependency `globalThis.crypto.subtle` verifier powering *"Verify locally in browser"* on every dossier and `/verify` check. |
-| **3. Memory-Safe Rust CLI & Crate** | [`rust/ultranews-proof`](rust/ultranews-proof) | `#![forbid(unsafe_code)]`, **870 KB** stripped release binary (`ed25519_dalek::verify_strict`), RFC 9162 inclusion proof generator, **plus** independent Subjective Logic `(b, d, u, K)` recomputation auditor (`--audit-epistemics`). |
+| **3. Memory-Safe Rust CLI & Crate** | [`rust/ultranews-proof`](rust/ultranews-proof) | `#![forbid(unsafe_code)]`, **870 KB** stripped release binary (`ed25519_dalek::verify_strict`), RFC 9162 inclusion proof generator, **plus** independent Subjective Logic `(b, d, u, K)` recomputation auditor (`--audit-epistemics`, live verified `max_delta: 0.0`). |
 | **4. Zero-Dependency Go 1.24 CLI** | [`go/wirectl`](go/wirectl) | Pure Go 1.24 stdlib (`zero` external modules in `go.mod`): `verify-receipt`, 103-feed TCP-socket SSRF-guarded `probe`, `Last-Event-ID` SSE `watch`, and `mcp-stdio` bridge. |
 | **5. Cloudflare Edge Shield Worker** | [`workers/edge-shield`](workers/edge-shield) | `<1 ms` edge `POST /api/v1/receipts/verify` across 300+ Cloudflare PoPs against edge-cached JWKS, plus SWR read caching and R2 `STALE-R2-FALLBACK` cold failover. |
 
@@ -136,9 +306,10 @@ cd go/wirectl && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o wirectl ./
 ./go/wirectl/wirectl verify-receipt story.receipt.json --jwks issuer.jwks.json --json
 ./go/wirectl/wirectl probe --registry backend/core/source_registry.py --workers 32 --max-age-days 30
 
-# 4. Verify via standalone Python CLI recipe or Cloudflare Edge Shield test runner
+# 4. Verify via Cloudflare Edge Shield (<1 ms, zero DB/origin hit) or Python CLI recipe
+curl -fsS -X POST https://ultra-news-edge.emma-moghalu.workers.dev/api/v1/receipts/verify \
+  -H "Content-Type: application/json" --data-binary @story.receipt.json | jq '{valid, key_id, proof_hash}'
 python3 examples/verify-receipt-offline.py story.receipt.json --jwks issuer.jwks.json
-node workers/edge-shield/test/verify.mjs
 ```
 
 ---
@@ -181,7 +352,9 @@ https://ultra-news-emc.koyeb.app/api/v1/mcp
 | 16 | `get_story_cascade_and_framing` | Directed Information Cascade & Scoop-Origin DAG alongside the deterministic length-guarded cross-newsroom Framing, Omission & JSD Matrix for `slug`. |
 | 17 | `get_verification_receipt` | Signed, offline-verifiable `ultranews-receipt-v1` Ed25519 + RFC 9162 Merkle cryptographic bundle for `slug`. |
 
-- **7 Resource Surfaces** (`5` static resources via `resources/list`: `ultranews://briefing/latest`, `ultranews://sources/trust`, `ultranews://methodology/current`, `ultranews://track-record/current`, `ultranews://issuer/keys`; plus `6` parameterized story & publisher URI templates via `resources/templates/list`: `ultranews://stories/{slug}/dossier`, `ultranews://stories/{slug}/comparison`, `ultranews://stories/{slug}/timeline`, `ultranews://story/{slug}/trajectory`, `ultranews://story/{slug}/receipt`, `ultranews://sources/{domain}/profile`).
+- **11 Resource Surfaces:**
+  - **5 Static Resources (`resources/list`):** `ultranews://briefing/latest`, `ultranews://sources/trust`, `ultranews://methodology/current`, `ultranews://track-record/current`, `ultranews://issuer/keys`.
+  - **6 Parameterized URI Templates (`resources/templates/list`):** `ultranews://stories/{slug}/dossier`, `ultranews://stories/{slug}/comparison`, `ultranews://stories/{slug}/timeline`, `ultranews://story/{slug}/trajectory`, `ultranews://story/{slug}/receipt`, `ultranews://sources/{domain}/profile`.
 - **5 Prompts:** `global_wire_briefing`, `compare_newsrooms`, `investigate_claim`, `nigeria_west_africa_briefing`, `story_changes_since_yesterday`.
 
 ### Client Configurations (Copy-Paste)
@@ -301,7 +474,7 @@ All endpoints live under `/api/v1/` (public GET responses carry edge `Cache-Cont
 | `/stories/{slug}/comparison` · `/updates` · `/audio` | GET | — | Newsroom coverage + length-guarded `framing_matrix`, material updates since timestamp, and cached studio story MP3. |
 | `/storylines` · `/storylines/{slug}` | GET | — | Macro multi-day developing `Storyline` sagas grouping related atomic `Story` clusters (`<= 4` SQL queries, generation-cached). |
 | `/track-record` | GET | — | Rolling corroboration funnel, latency quantiles (`p25/p50/p75/p90`), recent transitions, and Empirical-Bayes + Wilson 95% CI break-first ledger (`days`, `region`, `min_sample`). |
-| `/verify` · `/receipts/verify` | POST | — | Atomic claim decomposition + signed receipt (`/verify`), and stateless `<1 ms` zero-DB cryptographic receipt verification (`/receipts/verify`). |
+| `/verify` · `/receipts/verify` | POST | — | Atomic claim decomposition + signed receipt (`/verify`), and stateless `<1 ms` zero-DB cryptographic receipt verification (`/receipts/verify`, also served at Cloudflare Edge Shield). |
 | `/ask` | POST | — | **Wire Room v2** streamed SSE investigative desk (`mode=synthesize\|verify\|framing\|timeline`, `min_outlets`, `region`, `story`, `history`). |
 | `/stream` | GET | — | Coalesced shared-snapshot Postgres SSE stream (`Last-Event-ID`, `?min_sources=`, `?event_type=`, max 100 concurrent connections, 0 DB queries when idle). |
 | `/briefing` · `/briefing/markdown` | GET | — | Global and regional corroborated briefings (`region`, `topic`, `hours`), chaptered R2 audio, snapshot diffs, and `text/markdown` edition. |
@@ -342,7 +515,7 @@ make pipeline  # synchronous ingest -> V6 cluster/reconcile -> V7 cascade/episte
 make help               # List all Makefile targets
 make pipeline           # Synchronous ingest -> cluster -> reconcile -> epistemics -> synthesis
 make eval               # 72-pair + 3-wave B-Cubed V6 clustering benchmark
-make test               # Full backend pytest (zero-network socket guard) + frontend tsc/eslint
+make test               # Full backend pytest (554 zero-network tests) + frontend tsc/eslint
 make lint               # ruff==0.16.1 + tsc --noEmit + eslint
 make mcp                # Run local stdio MCP 5.1.0 server
 make trust              # Recompute Source Trust Graph metrics
@@ -386,7 +559,7 @@ Configure `WATCHLIST_RULES` (supporting `triggers`: `corroboration_reached`, `di
 | **Security & Auth** | `ADMIN_API_KEY`, `GITHUB_OIDC_REPOSITORY`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `TRUST_PROXY_HEADERS` | Constant-time editorial admin auth, repo-pinned OIDC ingest, SSR read rate-limit exemption, ISR tag purges. |
 | **LLM & Audio** | `LLM_PROVIDER`, `LLM_API_KEY`, `TTS_PROVIDER` (`auto`\|`gemini`\|`kokoro`\|`none`), `GEMINI_API_KEY`, `AUDIO_STORAGE_URL`, `AUDIO_UPLOAD_TOKEN` | Pluggable LLM synthesis (`groq`, `cerebras`, `openrouter`, `gemini`, `openai`, `ollama`, `none`); Gemini 3.8 Flash TTS with Kokoro-82M ONNX failover to Cloudflare R2. |
 | **Storage Budget** | `DATABASE_BUDGET_MB`, `RETENTION_RAW_DOCUMENT_DAYS`, `RETENTION_ARTICLE_PAYLOAD_DAYS`, `RETENTION_UNCORROBORATED_STORY_DAYS`, `RETENTION_STATUS_EVENT_DAYS` | Cap-safe retention (`DELETE -> VACUUM -> batched UPDATE`) keeping live heap + HNSW/GIN indexes `< 290 MB` inside Neon's `512 MB` budget. |
-| **Frontend** | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `IMAGE_HOST_ALLOWLIST` | Keep `INTERNAL_API_TOKEN` server-only (never `NEXT_PUBLIC_`); explicit publisher CDN allowlist (never `**`). |
+| **Frontend (Vercel)** | `API_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `INTERNAL_API_TOKEN`, `REVALIDATE_SECRET`, `IMAGE_HOST_ALLOWLIST` | Point server-side `API_URL` at Cloudflare Edge Shield (`ultra-news-edge`) to slash Neon egress; keep `NEXT_PUBLIC_API_URL` at Koyeb for public MCP/SSE/Ask URLs; keep `INTERNAL_API_TOKEN` server-only (never `NEXT_PUBLIC_`). |
 
 ---
 
@@ -394,15 +567,18 @@ Configure `WATCHLIST_RULES` (supporting `triggers`: `corroboration_reached`, `di
 
 | Document | Covers |
 | :--- | :--- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Complete V7 architecture, Subjective Logic / Cascade / Framing / Merkle-Ed25519 math, Neon 512 MB & Koyeb 512 MB capacity & `>90%` egress math, and explicit Epistemic Guarantees & Non-Claims |
+| [`OVERVIEW.md`](OVERVIEW.md) | Plain-English, jargon-free explanation of what Ultra News does end-to-end and what it does not claim |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Complete V7 architecture, Subjective Logic / Cascade / Framing / Merkle-Ed25519 math, ER schema, Neon 512 MB & Koyeb 512 MB budgets, and explicit Epistemic Guarantees & Non-Claims |
+| [`docs/AI.md`](docs/AI.md) | Local embeddings (`bge-small-en-v1.5`), V6 4-stage clustering, Wire Room v2 RAG modes, brief validation, Studio Audio TTS failover, and verified constants |
 | [`rust/ultranews-proof/README.md`](rust/ultranews-proof/README.md) | `#![forbid(unsafe_code)]` Rust offline Ed25519 + RFC 9162 Merkle verifier & independent Subjective Logic auditor |
 | [`go/wirectl/README.md`](go/wirectl/README.md) | Zero-dependency Go 1.24 operations CLI: SSRF-guarded 103-feed prober, offline receipt verifier, SSE watcher, and `mcp-stdio` bridge |
 | [`workers/edge-shield/README.md`](workers/edge-shield/README.md) | Cloudflare Edge Shield Worker: 300+ PoP SWR cache, R2 `STALE-R2-FALLBACK` cold failover, and `<1 ms` edge receipt verification |
 | [`sdk/typescript/README.md`](sdk/typescript/README.md) · [`sdk/python/README.md`](sdk/python/README.md) | Zero-dependency TypeScript (`@ultranews/sdk`) and Python (`ultranews`) client SDKs |
+| [`tools/ultranews-mcp/README.md`](tools/ultranews-mcp/README.md) · [`docs/engineering/MCP_DIRECTORY_SUBMISSIONS.md`](docs/engineering/MCP_DIRECTORY_SUBMISSIONS.md) | Stdio MCP `5.1.0` bridge and directory submission playbook (Official Registry, Smithery, Glama, Awesome lists) |
 | [`docs/engineering/two-stage-news-clustering.md`](docs/engineering/two-stage-news-clustering.md) | Why raw cosine similarity fails at news event resolution and how multi-stage verification eliminated false merges |
-| [`docs/engineering/zero-dollar-ai-pipeline-postmortem.md`](docs/engineering/zero-dollar-ai-pipeline-postmortem.md) | Production failures diagnosed and fixed across Neon, Koyeb, Vercel, and GitHub Actions |
-| [`docs/incidents/2026-09-neon-capacity.md`](docs/incidents/2026-09-neon-capacity.md) | Neon 512 MB storage & transfer incident postmortem, cap-safe retention ordering, and compaction runbook |
-| [`docs/AI.md`](docs/AI.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`GO-LIVE.md`](GO-LIVE.md) · [`DEPLOYMENT.md`](DEPLOYMENT.md) | Embeddings, retrieval prompts, eval expansion playbook, and zero-cost vs Docker/Celery production topologies |
+| [`docs/engineering/zero-dollar-ai-pipeline-postmortem.md`](docs/engineering/zero-dollar-ai-pipeline-postmortem.md) | Production failures diagnosed and fixed across Neon, Koyeb, Vercel, Cloudflare, and GitHub Actions |
+| [`docs/incidents/2026-09-neon-capacity.md`](docs/incidents/2026-09-neon-capacity.md) | Neon 512 MB storage & egress incident postmortem, cap-safe retention ordering, and V7 Frankfurt + Edge Shield permanent resolution |
+| [`GO-LIVE.md`](GO-LIVE.md) · [`DEPLOYMENT.md`](DEPLOYMENT.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`docs/SOP.md`](docs/SOP.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) | Step-by-step `$0` deploy recipe, full deployment reference, benchmark/OPML contributor guide, engineering SOP, and living roadmap |
 
 ---
 

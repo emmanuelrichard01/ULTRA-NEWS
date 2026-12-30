@@ -35,5 +35,5 @@ python manage.py export_opml > my-wire-room.opml
 
 - Format as strict **OPML 2.0** (`<opml version="2.0">`) with logical folder `<outline>` groups and leaf `<outline type="rss" text="..." title="..." xmlUrl="..." htmlUrl="..."/>` entries.
 - Use **first-party publisher RSS/Atom URLs** (avoid multi-outlet aggregators/proxies that collapse `publisher_domain` and break independent corroboration counts).
-- Verify every `xmlUrl` returns **HTTP 200** with `User-Agent: Mozilla/5.0 (compatible; UltraNewsBot/3.0; +https://github.com/emmanuelrichard01/ULTRA-NEWS)` and parses at least one entry via `feedparser`.
-- Verify clean parsing with `core.opml.parse_opml()` (zero skipped or duplicate entries).
+- Verify every `xmlUrl` returns **HTTP 200** with `User-Agent: Mozilla/5.0 (compatible; UltraNewsBot/3.0; +https://github.com/emmanuelrichard01/ULTRA-NEWS)` and parses at least one fresh entry (`<= 30` days old) via `feedparser` or [`go/wirectl`](../go/wirectl/README.md) (`wirectl probe`).
+- Verify clean parsing with `core.opml.parse_opml()` (zero skipped or duplicate entries). See [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`backend/core/source_registry.py`](../backend/core/source_registry.py) (103 built-in live feeds).

@@ -301,3 +301,14 @@ Both `.github/workflows/ci.yml` and `backend/core/tests/test_event_verifier.py` 
 - `len(regressed_by_stage2) == 0`
 
 If you have real-world headline pairs that break either Stage-1 or Stage-2 — especially regional epithets, tricky numeric contradictions, or high-cosine actor collisions — see [`CONTRIBUTING.md`](../../CONTRIBUTING.md) for how to add them to `backend/core/evals/clustering_pairs.json`.
+
+---
+
+## Addendum — V6 / V7 Evolution (December 2026)
+
+Since the original 62-pair two-stage release above, Ultra News expanded both the event-resolution pipeline and its CI benchmark while preserving **`1.000` Pair Precision (`0.0%` False Merge Rate)**:
+
+- **Expanded 72-Pair + 3-Wave Benchmark (`python manage.py eval_clustering`):** Added 10 adversarial pairs (`72` total: `33` positive / `39` negative) plus **3 multi-event cluster waves** scored with B-Cubed F1 and cluster purity. V6 achieves **Pair Precision `1.000` · Recall `0.849` · F1 `0.918` · `0.0%` FMR · Wave B-Cubed F1 `0.952` · Wave Purity `1.000`** (enforced in CI via `--fail-under-precision 0.95 --fail-under-f1 0.88 --fail-under-bcubed-f1 0.90`).
+- **4-Stage Hybrid Event Resolution:** Extended Stage-1 recall to union Story HNSW (`25`) + Article Max-Sim HNSW (`20`) + Postgres GIN FTS (`15`); added written-number normalization (`forty-one` → `num:41`), content-kind isolation (`digest`/`live_blog`/`gallery`/`commentary`), and an optional CPU ONNX Cross-Encoder (`Xenova/ms-marco-MiniLM-L-12-v2` on 7 GB CI runners) in Stage-2; introduced a narrow-band batched LLM judge (`gemini-3.5-flash-lite`) in Stage-3; and added Stage-4 post-hoc graph reconciliation (`core/reconciliation.py`) assembling multi-day **`Storyline`** sagas (`/storyline/[slug]`) without fusing atomic claim ledgers.
+- **V7 Directed Cascade DAG & Hierarchical Subjective Logic:** Upgraded syndication accounting (`core/cascade.py` + `core/services/epistemics.py`) with explicit cross-outlet attribution overriding feed clock skew, `ext:<slug>` virtual scoop nodes, quote-stripped asymmetric 5-gram containment across 12 wire agencies, corporate-parent sibling discounting, and idempotent ABF / order-invariant CBF `(b, d, u, K)` fusion. See [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for the full V7 derivation.
+

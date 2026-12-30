@@ -312,3 +312,15 @@ When Neon hit 100% on September 8, 2026 (immediately following an August data-tr
 3. **Never trust HTTP `200 OK` from a publisher URL.** Treat every deep-fetched HTML body as untrusted until proven not to be a WAF challenge, and ensure downstream clustering and rendering self-heal if poisoned text ever slips past ingest.
 4. **Always test CORS middleware with real external `Origin` and `Access-Control-Request-Method` headers.** Django's test client happily routes a bare `OPTIONS` call straight into your view while `django-cors-headers` silently kills real browser preflights in production.
 5. **Design database retention to succeed at 100% disk.** Order `DELETE` → `VACUUM` → batched `UPDATE`, isolate DB errors from upstream circuit breakers, and alert on *live* bytes rather than physical relation size alone.
+
+---
+
+## Addendum — V7 Production Architecture Evolution (December 2026)
+
+As Ultra News scaled from 40 feeds to **103 live feeds across 95 independent desks**, four additional production failure modes were diagnosed and solved permanently at `$0/month`:
+
+1. **Monthly Neon Egress Exhaustion (`5.71 GB / 5 GB` → `26.55 MB / 5 GB` = `0.52%`):** Provisioned a co-located Frankfurt Neon Postgres 16 database (`aws-eu-central-1`, matching Koyeb `fra`), deployed **Cloudflare Edge Shield** (`workers/edge-shield/` — 300+ PoP SWR read cache + zero-egress R2 cold-failover snapshots + `<1 ms` edge Ed25519 receipt verification), routed Vercel server/ISR fetches through Edge Shield via `API_URL`, eliminated `Article.content` duplication, and enforced `.defer()` / scalar projections everywhere.
+2. **Frozen Archive Feed Pollution (`MAX_INGEST_ARTICLE_AGE_DAYS = 14`):** Institutional feeds (such as WHO RSS returning 2020 COVID archive items) previously injected multi-year zombie rows ahead of breaking news under oldest-first clustering. `fetch_source_articles()` now drops entries older than 14 days at ingest, and `cluster_pending_articles()` selects the newest `250` pending articles (`order_by('-published_date')[:250]`, then reversed chronologically per batch) so fresh breaking news is never starved.
+3. **25-Minute CI Pipeline Timeout Prevention:** Bounded `.github/workflows/pipeline.yml` to hourly `:17` runs with `--cluster-seconds 420 --synthesize 4 --story-audio 8`, completing full 103-feed ingest + V6 clustering + V7 forensics + `-16 LUFS` Kokoro-82M / Gemini Studio Audio upload cleanly in **~14 minutes**.
+4. **Coalesced `0`-Idle-Query Postgres SSE & Pure Static ISR:** Removed dynamic `searchParams` SSR bailouts from `/verify`, `/briefing`, `/corrections`, and `/track-record`, and moved `/api/v1/stream` to a shared `100`-slot `CorpusState`-gated buffer issuing `0` `StoryStatusEvent` queries while idle.
+

@@ -1,108 +1,92 @@
-# Ultra News — what it is, in plain terms
+# Ultra News — What It Does, in Plain Terms
 
-Whether you're an engineer, a journalist, or just tired of reading the same
-story fifteen times, this explains what this project does and why.
-
----
-
-## The problem
-
-When something happens, fifty outlets publish about it. Your feed shows you
-fifty headlines and leaves you to work out that they're all one event — and, more
-importantly, whether anyone has actually confirmed it or whether fifty outlets
-are all repeating one unverified wire report.
-
-That second question is the one that matters, and no feed answers it.
-
-## What Ultra News does
-
-It groups coverage of the same event into a single **story**, then tells you
-**how many independent newsrooms stand behind it**.
-
-That number is the whole product. Everything else exists to make it trustworthy:
-
-- **Publishers, not articles.** One newsroom filing five updates is one source,
-  not five. Two RSS feeds from the same publisher count once. A newsroom cannot
-  corroborate itself.
-- **Who broke it, and who followed.** Every story shows the outlets in the order
-  they published, with the lag between them.
-- **Whether it was independent.** Six outlets publishing within twenty minutes
-  is consistent with one wire feeding everyone. Six over nine hours suggests
-  newsrooms working separately. Both read as "six outlets" on a counter alone,
-  so the story page shows the *shape* of the pickup.
-- **Where they disagree.** Outlets covering identical facts choose different
-  words. Their headlines are laid side by side, with words unique to one outlet
-  marked.
-
-## Three editions
-
-Each is a different **ordering** of everything, not a slice — so none is ever
-empty:
-
-| Edition | What it shows |
-| --- | --- |
-| **The Wire** | Everything, newest first |
-| **Developing** | Stories gaining independent outlets *right now* |
-| **The Record** | Corroborated, ordered by weight of evidence |
-
-"Developing" ranks by outlets that picked a story up in the last 12 hours, so a
-story appears while it's accelerating and drops out once it settles.
-
-The front page puts the two halves of the question side by side: the most recent
-stories a second newsroom has **confirmed**, next to the most recent ones
-**nobody has** — the same wire, the same hour, split by the only thing that
-decides whether a count means anything. Beside them, what is being picked up
-fastest right now.
-
-A single-source story is not a doubtful one. Original investigative reporting
-starts at one outlet by definition, and most items in that column are simply
-early. What makes one worth a second look is how long it has stood alone, which
-is what that column is ordered by.
-
-## Ask the Wire Room
-
-A question box that answers from the clustered reporting and names the outlets
-it drew on. It respects corroboration: an answer resting on a single
-unconfirmed source says so.
-
-It runs **without any AI provider configured**, answering from the sources
-directly. Paid inference is optional.
+Whether you are an engineer, a journalist, a researcher, or simply tired of reading the same breaking headline fifteen times without knowing who actually verified it, this explains what **Ultra News V7** does from start to finish — without jargon.
 
 ---
 
-## What it does not claim
+## The Problem
 
-A high corroboration count is **not a truth score**. Ten outlets can repeat one
-mistaken report — that is exactly what a corroboration count looks like when it
-fails. A low count isn't a red flag either: original investigative reporting
-starts at one outlet by definition.
+When a major event happens, fifty websites publish an article about it. A normal news app dumps all fifty headlines into your feed and leaves you to figure out two hard questions on your own:
 
-Ultra News doesn't republish anyone's journalism. Every story shows a short
-excerpt and links to the newsroom that wrote it.
+1. **Are these fifty articles actually about the exact same event**, or are unrelated stories mixed together?
+2. **Did fifty independent newsrooms actually confirm this**, or did forty-nine websites simply copy-paste one Associated Press wire dispatch or quote one government press release?
+
+That second question is the one that actually matters — and almost no news aggregator or "AI news summary" answers it honestly.
 
 ---
 
-## How it works
+## What Ultra News Does End-to-End
 
-1. **Ingest** — every 15 minutes, workers poll RSS feeds. Conditional requests
-   mean an unchanged feed costs one round trip with no body.
-2. **Cluster** — each article is embedded locally and matched against recent
-   stories by semantic similarity. The threshold is set by measurement, and
-   deliberately errs toward leaving two related stories apart rather than
-   merging unrelated ones.
-3. **Corroborate** — as distinct publishers join, the count rises and the story
-   moves up The Record.
-4. **Synthesise** — multi-source stories get a machine-written brief that
-   summarises agreement and, more usefully, flags contradiction. Always labelled
-   as machine-written.
+Think of Ultra News as an **automated newsroom audit desk** that works continuously in the background, turning raw RSS feeds into structured, verifiable dossiers for both humans and AI agents.
 
-## Stack
+### 1. Collects Coverage Globally (103 Feeds, 95 Desks, 34 Countries)
+Every hour, Ultra News polls **103 vetted RSS/Atom feeds** covering **95 independent publishers** across **34 countries/jurisdictions** — including 5 major wire agencies (AP, Reuters, UPI, Yonhap, Anadolu), 23 official primary institutions (central banks, regulators, UN, WHO, NASA, AI labs), global broadsheets, specialist desks, and regional newsrooms across Africa, Europe, the Americas, Asia, the Middle East, and Oceania.
 
-Django + Celery + PostgreSQL (with pgvector) on the back; Next.js on the front;
-`bge-small-en-v1.5` running locally for embeddings, so clustering and topic
-classification cost nothing per article. Everything runs in Docker.
+- It never republishes full copyrighted articles — it shows a short excerpt and links straight back to each original newsroom.
+- It strips bot-blocker walls (like DataDome JavaScript screens) and HTML noise before storing anything, and logs whenever a publisher edits, corrects, or retracts an article (`ArticleVersion`).
 
-Full technical detail is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and
-[docs/AI.md](docs/AI.md) covers what the AI does and does not do — it groups and
-counts coverage, it does not judge what is true. The method and its limits are
-documented at `/about` in the running app.
+### 2. Groups Articles Into Real-World Events (Without False Merges)
+Instead of showing you 20 headlines for one story, Ultra News groups articles describing the **exact same real-world event** into a single **Story** (and links multi-day evolving crises into a broader **Storyline** saga).
+
+- A single naive AI similarity score easily confuses *"Central bank holds rates at 27.25%"* with *"Central bank cuts rates to 26.25%"* — and falsely merging two different stories would fabricate fake corroboration.
+- Ultra News therefore uses a **4-stage precision-first matcher**: fast local vector search + full-text recall → deterministic event-frame & number-conflict checks + cross-encoder reranking → batched LLM adjudication only for genuinely ambiguous pairs → post-batch graph cleanup. On its benchmark, it holds **100% precision (0% false merges)**.
+
+### 3. Separates Original Reporting From Wire Echo Chambers
+Once articles are grouped into a Story, Ultra News traces **who copied whom**:
+
+- **Same publisher, multiple feeds → counts once.** Two BBC feeds or five updates from one desk cannot corroborate themselves.
+- **Wire reprints → collapsed to one origin.** If twelve newspapers all run the same AP or Reuters copy — or copy-paste paragraphs with the dateline stripped — Ultra News spots both the wire credit and overlapping 5-word phrases (ignoring direct quotes so two reporters quoting the same speech aren't wrongly penalized) and collapses them into a single wire origin.
+- **"As first reported by…" → credited to the true scoop.** If Outlet B cites Outlet A (even if Outlet A is paywalled), Ultra News builds a **Cascade Lineage Graph** pointing back to the true reporting origin.
+- **Sister outlets under one corporate owner → discounted.** Two newsrooms owned by the same parent conglomerate (e.g., NBC News and Sky News under Comcast) receive a sibling discount rather than full independent weight.
+- **Official press releases → separated from journalism.** A central bank statement or government press release is labeled as a **primary source**, separated from independent journalistic confirmation.
+
+### 4. Measures Agreement, Uncertainty, and Contradiction Honestly
+Instead of slapping a black-box "95% True!" badge on a story, Ultra News computes three separate, transparent numbers using **Hierarchical Subjective Logic** (`(b, d, u, K)`):
+
+- **Belief (`b`)** — how much independent, non-syndicated reporting supports the story.
+- **Disbelief (`d`)** — how much independent reporting actively contradicts or retracts it.
+- **Uncertainty (`u`)** — how much is still unknown (a single non-primary desk is always capped at `b <= 0.55`, keeping at least `45%` uncertainty).
+- **Conflict (`K`)** — whether independent desks actively disagree (e.g., conflicting casualty counts or contradictory outcomes). High conflict (`K >= 0.35`) blocks a story from being marked `Corroborated` and surfaces the exact discrepancy instead of hiding it.
+
+### 5. Audits How Different Newsrooms Frame the Same Event
+Rather than labeling outlets "left" or "right", Ultra News compares what different desks actually emphasize inside a fair, length-matched window (**headline + first 80 words**, so paywalled short previews aren't unfairly accused of omitting deep paragraphs), flagging divergent entity emphasis (`JSD`), conflicting numbers (`> 15%` spread), and cautious vs. assertive language.
+
+### 6. Signs a Cryptographic Receipt Anyone Can Audit Offline
+For every Story and every Claim Check, Ultra News builds an **RFC 9162 Merkle tree** of the exact articles, provenance, claims, `(b, d, u, K)` math, and even which feeds were temporarily down (`coverage_health`), then signs it with an **Ed25519 cryptographic key** (`ultranews-receipt-v1`).
+
+Anyone — a journalist in their browser (**"Verify locally in browser"**), an OSINT engineer running the memory-safe **Rust** CLI (`ultranews-proof`) or zero-dependency **Go** CLI (`wirectl`), or a developer using the **TypeScript / Python SDKs** — can verify mathematically offline that Ultra News did not tamper with the evidence or its math.
+
+### 7. Serves Humans, Publishers, and AI Agents Everywhere
+Every story feeds multiple clean interfaces simultaneously:
+
+| Surface | What You Use It For |
+| :--- | :--- |
+| **The Wire (`/`)** | Everything newest first, with a live stream ticker and confirmed vs. single-desk columns side by side. |
+| **Developing (`/developing`)** | Stories picking up new independent outlets *right now* (12-hour velocity). |
+| **The Record (`/record`)** | Corroborated reporting ordered by weight of independent evidence. |
+| **Story Dossiers (`/story/[slug]`)** | Consensus brief, `(b, d, u, K)` epistemic gauge, cascade lineage graph, framing matrix, atomic claims, corroboration timeline, and offline receipt verifier. |
+| **The Briefing (`/briefing`)** | Hourly global and 7 regional digests of corroborated stories, paired with a broadcast-mastered `-16 LUFS` chaptered audio edition. |
+| **Verify (`/verify`)** | Paste any headline or claim to check how well independent desks confirm or contradict it — plus a shareable proof card. |
+| **Public Track Record (`/track-record`)** | Radical self-audit: how often single-source reports get confirmed, how many minutes confirmation takes, and each publisher's break-first track record with statistical confidence intervals. |
+| **Ask the Wire Room (`Cmd/Ctrl + K`)** | Investigative Q&A across the verified corpus in 4 modes (`Brief`, `Fact-Check`, `Framing`, `Timeline`) with `[n]` citations — works even with zero AI keys configured. |
+| **Remote MCP `5.1.0` & `.md` Routes** | Connect Claude, Cursor, or custom AI agents directly to 17 read-only verification tools (or append `.md` to pages for clean citation-ready Markdown). |
+
+---
+
+## What Ultra News Explicitly Does *Not* Claim
+
+1. **Corroboration is independent agreement, not infallible truth.** Three separate newsrooms can all accurately report the same early miscount or flawed official briefing. High `b` means strong multi-desk agreement within our monitored feeds — never omniscience.
+2. **"Not seen on wire" never means "false."** If a claim hasn't appeared in our 103 monitored feeds (for instance, hyper-local news or a non-English local broadcast), Ultra News reports `not_seen_on_wire` (`u = 1.0`) — never `"debunked"` or `"false"`.
+3. **A low outlet count is not a red flag.** Every genuine investigative scoop starts at one desk before anyone else confirms it.
+4. **A signed receipt proves audit integrity, not that a reporter was right.** It proves *what Ultra News observed and computed* at timestamp `T`, without tampering.
+
+---
+
+## How It Runs at `$0/month`
+
+- **Batch Engine:** GitHub Actions runs hourly ingestion, 4-stage clustering, cascade/epistemic computation, synthesis, and broadcast audio mastering (`Gemini 3.8 Flash TTS` → local `Kokoro-82M ONNX` failover).
+- **Database:** Frankfurt **Neon PostgreSQL 16 + `pgvector`** with automated cap-safe retention (`< 35 MB` live footprint against a `512 MB` free tier).
+- **API & Edge Shield:** Co-located Frankfurt **Koyeb** Django Ninja API fronted by a **Cloudflare Edge Shield Worker** + **Cloudflare R2** (caching reads across 300+ PoPs, keeping Neon egress below `1%` of quota, verifying Ed25519 receipts in `<1 ms`, and serving cold-failover snapshots + audio).
+- **Web Frontend:** **Vercel** Next.js 16 Static ISR with zero-JS SSR and self-hosted Satoshi Variable typography.
+
+For full technical formulas, data schemas, and engineering benchmarks, see **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** and **[`README.md`](README.md)**.

@@ -1,6 +1,6 @@
-# MCP Directory & Registry Submission Playbook — ULTRA-NEWS v5.0.0
+# MCP Directory & Registry Submission Playbook — ULTRA-NEWS v5.1.0
 
-> Ready-to-submit manifests, verification commands, metadata sheets, and exact Pull Request snippets for listing **ULTRA-NEWS Remote MCP Server (`v5.0.0`)** across the public MCP discovery ecosystem.
+> Ready-to-submit manifests, verification commands, metadata sheets, and exact Pull Request snippets for listing **ULTRA-NEWS Remote MCP Server (`v5.1.0`)** across the public MCP discovery ecosystem.
 >
 > **No external third-party PRs are opened automatically.** Review each block below, run the live preflight verification commands, and submit in the recommended order (Official MCP Registry & Glama first, so Glama score badges and backlinks are ready before opening Awesome list PRs).
 
@@ -12,22 +12,24 @@
 | :--- | :--- |
 | **Registry Namespace (`server.json`)** | `io.github.emmanuelrichard01/ultra-news` |
 | **Display Name** | `Ultra News` |
-| **Server Version** | `5.0.0` (methodology: `evidence-graph-v1`) |
+| **Server Version** | `5.1.0` (methodology: `evidence-graph-v1` · `subjective-logic-abf-cbf-v1` · `ultranews-receipt-v1`) |
 | **Remote Endpoint (Streamable HTTP)** | `https://ultra-news-emc.koyeb.app/api/v1/mcp` |
-| **Protocol Versions** | `2025-03-26` (primary), `2024-11-05` (backward-compatible) |
+| **MCP Server Card & RFC 9727 Catalog** | `https://ultra-news-emc.koyeb.app/api/v1/.well-known/mcp/server-card.json` · `https://ultra-news-emc.koyeb.app/api/v1/.well-known/api-catalog` |
+| **Ed25519 Receipt Issuer JWKS** | `https://ultra-news-emc.koyeb.app/api/v1/.well-known/ultranews-issuer.json` |
+| **Protocol Versions** | `2026-07-28` (primary), `2025-11-25`, `2025-03-26`, `2024-11-05` |
 | **Authentication** | None (`readOnly: true`, public anonymous access, CORS `*`) |
 | **Rate Limit & Guardrails** | `30 req/min` per IP · `64 KB` max body · max `10` JSON-RPC batch items · strict `-32602` schema validation |
 | **Web Application** | `https://ultra-news.vercel.app` |
-| **Methodology & Live Evals** | `https://ultra-news.vercel.app/methodology` · `https://ultra-news-emc.koyeb.app/api/v1/methodology/evals` |
+| **Methodology, Track Record & Live Evals** | `https://ultra-news.vercel.app/methodology` · `https://ultra-news.vercel.app/track-record` · `https://ultra-news-emc.koyeb.app/api/v1/methodology/evals` |
 | **Repository** | `https://github.com/emmanuelrichard01/ULTRA-NEWS` |
 | **License** | `MIT` |
-| **Local / Stdio Bridge** | `python3 tools/ultranews-mcp/ultranews_mcp.py` (zero dependencies) or `python backend/manage.py run_mcp` (self-hosted) |
-| **Capabilities** | **13** read-only tools · **3** static resources · **4** parameterized resource templates · **5** prompts |
-| **Short Description (91 chars, ≤100 cap)** | `Corroborated news intelligence, atomic claim verification, and source trust graph over MCP.` |
-| **Tags / Keywords** | `news`, `fact-checking`, `verification`, `journalism`, `intelligence`, `osint`, `evidence-graph`, `read-only`, `streamable-http` |
+| **Local / Stdio Bridges** | Zero-dep Go single binary (`go/wirectl`: `wirectl mcp-stdio --endpoint https://ultra-news-emc.koyeb.app/api/v1/mcp`), zero-dep Python (`python3 tools/ultranews-mcp/ultranews_mcp.py`), or self-hosted (`python backend/manage.py run_mcp`) |
+| **Capabilities** | **17** read-only tools · **5** static resources · **6** parameterized resource templates · **5** prompts |
+| **Short Description (94 chars, <=100 cap)** | `Epistemic news verification, Subjective Logic, Ed25519 receipts, and source trust over MCP.` |
+| **Tags / Keywords** | `news`, `fact-checking`, `verification`, `journalism`, `intelligence`, `osint`, `evidence-graph`, `cryptographic-receipts`, `read-only`, `streamable-http` |
 
 ### Repo Manifests Already Committed
-- Root [`server.json`](../../server.json) — conforms to `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json`.
+- Root [`server.json`](../../server.json) — conforms to `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json` (`v5.1.0`, 17 tools, 5 resources, 6 templates, 5 prompts).
 - Root [`smithery.yaml`](../../smithery.yaml) — Streamable HTTP remote server config (`type: http`, zero required secrets).
 
 ---
@@ -37,29 +39,31 @@
 Every registry (`mcp-publisher`, Smithery, Glama, `awesome-remote-mcp-servers`) probes the live endpoint during review. Run these commands to verify `GET`, `OPTIONS`, `initialize`, `tools/list`, a real `tools/call`, and strict `-32602` error validation:
 
 ```bash
-# 1. Discovery document (HTTP 200, version 5.0.0, readOnly: true, 13 tools)
-curl -fsS https://ultra-news-emc.koyeb.app/api/v1/mcp | jq '{name, version, transport, readOnly, tools: (.tools | length), resources: (.resources | length), templates: (.resourceTemplates | length), prompts: (.prompts | length)}'
+# 1. Discovery document (HTTP 200, version 5.1.0, readOnly: true, 17 tools, 5 resources, 6 templates, 5 prompts)
+curl -fsS https://ultra-news-emc.koyeb.app/api/v1/mcp \
+  | jq '{name, version, protocolVersions, transport, readOnly, tools: (.tools | length), resources: (.resources | length), templates: (.resourceTemplates | length), prompts: (.prompts | length)}'
 
-# 2. CORS preflight (HTTP 204, Access-Control-Allow-Origin: *, MCP-Protocol-Version: 2025-03-26)
+# 2. CORS preflight (HTTP 204, Access-Control-Allow-Origin: *, MCP-Protocol-Version: 2026-07-28)
 curl -i -sS -X OPTIONS https://ultra-news-emc.koyeb.app/api/v1/mcp \
   -H "Origin: https://glama.ai" \
   -H "Access-Control-Request-Method: POST" \
   -H "Access-Control-Request-Headers: Content-Type, MCP-Protocol-Version"
 
-# 3. MCP initialize handshake (protocolVersion 2025-03-26)
+# 3. MCP initialize handshake (protocolVersion 2026-07-28)
 curl -fsS -X POST https://ultra-news-emc.koyeb.app/api/v1/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"preflight","version":"1.0"}}}' | jq .
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"preflight","version":"1.0"}}}' | jq .
 
-# 4. List all 13 read-only tools
+# 4. List all 17 read-only tools
 curl -fsS -X POST https://ultra-news-emc.koyeb.app/api/v1/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | jq '[.result.tools[].name]'
 
-# 5. Live tool execution (get_methodology — fast, deterministic, zero LLM cost)
+# 5. Live tool execution (get_wire_track_record — fast, deterministic, zero LLM cost)
 curl -fsS -X POST https://ultra-news-emc.koyeb.app/api/v1/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_methodology","arguments":{}}}' | jq '.result.structuredContent | {methodology_version, principles: (.editorial_principles | length)}'
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_wire_track_record","arguments":{"days":30}}}' \
+  | jq '.result.structuredContent | {window_days, funnel}'
 
 # 6. Strict boundary validation check (must return JSON-RPC error -32602)
 curl -fsS -X POST https://ultra-news-emc.koyeb.app/api/v1/mcp \
@@ -81,7 +85,7 @@ brew install mcp-publisher
 # Authenticate via GitHub OAuth to verify the `io.github.emmanuelrichard01/*` namespace
 mcp-publisher login github
 
-# Validate and publish root server.json
+# Validate and publish root server.json (v5.1.0)
 mcp-publisher publish
 ```
 
@@ -103,10 +107,10 @@ Smithery detects root [`smithery.yaml`](../../smithery.yaml) and supports direct
 - **Authentication:** None (public read-only)
 - **Display Name:** `Ultra News`
 - **Summary (1-liner):**
-  > Evidence-first corroborated news intelligence, atomic claim verification, syndication collapse, and source trust graph — 13 read-only tools over Streamable HTTP (zero auth).
+  > Epistemic corroborated news intelligence across 103 global feeds — Subjective Logic `(b, d, u, K)`, Cascade DAGs, offline Ed25519 receipts, and 17 read-only tools over Streamable HTTP (zero auth).
 - **Recommended Tags:** `news`, `fact-checking`, `research`, `verification`, `intelligence`, `osint`, `read-only`
 - **Suggested Test Prompt in Smithery Playground:**
-  > *"Call `get_wire_briefing` and summarize today's top corroborated stories, explicitly noting independent reporting origins versus syndicated wire reprints."*
+  > *"Call `get_wire_briefing` and summarize today's top corroborated stories, explicitly reporting independent reporting origins versus collapsed wire reprints and each story's Subjective Logic `(b, d, u, K)` score."*
 
 ---
 
@@ -117,12 +121,12 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 - **Submission URL:** `https://glama.ai/mcp/servers` (click **Submit Server**)
 - **Repository URL:** `https://github.com/emmanuelrichard01/ULTRA-NEWS`
 - **Remote Connector URL:** `https://ultra-news-emc.koyeb.app/api/v1/mcp`
-- **Transport:** `Streamable HTTP` (plus zero-dependency stdio bridge at `tools/ultranews-mcp/ultranews_mcp.py`)
+- **Transport:** `Streamable HTTP` (plus zero-dependency Go `wirectl mcp-stdio` and Python `tools/ultranews-mcp/ultranews_mcp.py` stdio bridges)
 - **Authentication:** None (`readOnly: true`)
 - **Category:** `Research` / `Search & Data Extraction`
-- **Tags:** `news`, `fact-checking`, `verification`, `journalism`, `osint`, `read-only`, `python`
+- **Tags:** `news`, `fact-checking`, `verification`, `journalism`, `osint`, `read-only`, `python`, `rust`, `go`
 - **Description:**
-  > Evidence-first corroborated news intelligence and atomic claim verification MCP server (`v5.0.0`). Collapses AP/Reuters/AFP/NAN wire-copy syndication into distinct reporting origins, separates primary institutional sources from independent newsrooms, tracks immutable article revisions/corrections, and exposes 13 read-only tools, 3 resources, 4 resource templates, and 5 investigative prompts over Streamable HTTP with zero authentication.
+  > Epistemic corroborated news intelligence and atomic claim verification MCP server (`v5.1.0`, protocol `2026-07-28`) monitoring 103 global newsroom and primary institutional feeds across 34 jurisdictions. Collapses syndicated wire reprints and corporate-parent echoes via Directed Cascade DAGs, scores evidence with Hierarchical Subjective Logic `(b, d, u, K)`, emits offline-verifiable Ed25519 + RFC 9162 Merkle receipts (`ultranews-receipt-v1`), and exposes 17 read-only tools, 5 static resources, 6 resource templates, and 5 investigative prompts over Streamable HTTP with zero authentication.
 - **After Glama Approves:** Copy the Glama listing URL (`https://glama.ai/mcp/servers/emmanuelrichard01/ULTRA-NEWS`) and score badge into `README.md` before opening the `punkpeye/awesome-mcp-servers` PR below.
 
 ---
@@ -131,13 +135,13 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 
 - **Submission URL:** `https://mcp.so/submit`
 - **Server Name:** `Ultra News`
-- **Server Type:** Remote Streamable HTTP & Self-Hostable Python
+- **Server Type:** Remote Streamable HTTP & Self-Hostable Python/Go
 - **GitHub Repository:** `https://github.com/emmanuelrichard01/ULTRA-NEWS`
 - **Hosted Endpoint URL:** `https://ultra-news-emc.koyeb.app/api/v1/mcp`
 - **Category:** `News & Research` / `Search`
 - **Tags:** `news`, `fact-checking`, `corroboration`, `claim-verification`, `osint`, `streamable-http`, `zero-auth`
 - **Short Description:**
-  > Corroborated news intelligence and atomic claim verification over MCP 5.0.0 — 13 read-only tools separating original reporting from wire-copy reprints, comparing newsroom framing, tracking corrections, and scoring source reliability with zero auth required.
+  > Epistemic news intelligence & atomic claim verification over MCP 5.1.0 — 17 read-only tools with Subjective Logic `(b, d, u, K)`, Cascade DAGs, length-guarded framing JSD, Track Record stats, and Ed25519 + RFC 9162 receipts (zero auth).
 - **Client Config Snippet (paste in setup box):**
   ```json
   {
@@ -163,26 +167,26 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 - **Target Repo:** `https://github.com/punkpeye/awesome-mcp-servers`
 - **Target File:** `README.md`
 - **Target Section:** `### 🔬 <a name="research"></a>Research` (alphabetical under `E` for `emmanuelrichard01/ULTRA-NEWS`, or `### 🔎 <a name="search"></a>Search & Data Extraction`)
-- **PR Title:** `Add Ultra News — corroborated news intelligence & atomic claim verification MCP server`
+- **PR Title:** `Add Ultra News — epistemic news verification & cryptographic provenance MCP 5.1.0 server`
 - **Exact Entry Line (add once Glama badge URL is active):**
   ```markdown
-  - [emmanuelrichard01/ULTRA-NEWS](https://github.com/emmanuelrichard01/ULTRA-NEWS) 🐍 ☁️ 🏠 - Evidence-first corroborated news intelligence and atomic claim verification MCP 5.0.0 server (13 read-only tools, 3 resources, 4 templates, 5 prompts). Collapses wire-copy syndication into independent reporting origins, compares newsroom framing, tracks corrections, and exposes a public zero-auth Streamable HTTP endpoint alongside a self-hosted stdio bridge.
+  - [emmanuelrichard01/ULTRA-NEWS](https://github.com/emmanuelrichard01/ULTRA-NEWS) 🐍 ☁️ 🏠 - Epistemic corroborated news intelligence, atomic claim verification, and cryptographic receipt MCP 5.1.0 server (17 read-only tools, 5 resources, 6 templates, 5 prompts). Collapses wire syndication via Cascade DAGs, scores consensus via Subjective Logic `(b, d, u, K)`, emits offline-verifiable Ed25519 + RFC 9162 receipts, and serves zero-auth Streamable HTTP plus Go/Python stdio bridges.
   ```
 - **PR Description:**
   ```markdown
   ## Summary
-  Adds **ULTRA-NEWS** (`v5.0.0`), an open-source (MIT) evidence-first corroborated news intelligence platform and read-only MCP server supporting both remote Streamable HTTP (`https://ultra-news-emc.koyeb.app/api/v1/mcp`, zero auth) and local/self-hosted stdio (`tools/ultranews-mcp/ultranews_mcp.py` or `python backend/manage.py run_mcp`).
+  Adds **ULTRA-NEWS** (`v5.1.0`), an open-source (MIT) epistemic corroborated news intelligence platform and strictly read-only MCP server supporting both remote Streamable HTTP (`https://ultra-news-emc.koyeb.app/api/v1/mcp`, zero auth) and zero-dependency local stdio bridges (`go/wirectl` or `tools/ultranews-mcp/ultranews_mcp.py`).
 
   ## Capabilities
-  - **13 strictly read-only tools** (`readOnlyHint: true`): `get_wire_briefing`, `search_verified_stories`, `get_story_dossier`, `check_claim_corroboration`, `list_source_trust`, `compare_newsroom_coverage`, `get_event_timeline`, `get_claim_evidence`, `get_source_profile`, `get_story_updates`, `get_regional_briefing`, `get_corrections_and_retractions`, `get_methodology`
-  - **3 static resources**, **4 resource templates**, and **5 investigative prompts**
-  - **Epistemic guarantees:** deterministic wire-copy syndication collapse (AP/Reuters/AFP/NAN), primary-source separation, immutable corrections ledger, and `not_seen_on_wire` abstention (never marking absence as falsehood)
+  - **17 strictly read-only tools** (`readOnlyHint: true`): `get_wire_briefing`, `search_verified_stories`, `get_story_dossier`, `check_claim_corroboration`, `list_source_trust`, `compare_newsroom_coverage`, `get_event_timeline`, `get_claim_evidence`, `get_source_profile`, `get_story_updates`, `get_regional_briefing`, `get_corrections_and_retractions`, `get_methodology`, `get_story_trajectory`, `get_wire_track_record`, `get_story_cascade_and_framing`, `get_verification_receipt`
+  - **5 static resources**, **6 resource templates**, and **5 investigative prompts**
+  - **Epistemic & cryptographic guarantees:** Directed Cascade DAG wire collapse, Hierarchical Subjective Logic `(b, d, u, K)` immune to Zadeh's paradox, length-guarded framing JSD, `not_seen_on_wire` abstention, and offline-verifiable Ed25519 + RFC 9162 Merkle receipts (`ultranews-receipt-v1`)
 
   ## Checklist
   - [x] Public MIT-licensed GitHub repository (`emmanuelrichard01/ULTRA-NEWS`)
   - [x] Placed in alphabetical order under `Research`
   - [x] Glama listing submitted & backlinked in `README.md` *(update with live Glama URL before clicking Create PR)*
-  - [x] Verified live MCP `initialize`, `tools/list`, and `tools/call` on protocol `2025-03-26`
+  - [x] Verified live MCP `initialize`, `tools/list`, and `tools/call` on protocol `2026-07-28`
   ```
 
 ### 5B. `punkpeye/awesome-remote-mcp-servers`
@@ -190,20 +194,20 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 - **Target Repo:** `https://github.com/punkpeye/awesome-remote-mcp-servers`
 - **Target File:** `README.md`
 - **Target Section:** `### 🔎 <a name="search--data-extraction"></a>Search & Data Extraction` (or `### 🔬 <a name="science--research"></a>Science & Research`, alphabetical under `U` for `Ultra News`)
-- **PR Title:** `Add Ultra News remote MCP server (zero-auth Streamable HTTP)`
+- **PR Title:** `Add Ultra News remote MCP 5.1.0 server (zero-auth Streamable HTTP)`
 - **Exact Entry Line:**
   ```markdown
   - [Ultra News](https://ultra-news.vercel.app) `https://ultra-news-emc.koyeb.app/api/v1/mcp`
-    🔓 - Evidence-first corroborated news intelligence and atomic claim verification (13 read-only tools, 3 resources, 4 templates, 5 prompts). Separates original reporting from AP/Reuters/AFP wire reprints, compares newsroom framing, and tracks publisher corrections.
+    🔓 - Epistemic corroborated news intelligence, Subjective Logic `(b, d, u, K)` verification, Cascade DAGs, and offline-verifiable Ed25519 + RFC 9162 receipts across 103 global feeds (17 read-only tools, 5 static resources, 6 templates, 5 prompts).
   ```
 - **PR Description:**
   ```markdown
   ## Summary
-  Adds **Ultra News** (`https://ultra-news-emc.koyeb.app/api/v1/mcp`), a public, zero-auth (`🔓`), strictly read-only remote Streamable HTTP MCP 5.0.0 server.
+  Adds **Ultra News** (`https://ultra-news-emc.koyeb.app/api/v1/mcp`), a public, zero-auth (`🔓`), strictly read-only remote Streamable HTTP MCP 5.1.0 server.
 
   ## Live Handshake Proof
-  - `GET https://ultra-news-emc.koyeb.app/api/v1/mcp` returns discovery JSON (`version: "5.0.0"`, `protocolVersions: ["2025-03-26", "2024-11-05"]`, `readOnly: true`)
-  - `POST https://ultra-news-emc.koyeb.app/api/v1/mcp` answers JSON-RPC 2.0 `initialize`, `tools/list` (13 tools), `resources/list` (3 resources), `resources/templates/list` (4 templates), and `prompts/list` (5 prompts)
+  - `GET https://ultra-news-emc.koyeb.app/api/v1/mcp` returns discovery JSON (`version: "5.1.0"`, `protocolVersions: ["2026-07-28", "2025-11-25", "2025-03-26", "2024-11-05"]`, `readOnly: true`)
+  - `POST https://ultra-news-emc.koyeb.app/api/v1/mcp` answers JSON-RPC 2.0 `initialize`, `tools/list` (17 tools), `resources/list` (5 static resources), `resources/templates/list` (6 templates), and `prompts/list` (5 prompts)
   - Source repository & open methodology: https://github.com/emmanuelrichard01/ULTRA-NEWS · https://ultra-news.vercel.app/methodology
   ```
 
@@ -215,7 +219,7 @@ Glama indexes both open-source repositories and live remote connectors, and grad
 - **PR Title:** `Add Ultra News to Research & Data`
 - **Exact Entry Line:**
   ```markdown
-  - <img src="https://ultra-news.vercel.app/icon.svg" height="14"/> [Ultra News](https://github.com/emmanuelrichard01/ULTRA-NEWS) - Evidence-first corroborated news intelligence, atomic claim verification, syndication collapse, dual timelines, and source trust profiles via Streamable HTTP MCP 5.0.0 (13 read-only tools, zero auth) or local stdio
+  - <img src="https://ultra-news.vercel.app/icon.svg" height="14"/> [Ultra News](https://github.com/emmanuelrichard01/ULTRA-NEWS) - Epistemic corroborated news intelligence, atomic claim verification, Cascade DAG wire collapse, Subjective Logic `(b, d, u, K)`, and offline Ed25519 receipts via Streamable HTTP MCP 5.1.0 (17 read-only tools, zero auth) or Go/Python stdio bridges
   ```
 - **PR Description:**
   ```markdown
@@ -223,8 +227,8 @@ Glama indexes both open-source repositories and live remote connectors, and grad
   Adds **Ultra News** under **Research & Data**.
 
   - **Repository:** https://github.com/emmanuelrichard01/ULTRA-NEWS
-  - **Live Zero-Auth Remote MCP (`2025-03-26` Streamable HTTP):** `https://ultra-news-emc.koyeb.app/api/v1/mcp`
-  - **Capabilities:** 13 read-only tools for corroborated wire briefings, semantic story search, atomic claim verification, newsroom framing comparison, dual event/publication timelines, corrections ledger, and multidimensional source trust profiles.
+  - **Live Zero-Auth Remote MCP (`2026-07-28` Streamable HTTP):** `https://ultra-news-emc.koyeb.app/api/v1/mcp`
+  - **Capabilities:** 17 read-only tools for corroborated wire briefings, semantic story search, atomic claim verification, Subjective Logic `(b, d, u, K)` & Cascade DAG lineage, length-guarded framing comparison, Public Track Record metrics, corrections ledger, and signed Ed25519 + RFC 9162 verification receipts.
   ```
 
 ---

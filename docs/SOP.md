@@ -1,190 +1,112 @@
 # Standard Operating Procedures
 
-> Engineering standards and conventions for Ultra News.
+> Engineering, architecture, security, and deployment standards for **Ultra News V7**.
 
 ---
 
 ## 1. Code Standards
 
-### Python (Backend)
+### Python (Backend & SDK)
+- **Strict type hints** on all function signatures (`def build_cascade_dag(...) -> CascadeResult`).
+- **Zero-ORM pure domain kernels:** Core forensic engines (`core/services/epistemics.py`, `core/cascade.py`, `core/services/framing.py`, `core/services/crypto_receipt.py`) must import **zero** Django ORM models, make **zero** network calls, and take explicit timestamps rather than calling wall clocks internally. Thin boundary adapters translate projected ORM rows into immutable dataclasses.
+- **No bare `except`:** Catch specific exceptions and log structured context (`structlog` / `logging`). Never use `print()` in library/runtime code.
+- **Narrow database writes & `.defer()` reads:** Always pass explicit `update_fields=[...]` on `.save()` calls and `.defer("content", "embedding", "search_vector", ...)` or `.only(...)` / `.values(...)` on list/API queries so TOAST blobs and 384d vectors are never pulled unnecessarily over Neon.
+- **No implicit side effects in `post_save` signals:** Cache invalidation (`CorpusState` generation bump) and ISR revalidation are triggered explicitly via `core/invalidation.py`.
+- **Lint gate:** Must pass `ruff==0.16.1` (`ruff check .` in `backend/`, `sdk/python/`, and `examples/`) with 0 findings.
 
-- **Type hints** on all function signatures. `def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story`
-- **No bare `except`**. Catch specific exceptions. Log them.
-- **No `print()`**. Use `structlog` or `logging` module.
-- **No stdout/stderr hijacking**. If you're redirecting sys.stdout, the architecture is wrong.
-- **DRY enforcement**: If logic exists in more than one place, extract to a module. The `categorization.py` centralization is the pattern to follow.
-- **Function length**: If a function exceeds 50 lines, refactor. Extract helpers with descriptive names.
+### TypeScript / Next.js 16 (Frontend & SDK)
+- **Strict TypeScript (`npx tsc --noEmit`) & ESLint (`--max-warnings=0`)** — zero `any`, zero unused vars.
+- **Shared types & API layer:** All API response interfaces live in `frontend/lib/types.ts`; all fetch wrappers live in `frontend/lib/api.ts` (server fetches route through `API_URL` → Cloudflare Edge Shield; public client/MCP/SSE links use `NEXT_PUBLIC_API_URL`).
+- **Pure Static ISR by default:** Public routes (`/`, `/track-record`, `/verify`, `/briefing`, `/briefing/[region]`, `/corrections`, `/methodology`, `/sources`) must never opt into dynamic SSR via `searchParams` props; read URL query params inside client island components so Vercel CDN caches full HTML.
+- **Design & Typography System:** Self-hosted **Satoshi Variable** (`300..900` normal + italic via `next/font/local` in `frontend/app/layout.tsx`) for display and UI text, paired with **`IBM Plex Mono`** for tabular telemetry. Use semantic CSS variables (`var(--foreground)`, `var(--surface)`, `var(--verified-teal)`, `var(--wire-red)`) — never hardcode theme hex colors or add heavy third-party charting libraries when archival pure SVG suffices.
+- **Never prefix server secrets with `NEXT_PUBLIC_`:** `INTERNAL_API_TOKEN` and `REVALIDATE_SECRET` must stay strictly server-side.
 
-### TypeScript (Frontend)
-
-- **No `any`**. Define interfaces for all API responses.
-- **Shared types**: All API response types live in `lib/types.ts`. All fetch functions live in `lib/api.ts`.
-- **Server Components by default**. Only add `"use client"` when the component needs interactivity (state, effects, event handlers).
-- **No inline styles**. Use CSS variables from the design system (`var(--foreground)`, `var(--accent)`).
-- **No duplicate type definitions**. If a type exists in `lib/types.ts`, import it — don't redefine locally.
+### Rust (`rust/ultranews-proof`) & Go (`go/wirectl`) & Edge Workers (`workers/edge-shield`)
+- **Rust:** Crate-wide `#![forbid(unsafe_code)]`; must pass `cargo test` and `cargo clippy --all-targets -- -D warnings` with 0 warnings; Ed25519 verification must use `verify_strict`.
+- **Go:** Zero external module dependencies in `go.mod` (Go 1.24 stdlib only); must pass `go vet ./...` and `go test -race ./...`; outbound feed probing must keep socket-level `net.Dialer.Control` SSRF enforcement.
+- **Cloudflare Edge Shield:** Must pass `node workers/edge-shield/test/verify.mjs` cross-language receipt conformance tests; always keep SSE (`/api/v1/stream`), `/api/v1/ask`, `/api/v1/verify`, `POST /api/v1/mcp`, and `/api/v1/admin/*` zero-buffer passthrough (`BYPASS`).
 
 ### Comments
-
-- Don't comment *what* the code does. Comment *why*.
-- Architectural decisions go in `ARCHITECTURE.md`, not inline comments.
+- Comment **why**, never *what*. Put mathematical derivations and system invariants in [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ---
 
-## 2. Data Integrity Rules
+## 2. Data Integrity & Single Source of Truth
 
-### Single Source of Truth
-
-| Data | Authoritative Location | Not Here |
-| ------ | ---------------------- | ---------- |
-| Topic taxonomy | `core/topics.py` → `TOPICS` | Not in `categorization.py`, not in seed scripts. `lib/types.ts → CATEGORY_MAP` mirrors it and a test fails on drift. |
-| Source definitions | `core/source_registry.py` → `SOURCES` | Not duplicated in `api.py seed_db()` — it reads from the registry |
-| Tier classification | `core/clustering.py` → `compute_tier()` | Not in model methods — `compute_tier()` is the sole authority |
-| Publisher identity | `core/models.py` → `derive_publisher_domain()` | Never the raw feed URL. Two feeds from one newsroom must not count twice. |
-| Velocity | `core/clustering.py` → `compute_velocity()` | Was computed two different ways; the feed ranking disagreed with the story page. |
-| Editions | `frontend/lib/editions.ts` → `EDITIONS` | Not hardcoded per route. |
-| LLM provider | `core/services/llm.py` → `get_provider()` | Never a hardcoded vendor or model id. |
-| Calibrated constants | `EMBEDDING_MATCH_THRESHOLD`, `TOPIC_DISTINCTIVENESS_MIN` | Changed only with a re-run of the matching `manage.py calibrate_*` command. |
-| Frontend types | `lib/types.ts` → `StoryDetail`, `CATEGORY_MAP`, etc. | Not redefined locally in page components |
-| Frontend API calls | `lib/api.ts` → `fetchStories()`, `fetchStory()`, etc. | Not raw `fetch()` calls in page components |
-
-### Deduplication
-
-- Articles are deduped by URL (`Article.url` unique constraint).
-- Content hash (`SHA-256 of normalized title+content`) provides secondary dedup.
-- Stories are deduped by semantic similarity (cosine ≥ 0.80 within a 72h window).
-- **Corroboration counts PUBLISHERS, not articles.** One newsroom filing five
-  updates is one source. This is the product's central claim; any code that
-  counts articles where it means publishers is a bug.
-
-### Sanitization
-
-HTML is sanitized **at ingestion time** via `nh3`, not at render time. The allowed tag set is defined in `core/services/scraper.py`. This is a security boundary — never bypass it.
+| Domain | Authoritative Location | Invariant |
+| :--- | :--- | :--- |
+| **Source Registry (103 feeds)** | `backend/core/source_registry.py` (`SOURCES`, `SOURCE_METADATA_BY_DOMAIN`) | Single source of truth for `publisher_domain`, `parent_organization`, `region`, `source_role`, `skip_deep_fetch`. Synced automatically via `CorpusState` fingerprint (`source_registry_hash`). |
+| **Topic Taxonomy (9 topics)** | `backend/core/topics.py` (`TOPICS`) | Mirrored in `frontend/lib/types.ts` (`CATEGORY_MAP`); tested against drift. |
+| **Event Resolution** | `backend/core/clustering.py` + `core/event_verifier.py` + `core/reconciliation.py` | Precision is non-negotiable (`>= 0.95`, `0%` FMR on CI). Never lower `GRAY_ZONE_FLOOR` to chase recall at the cost of false merges. |
+| **Cascade Lineage** | `backend/core/cascade.py` + `core/syndication.py` | Explicit attribution overrides RSS clock skew; quotes stripped before 5-gram shingling. |
+| **Subjective Logic Epistemics** | `backend/core/services/epistemics.py` (mirrored in `rust/ultranews-proof/src/epistemics.rs`) | Idempotent ABF within origin groups; order-invariant CBF across groups; exact Dempster `K` without `1 - K` division; single non-primary cap `b <= 0.55`. |
+| **Framing & Omission JSD** | `backend/core/services/framing.py` | Universal comparison strictly on `headline + 80 words`; deep-body subset `>= 200` words (`not_comparable` guard). |
+| **Crypto Receipts** | `backend/core/services/crypto_receipt.py` (mirrored across TS, Rust, Go, Edge Worker) | Any change to leaf schema or JCS canonicalization MUST preserve 5-runtime byte parity and `max_delta: 0.0` Rust epistemic audit. |
+| **Corroboration Lifecycle & Track Record** | `backend/core/lifecycle.py` + `core/services/track_record.py` | Monotonic `StoryStatusEvent` IDs; `Corroborated` tier gated on `(orig >= 3 or eff >= 2.6) and K < 0.35`. |
+| **MCP `5.1.0` Surface** | `backend/core/mcp.py` + `backend/api/mcp_http.py` | Strictly read-only, `additionalProperties: false`, JSON-RPC `-32602` validation; keep `server.json`, `smithery.yaml`, and `MCP_DIRECTORY_SUBMISSIONS.md` synced on version bumps. |
+| **Sanitization & SSRF** | `backend/core/services/scraper.py` (`nh3`, `4 MiB` cap) + `core/url_safety.py` | Security boundary — never bypass `is_safe_outbound_url` or `nh3` sanitization. |
 
 ---
 
-## 3. Git Conventions
+## 3. Git & PR Conventions
 
-### Commit Messages
-
-Format: `[Component] Action: Details`
-
-```
-[Backend] Fix: compute_tier velocity bug — single-source stories should be Wire
-[Frontend] Feat: Add Not-yet-confirmed panel beside the front-page lead
-[Infra] Chore: Add celerybeat-schedule to .gitignore
-[Docs] Update: Rewrite ARCHITECTURE.md to match V3 codebase
-```
-
-### Branch Strategy
-
-- `main` — Deployable. All Vercel/Render builds trigger from here.
-- `feat/*` — Feature branches. PR into main.
-- `fix/*` — Bug fix branches. PR into main.
-
-### What Not to Commit
-
-- `celerybeat-schedule` (SQLite binary — add to `.gitignore`)
-- `.env` (secrets — use `.env.example` as template)
-- `node_modules/`, `__pycache__/`, `.next/`
+- **Conventional Commits:** `feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `refactor(scope): ...`, `chore(scope): ...`.
+- **Branches:** `main` is always deployable (triggers GitHub CI, Vercel production deploy, and Koyeb deploy). Use `feat/*` or `fix/*` for PRs.
+- **Never commit:** `.env`, private Ed25519 keys, `celerybeat-schedule`, `node_modules/`, `.next/`, `target/`, `__pycache__/`, or token files.
 
 ---
 
-## 4. Testing Standards
+## 4. Testing & Quality Gates
 
-### Backend
+Every PR targeting `main` must pass [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) plus polyglot verification when touching verifiers, SDKs, or Edge Workers:
 
-- **Framework**: pytest + pytest-django
-- **Config**: `pytest.ini` in backend root
-- **Coverage targets**:
-  - Every API endpoint: success case + auth failure case
-  - `compute_tier()`: all tier boundaries (Wire/Developing/Corroborated)
-  - `cluster_article()`: match vs. new-story creation
-  - Scraper: RSS parsing with mocked feed data
-
-### Frontend
-
-- **Framework**: Jest + React Testing Library (when implemented)
-- **Priority components**: StoryCard, CorroborationMeter, FeedPage, LeadCarousel,
-  MovingFastest, FramingCompare, and `lib/outlets.ts` — the last of these is the
-  single place independent-outlet counts are derived, and getting it wrong
-  silently overstates corroboration.
+1. **Zero-Network Pytest Suite (`554` tests):** `backend/conftest.py` blocks all non-loopback outbound sockets via an autouse fixture. Always prefetch `BAAI/bge-small-en-v1.5` before running `python -m pytest -q --create-db`. Never pass `--nomigrations`.
+2. **Migration Hygiene:** `python manage.py makemigrations --check --dry-run` must report no pending model changes.
+3. **Clustering Benchmark Gate:** `python manage.py eval_clustering --fail-under-precision 0.95 --fail-under-f1 0.88 --fail-under-bcubed-f1 0.90`.
+4. **Editorial & Security Launch Gate:** `python manage.py run_evals --strict` (`13/13` scenarios, `0.0%` false corroboration rate).
+5. **Frontend Build Gate:** `npx tsc --noEmit && npm run lint && npm run build` (58/58 routes clean).
+6. **Polyglot Conformance:**
+   - Rust: `cargo test && cargo clippy --all-targets -- -D warnings`
+   - Go: `go vet ./... && go test -race ./...`
+   - Edge Shield: `node workers/edge-shield/test/verify.mjs`
+   - TypeScript SDK: `npx --prefix frontend tsc --noEmit -p sdk/typescript/tsconfig.json`
 
 ---
 
-## 5. Deployment Protocol
+## 5. Production Deployment & Verification Protocol
 
-1. Push to `main`
-2. Vercel auto-deploys frontend
-3. Render auto-deploys backend + workers
-4. Verify via `/api/v1/health` endpoint
-5. Check worker logs for OOM or embedding failures
-6. Monitor first ingestion cycle after deploy
+Active zero-cost production stack: **Vercel** (Next.js 16 frontend) → **Cloudflare Edge Shield + R2** (`ultra-news-edge`) → **Koyeb `fra`** (Django Ninja API, 512 MB RAM) → **Neon Postgres 16 + `pgvector`** (`eu-central-1` Frankfurt, 512 MB cap) + **GitHub Actions** (`pipeline.yml` hourly `:17`, `maintenance.yml` daily `04:17 UTC`).
 
-### Post-Deploy Checklist
+### Deploy & Post-Deploy Checklist
+1. Merge/push green CI commit to `main` (Vercel and Koyeb auto-deploy; Cloudflare Worker deploys via `npx wrangler deploy --config workers/edge-shield/wrangler.jsonc` when `workers/edge-shield/` changes).
+2. Verify each tier:
+   ```bash
+   # Liveness & readiness
+   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/health/live
+   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/health | jq '{status, db, sources_total}'
 
-```bash
-# Health check
-curl https://your-app.onrender.com/api/v1/health
+   # Edge Shield cache HIT + <1ms edge receipt verify
+   curl -fsSI "https://ultra-news-edge.emma-moghalu.workers.dev/api/v1/stories?limit=5" | grep -i x-ultranews-edge-cache
 
-# Verify source registry
-curl https://your-app.onrender.com/api/v1/sources | python -m json.tool | head -20
+   # Remote MCP 5.1.0 discovery (17 tools, 5 resources, 6 templates, 5 prompts)
+   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/mcp | jq '{version, tools: (.tools|length), resources: (.resources|length), templates: (.resourceTemplates|length)}'
 
-# Verify frontend rendering
-open https://ultra-news.vercel.app
-```
+   # Public eval scorecard (13/13)
+   curl -fsS https://ultra-news-emc.koyeb.app/api/v1/methodology/evals | jq '{passed, total, all_passed}'
+   ```
+3. Verify zero-JS SSR (`User-Agent: Grok/1.0`) on `/` and `/track-record`, plus `Accept: text/markdown` on `/briefing.md`.
 
 ### Rollback
-
-Vercel: Instant rollback via deployment history.
-Render: Redeploy previous commit from dashboard.
-Database: Migrations are forward-only. Plan schema changes carefully.
-
----
-
-## 6. Makefile Conventions
-
-The Makefile is the canonical developer interface. All common operations should be accessible via `make <target>`.
-
-### Rules
-
-- **DRY**: Use `COMPOSE`, `BACKEND_EXEC`, and `FRONTEND_DIR` variables — don't repeat `docker compose exec backend` in every target.
-- **`.PHONY`**: Declare all targets as phony (they don't produce files).
-- **User feedback**: Print success/failure messages and next-step hints. `make seed` should tell the user what happened.
-- **Destructive operations**: Separate `clean` (safe — removes containers) from `nuke` (destructive — removes volumes and data). Warn the user.
-- **`help` as default**: `make` with no arguments shows all available commands.
+- **Vercel:** Instant rollback to any prior `READY` deployment via Vercel dashboard or CLI.
+- **Koyeb:** Instant rollback to the previous `HEALTHY` deployment.
+- **Cloudflare Edge Shield:** Roll back via `wrangler rollback` (ensure Cloudflare account is `Emma.moghalu@gmail.com`).
+- **Database:** Migrations are forward-only; never write destructive schema drops without a two-phase deploy.
 
 ---
 
-## Calibrated constants
+## 6. Calibrated Constants & Failure-Handling Rules
 
-Some numbers in this codebase were chosen by measurement against real data, not
-by judgement. They carry the command that produced them:
-
-| Constant | Command | Records |
-| --- | --- | --- |
-| `EMBEDDING_MATCH_THRESHOLD` | `manage.py calibrate_threshold` | Cluster-size distribution per threshold |
-| `TOPIC_DISTINCTIVENESS_MIN` | `manage.py calibrate_topics` | Coverage and dual-tag rate |
-| Embedding model choice | `manage.py benchmark_embeddings` | Class separation per model |
-
-**Do not adjust one because output "looks wrong".** Re-run the command, read the
-distribution, and change the constant only if the data supports it. Each is
-guarded by a test that asserts the *property* — that the value separates the
-labelled classes — so retuning past what the data supports fails CI.
-
-## Failure handling
-
-- **Degrade, don't dead-end.** If the model is unavailable, answer from the
-  sources. Retrieval has already succeeded by then.
-- **A failure must be recorded as a failure.** Returning an empty list from a
-  broken fetch is how four dead feeds reported healthy for months.
-- **Never return provider errors to a client.** SDK exceptions embed request
-  URLs, headers and key fragments. Log the detail; return something opaque.
-- **Keyless must work.** No AI provider is a supported configuration, not a
-  degraded one.
-
-## Instrumentation
-
-- Metric labels must be **low-cardinality** — route patterns, never raw paths.
-  A label per story slug will take the metrics endpoint down.
-- Instrumentation must never break the app: `prometheus_client` is optional and
-  degrades to no-ops.
+- **Never hand-tune calibrated constants** (`EMBEDDING_MATCH_THRESHOLD`, `GRAY_ZONE_FLOOR`, `TOPIC_DISTINCTIVENESS_MIN`) without re-running `calibrate_threshold`, `calibrate_topics`, or `eval_clustering` and keeping CI gates green.
+- **Degrade, never dead-end:** Keyless LLM mode (`LLM_PROVIDER=none`), local Kokoro-82M TTS failover, and R2 `STALE-R2-FALLBACK` cold-failover snapshots must always remain functional.
+- **Never blame publishers for database errors:** `core/storage.is_database_error()` isolates Postgres quota/connection errors from `Source.FAILURE_THRESHOLD` circuit breakers.
+- **Low-cardinality metrics only:** Never attach raw story slugs or URLs to Prometheus labels.

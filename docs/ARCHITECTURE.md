@@ -62,8 +62,8 @@ flowchart TD
         PG[("PostgreSQL 16 + pgvector + CorpusState + BriefingSnapshot")]
         API["Django Ninja v7 API (Koyeb 512 MB, .defer() Projections, Vary: Accept)"]
         SHIELD["Cloudflare Edge Shield Worker (300+ PoP SWR + R2 Cold Failover + sub-1ms Verify)"]
-        WEB["Next.js 16 Static ISR (Vercel) + Browser WebCrypto Receipt Audit"]
-        MCP["Remote MCP 5.1.0 (2026-07-28, 17 Tools, 7 Resources, 5 Prompts) + Agent .md"]
+        WEB["Next.js 16 Static ISR (Vercel, Satoshi Variable UI) + Browser WebCrypto Receipt Audit"]
+        MCP["Remote MCP 5.1.0 (2026-07-28, 17 Tools, 5 Resources, 6 Templates, 5 Prompts) + Agent .md"]
         SSE["Coalesced Shared-Snapshot Postgres SSE (/api/v1/stream, Last-Event-ID)"]
         HOOK["Standard Webhooks HMAC-SHA256 + DNS-SSRF Guard + Watchlist/Podcast RSS"]
         POLY["Offline Polyglot Verifiers: Rust ultranews-proof (870 KB) + Go 1.24 wirectl + SDKs"]
@@ -90,10 +90,10 @@ flowchart TD
 | **API & Streaming** | Django 5 + `EdgeCachedNinjaAPI` (`/api/v1/*`) + ASGI | Explicit route-level edge `Cache-Control` + `Vary: Accept` (`application/json` vs `text/markdown`), native async generators for `/stream` and `/ask`. |
 | **Relational + Vector Store** | PostgreSQL 16 + `pgvector` (`HnswIndex`, `m=16`, `ef_construction=64`) | Single ACID store unifying evidence graph, 384d HNSW ANN search, GIN lexical search, monotonic `StoryStatusEvent` SSE cursors, and `CorpusState` generation invalidation. |
 | **Embeddings** | `fastembed` (`BAAI/bge-small-en-v1.5`, 384d, ONNX CPU, `threads=2`) | Zero per-article API spend; pre-warmed at ASGI boot; bounded to 2 threads to eliminate OpenMP arena bloat inside 512 MB containers. |
-| **Ingestion & Sanitization** | `httpx.stream` (`4 MiB` cutoff) + shared `lxml` DOM + `trafilatura` + `nh3` | Eliminates stored XSS, DataDome/CAPTCHA 200-OK interstitial poisoning, and multi-parse DOM memory spikes on large HTML pages. |
-| **Epistemic & Forensic Core** | Pure-Python `epistemics.py`, `cascade.py`, `framing.py`, `crypto_receipt.py` | Zero LLM calls, zero ORM coupling, deterministic across architectures, verifiable offline. |
-| **Edge Resilience** | Cloudflare Workers (`workers/edge-shield/`, `workers/audio-cdn/`) + R2 | Cuts Neon/Koyeb read egress by `>90%`, serves `STALE-R2-FALLBACK` snapshots during origin cold starts or maintenance, and verifies Ed25519 receipts at the edge in `<1 ms`. |
-| **Frontend** | Next.js 16 App Router (Pure Static ISR + `proxy.ts` Markdown negotiation) | Zero `searchParams` SSR bailouts on public pages, zero third-party charting bloat (100% pure archival SVG), in-browser WebCrypto Ed25519 verification. |
+| **Ingestion & Sanitization** | `httpx.stream` (`4 MiB` cutoff) + shared `lxml` DOM + `trafilatura` + `nh3` + `MAX_INGEST_ARTICLE_AGE_DAYS=14` | Eliminates stored XSS, DataDome/CAPTCHA 200-OK interstitial poisoning, frozen-archive pollution, and multi-parse DOM memory spikes on large HTML pages. |
+| **Epistemic & Forensic Core** | Pure-Python `epistemics.py`, `cascade.py`, `framing.py`, `crypto_receipt.py` | Zero LLM calls, zero ORM coupling, deterministic across architectures, verifiable offline (`max_delta: 0.0` Rust cross-audit). |
+| **Edge Resilience** | Cloudflare Workers (`workers/edge-shield/`, `workers/audio-cdn/`) + R2 | Cuts Neon/Koyeb read egress by `>90%` (`0.52%` of 5 GB cap live), serves `STALE-R2-FALLBACK` snapshots during origin cold starts or maintenance, and verifies Ed25519 receipts at the edge in `<1 ms`. |
+| **Frontend** | Next.js 16 App Router (Pure Static ISR + `proxy.ts` Markdown + self-hosted Satoshi Variable & `IBM Plex Mono`) | Zero `searchParams` SSR bailouts on public pages, server `API_URL` routed through Cloudflare Edge Shield, 100% pure archival SVG instruments, in-browser WebCrypto Ed25519 verification. |
 | **Polyglot Verifiers & SDKs** | Rust (`rust/ultranews-proof`), Go 1.24 (`go/wirectl`), TS & Python (`sdk/`) | Eliminates single-server trust: `#![forbid(unsafe_code)]` Rust audits both Ed25519/Merkle proofs and Subjective Logic math; zero-dep Go probes 103 feeds and bridges stdio MCP `5.1.0`. |
 
 ---
@@ -209,7 +209,7 @@ Ultra News evaluates stories and atomic claims over the binary frame of discernm
 
 - **RFC 8785 Canonical JSON (JCS):** UTF-8 (`ensure_ascii=False`), lexicographically sorted keys, compact `,`/`:` separators, `-0.0 -> 0`, whole finite floats `1.0 -> 1`.
 - **RFC 9162 Domain-Separated Binary SHA-256 Merkle Tree:**
-  - Leaves sorted by `(kind, id)` across `coverage_health`, `epistemic`, `article:<id>`, and `claim:<hash>`:
+  - Leaves sorted by `(kind, id)` across `coverage_health`, `epistemic`, `article:<id>` (committing optional epistemic provenance fields `parent_organization`, `source_role`, `source_type`, `evidence_class`, `stance`, `wire_credit`, `is_retracted`, `reliability` via `_extract_article_evidence_input()`), and `claim:<hash>`:
     $$H_{\text{leaf}} = \text{SHA-256}\!\left(\texttt{0x00} \parallel \text{UTF8}(\text{JCS}(\{\texttt{"kind"}, \texttt{"id"}, \texttt{"data"}\}))\right)$$
   - Internal nodes follow RFC 9162 §2.1.1 split-promote ($k = \text{largest power of } 2 < n$, never duplicating odd trailing leaves; empty tree $= \text{SHA-256}(\texttt{""})$):
     $$\text{MTH}(L_{0..n-1}) = \text{SHA-256}\!\left(\texttt{0x01} \parallel \text{MTH}(L_{0..k-1}) \parallel \text{MTH}(L_{k..n-1})\right)$$
@@ -221,7 +221,7 @@ Ultra News evaluates stories and atomic claims over the binary frame of discernm
 | :--- | :--- | :--- |
 | **Python 3.11** | `backend/core/services/crypto_receipt.py` · `sdk/python` | Primary signer + stateless `<1 ms` verifier (`POST /api/v1/receipts/verify`). |
 | **Browser TypeScript** | `frontend/lib/cryptoVerify.ts` · `sdk/typescript` | Zero-dep `crypto.subtle` SHA-256 + Ed25519 audit directly inside `VerificationReceiptModal`. |
-| **Rust (`#![forbid(unsafe_code)]`)** | `rust/ultranews-proof` (`870 KB` stripped binary) | `ed25519_dalek::VerifyingKey::verify_strict` (rejects small-order/malleable sigs), RFC 9162 inclusion proofs, **plus** independent `src/epistemics.rs` Subjective Logic `(b, d, u, K)` recomputation audit. |
+| **Rust (`#![forbid(unsafe_code)]`)** | `rust/ultranews-proof` (`870 KB` stripped binary) | `ed25519_dalek::VerifyingKey::verify_strict` (rejects small-order/malleable sigs), RFC 9162 inclusion proofs, **plus** independent `src/epistemics.rs` Subjective Logic `(b, d, u, K)` recomputation audit (live verified `max_delta: 0.0`). |
 | **Go 1.24 (`0` external deps)** | `go/wirectl` (`internal/receipt/verify.go`) | Pure stdlib `crypto/ed25519` + `crypto/sha256` static CLI verifier (`wirectl verify-receipt`). |
 | **Cloudflare Edge Worker** | `workers/edge-shield/src/index.js` | `<1 ms` edge `POST /api/v1/receipts/verify` across 300+ PoPs using WebCrypto + edge-cached JWKS. |
 
@@ -434,7 +434,7 @@ sequenceDiagram
 
 ### 5.2 Remote MCP `5.1.0`, Discovery Standards & Agent-Native Markdown
 
-- **Stateless MCP `5.1.0` (`backend/core/mcp.py`, `backend/api/mcp_http.py`):** Zero external MCP SDK dependencies. Negotiates protocol versions **`2026-07-28`**, **`2025-11-25`**, **`2025-03-26`**, and **`2024-11-05`**. Exposes **17 read-only tools**, **7 resource surfaces** (`5` static `ultranews://` resources via `resources/list` + `6` parameterized story/publisher URI templates via `resources/templates/list`), and **5 workflow prompts**. Enforces `64 KB` body cap, `<= 10` JSON-RPC batch items over HTTP, `30 req/min` IP quota, `additionalProperties: false`, and JSON-RPC `-32602` validation.
+- **Stateless MCP `5.1.0` (`backend/core/mcp.py`, `backend/api/mcp_http.py`):** Zero external MCP SDK dependencies. Negotiates protocol versions **`2026-07-28`**, **`2025-11-25`**, **`2025-03-26`**, and **`2024-11-05`**. Exposes **17 read-only tools**, **11 resource surfaces** (`5` static `ultranews://` resources via `resources/list` + `6` parameterized story/publisher URI templates via `resources/templates/list`), and **5 workflow prompts**. Enforces `64 KB` body cap, `<= 10` JSON-RPC batch items over HTTP, `30 req/min` IP quota, `additionalProperties: false`, and JSON-RPC `-32602` validation.
 - **Standardized Discovery:**
   - `GET /api/v1/.well-known/mcp/server-card.json` — machine-readable MCP `5.1.0` server card.
   - `GET /api/v1/.well-known/api-catalog` — **RFC 9727** `application/linkset+json` catalog linking OpenAPI, MCP, Ed25519 JWKS, Track Record, SSE, and RSS feeds.
@@ -455,12 +455,12 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     subgraph ZERO["Zero-Cost Production Topology ($0/month — Serverless + Global Edge)"]
-        GHA["GitHub Actions Hourly Cron (:17) + Daily 03:17 Retention (7 GB RAM, 4 vCPU)"]
-        NEON[("Neon PostgreSQL 16 + pgvector (512 MB Free / 1 GB Budget, < 290 MB Steady-State)")]
-        KOYEB["Koyeb ASGI API (512 MB RAM, ~305 MB Steady-State RSS, 2-Thread ONNX)"]
+        GHA["GitHub Actions Hourly Cron (:17, --cluster-seconds 420) + Daily 04:17 Retention (7 GB RAM, 4 vCPU)"]
+        NEON[("Neon PostgreSQL 16 + pgvector (Frankfurt eu-central-1, 33 MB / 512 MB Disk, 0.52% Egress)")]
+        KOYEB["Koyeb ASGI API (Frankfurt fra, 512 MB RAM, ~305 MB Steady-State RSS, 2-Thread ONNX)"]
         EDGEW["Cloudflare Edge Shield Worker (300+ PoP SWR Cache + sub-1ms Edge Receipt Verify)"]
         R2S[("Cloudflare R2: edge-snapshots/ Cold Failover + 48h Mastered Audio ($0 Egress)")]
-        VERCEL["Vercel Next.js 16 App Router (Pure Static ISR + proxy.ts Markdown)"]
+        VERCEL["Vercel Next.js 16 App Router (Pure Static ISR, API_URL -> Edge Shield, proxy.ts Markdown)"]
 
         GHA -->|"ingest, V6 cluster, V7 cascade/SL/receipts, retention"| NEON
         GHA -->|"upload -16 LUFS MP3"| R2S
@@ -578,7 +578,7 @@ flowchart LR
     PR --> POLY["Polyglot Conformance: Rust + Go 1.24 + SDKs + Edge Shield"]
 
     TEST --> MIG["makemigrations --check --dry-run"]
-    MIG --> PYTEST["pytest -q --create-db (540+ tests, autouse zero-network socket guard)"]
+    MIG --> PYTEST["pytest -q --create-db (554 tests, autouse zero-network socket guard)"]
     PYTEST --> CLU_EVAL["eval_clustering: 72 pairs (P >= 0.95, F1 >= 0.88) + Waves (B-Cubed >= 0.90)"]
     CLU_EVAL --> ED_EVAL["run_evals --strict: 13/13 editorial & security launch gates"]
 
@@ -597,4 +597,4 @@ flowchart LR
 
 - **11 Golden Editorial Scenarios** (`backend/core/evals/editorial_golden_set.json`): `developing_breaking_event`, `genuine_independent_corroboration`, `heavy_wire_syndication`, `one_original_report_many_copies`, `conflicting_casualty_figures`, `corrected_or_retracted_article`, `old_event_new_article`, `similar_distinct_events_no_merge`, `non_english_and_translated_reporting`, `primary_source_repeated_not_verified`, `misinformation_unobserved_on_wire`.
 - **2 Deterministic Perimeter & Protocol Gates:** `ssrf_and_url_canonicalisation` (loopback, private CIDR, cloud metadata, and IPv4-mapped IPv6 blocking + tracking-param stripping) and `mcp_v5_strict_validation` (JSON-RPC `-32602` enforcement on invalid enums, oversized inputs, and injected keys).
-- **Autouse Zero-Network Test Guard (`backend/conftest.py`):** Monkeypatches `socket.socket.connect` across the entire `540+` pytest suite so any unmocked outbound TCP call fails immediately.
+- **Autouse Zero-Network Test Guard (`backend/conftest.py`):** Monkeypatches `socket.socket.connect` across the entire `554`-test pytest suite so any unmocked outbound TCP call fails immediately.

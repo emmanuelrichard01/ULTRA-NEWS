@@ -1,6 +1,8 @@
-# `ultranews-mcp` — Zero-Dependency Stdio MCP Bridge
+# `ultranews-mcp` — Zero-Dependency Python Stdio MCP `5.1.0` Bridge
 
-Connects stdio-only MCP clients (such as Claude Desktop configurations that expect `command` + `args`) directly to the live **ULTRA-NEWS** Streamable HTTP MCP server (`https://ultra-news-emc.koyeb.app/api/v1/mcp`) with zero runtime dependencies and no local database.
+Connects stdio-only MCP clients (such as Claude Desktop configurations expecting `command` + `args`) directly to the live **ULTRA-NEWS** Streamable HTTP MCP `5.1.0` server (`https://ultra-news-emc.koyeb.app/api/v1/mcp`, protocol `2026-07-28`, **17 read-only tools, 5 static resources, 6 resource templates, 5 prompts**) with zero runtime dependencies and no local database.
+
+*(Prefer a compiled single static binary with zero Python or Node.js runtime? Use [`go/wirectl`](../../go/wirectl/README.md): `wirectl mcp-stdio --endpoint https://ultra-news-emc.koyeb.app/api/v1/mcp`.)*
 
 ## Quickstart
 
@@ -33,4 +35,4 @@ ultranews-mcp
 }
 ```
 
-For clients that support **Streamable HTTP** natively (Cursor, Antigravity, MCP Inspector, modern Claude clients), point directly at `https://ultra-news-emc.koyeb.app/api/v1/mcp` without the bridge.
+For clients that support **Streamable HTTP** natively (Claude Code, Cursor, Windsurf, MCP Inspector, modern Claude connectors), point directly at `https://ultra-news-emc.koyeb.app/api/v1/mcp` without the bridge.

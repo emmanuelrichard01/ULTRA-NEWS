@@ -7,7 +7,7 @@ OSINT researchers, newsrooms, and AI agents can audit any Ultra News receipt com
 ## Cryptographic & Epistemic Guarantees
 
 1. **Zero `unsafe` code**: Crate-level `#![forbid(unsafe_code)]` across library, CLI, and integration tests.
-2. **Exact 4-Language Byte-Parity (`ultranews-receipt-v1`)** across Python, TypeScript (browser WebCrypto), Rust, and Go:
+2. **Exact 5-Runtime Byte-Parity (`ultranews-receipt-v1`)** across Python, Browser TypeScript WebCrypto, Rust (`ultranews-proof`), Go 1.24 (`wirectl`), and Cloudflare Edge Shield (`workers/edge-shield`):
    - **RFC 8785 JCS Canonical JSON (`src/jcs.rs`)**: UTF-8 without ASCII escaping, lexicographically sorted keys, compact `,`/`:`, `-0.0 -> 0`, whole finite floats `1.0 -> 1`.
    - **RFC 9162 Domain-Separated SHA-256 Merkle Tree (`src/merkle.rs`)**:
      - Leaf hash: `lowercase_hex(SHA256(0x00 || utf8(JCS({ kind, id, data }))))`
@@ -21,11 +21,14 @@ OSINT researchers, newsrooms, and AI agents can audit any Ultra News receipt com
      - Strict Ed25519 verification (`ed25519_dalek::VerifyingKey::verify_strict`, rejecting small-order public keys and malleable signatures) over `canonical_bytes`.
      - Strict JWKS pinning when `--jwks` is supplied (unknown `kid` or embedded key mismatch fails immediately without fallback).
 3. **Independent Hierarchical Subjective Logic Auditor (`src/epistemics.rs`)**:
+   - Recomputes `(b, d, u, K)` directly from committed per-article epistemic provenance fields inside Merkle leaves (`parent_organization`, `source_role`, `source_type`, `evidence_class`, `stance`, `wire_credit`, `is_retracted`, `reliability`) — verified against live production receipts with **`max_delta: 0.0`**.
    - Shafer discounting `α = clamp(α_class * α_cascade * α_org * α_rel, 0, 0.95)`.
    - Intra-group idempotent **Averaging Belief Fusion (ABF)** (50 syndicated wire reprints never shrink uncertainty `u`).
    - Inter-group order-independent **Cumulative Belief Fusion (CBF)**.
    - Exact binary-frame **Dempster Conflict Mass** `K = 1 - [∏(b_g + u_g) + ∏(d_g + u_g) - ∏(u_g)]` (never divides by `1 - K`, immune to Zadeh's paradox).
    - Conservative single non-primary organization ceiling (`belief <= 0.55`, `uncertainty >= 0.45`).
+
+> Full architectural context: [`README.md`](../../README.md) · [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).
 
 ## Build & Test
 

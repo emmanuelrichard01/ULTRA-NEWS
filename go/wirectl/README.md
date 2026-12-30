@@ -42,7 +42,7 @@ Add `--json` for CI/CD pipelines and automated monitoring.
 
 ### 2. Offline `ultranews-receipt-v1` Ed25519 + RFC 9162 Merkle Verifier (`wirectl verify-receipt`)
 
-Independently verifies Ultra News cryptographic verification receipts offline with bit-for-bit parity across Python (`crypto_receipt.py`), TypeScript (`cryptoVerify.ts`), and Rust (`ultranews-proof`):
+Independently verifies Ultra News cryptographic verification receipts offline with 5-runtime bit-for-bit parity across Python (`crypto_receipt.py`), Browser TypeScript (`cryptoVerify.ts`), Rust (`ultranews-proof`), Go (`wirectl`), and Cloudflare Edge Shield (`workers/edge-shield`):
 
 1. **RFC 8785 (JCS)** deterministic UTF-8 key-sorted JSON canonicalization (`-0.0 -> 0`, `1.0 -> 1`, unescaped UTF-8).
 2. **RFC 9162 Domain-Separated Leaf Digests**: `SHA256(0x00 || UTF8(JCS({kind, id, data})))`.
@@ -60,7 +60,7 @@ wirectl verify-receipt story.receipt.json \
   --json
 ```
 
-Exit codes: `0` = valid, `2` = invalid / tampered / untrusted key, `1` = I/O error.
+Exit codes: `0` = valid, `2` = invalid / tampered / untrusted key, `1` = I/O error. *(Full specification: [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md).)*
 
 ---
 

@@ -1,6 +1,6 @@
 # Incident: Neon quotas — pipeline and retention failing, Aug 28 – Sep 25 2026
 
-**Status:** fix in code, awaiting deploy · **Impact:** no new stories ingested
+**Status:** Resolved (Sep 25, 2026 storage recovery; permanently mitigated in V7 Dec 30, 2026 via Frankfurt co-location, `.defer()` projections, and Cloudflare Edge Shield) · **Impact:** no new stories ingested
 while the database refused writes; feeds progressively auto-disabled.
 
 ## Summary
@@ -108,3 +108,16 @@ with VACUUM FULL only when the rewrite provably fits in current headroom
   first — it is the largest per-row cost.
 - Check Neon's transfer graph for September against August to confirm the
   de-duplication change was the dominant term.
+
+---
+
+## V7 Permanent Resolution Update (Dec 30, 2026)
+
+When scaling the corpus to **103 live feeds** with richer dossiers and frequent Vercel SSR/ISR rebuilds, the original US-East Neon database (`aws-us-east-2`) later hit its `5 GB/month` egress cap (`5.71 GB`) despite healthy disk usage. V7 eliminated monthly egress exhaustion structurally across five layers:
+
+1. **Co-located Frankfurt database (`ultranews-v7`, `aws-eu-central-1`):** Provisioned alongside Koyeb `fra`, cutting cross-region RTT and isolating clean storage.
+2. **Cloudflare Edge Shield (`ultra-news-edge.emma-moghalu.workers.dev`) + Vercel `API_URL` routing:** Routed all Next.js build, SSR, ISR, Markdown, and OG API fetches through Cloudflare's 300+ PoP SWR cache (`X-UltraNews-Edge-Cache: HIT`) backed by zero-egress R2 cold-failover snapshots (`STALE-R2-FALLBACK`).
+3. **Zero duplicate `Article.content` + strict `.defer()` / scalar projections:** Deferred `content`, `embedding`, `search_vector`, and heavy story JSON blobs across API, MCP, SSE, lifecycle, and track-record queries (`GET /stories/{slug}/related` shrank `180x`; `GET /storylines` dropped from 91 queries to `<= 4`; `get_coverage_health` collapsed to 1 `ArrayAgg` query).
+4. **Pure Static ISR & `0`-query idle SSE:** Removed dynamic `searchParams` SSR bailouts on `/verify`, `/briefing`, `/corrections`, and `/track-record`, and coalesced up to 100 `/api/v1/stream` subscribers onto a single `CorpusState.generation` L1 cache.
+5. **Measured live V7 footprint:** **`26.55 MB` data transfer (`0.52%` of the 5 GB monthly cap)** and **`33.0 MB / 512 MB` (6%) disk** across `2,860` live articles, `170` fresh stories, and `103` active feeds.
+

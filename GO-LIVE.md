@@ -1,293 +1,183 @@
-# Go Live — $0 deployment, step by step
+# Go Live — `$0/month` V7 Deployment, Step by Step
 
-A follow-along walkthrough for putting Ultra News in production at zero cost,
-with every feature working. [DEPLOYMENT.md](DEPLOYMENT.md) is the reference;
-this is the recipe.
+A follow-along walkthrough for deploying **Ultra News V7** into production at zero cost with every feature live: 103 global feeds, V6 4-stage clustering, Hierarchical Subjective Logic `(b, d, u, K)`, Cascade DAGs, Ed25519 cryptographic receipts, Remote MCP `5.1.0`, Cloudflare Edge Shield + R2 failover, Studio Broadcast Audio, and Wire Room v2 `/ask`.
 
-**Time:** ~35 minutes, most of it waiting on the first Docker build.
-**Cost:** $0. No card required at any step.
-**You give up:** nothing the reader sees. Without Redis you lose cache-pattern
-purging and midnight-accurate spend counters — see
-[Step 9](#step-9--optional-add-redis). Every page and endpoint serves fine.
+For the full reference (including Self-Hosted Docker/VPS + Celery), see **[`DEPLOYMENT.md`](DEPLOYMENT.md)**.
 
-| # | Step | Where | Time |
-| --- | --- | --- | --- |
-| 0 | [Generate secrets](#step-0--generate-your-secrets) | your machine | 1 min |
-| 1 | [Database](#step-1--database-neon) | Neon | 3 min |
-| 2 | [AI key](#step-2--ai-key-groq--optional) | Groq | 2 min |
-| 3 | [API](#step-3--api-koyeb) | Koyeb | 12 min |
-| 4 | [Seed sources](#step-4--seed-the-source-registry) | terminal | 1 min |
-| 5 | [Pipeline](#step-5--pipeline-github-actions) | GitHub | 5 min |
+**Time:** ~40 minutes (most of it waiting on the first Koyeb Docker build).  
+**Cost:** `$0/month` (no paid plans required).
+
+| # | Step | Platform | Time |
+| :---: | :--- | :--- | :---: |
+| 0 | [Generate secrets](#step-0--generate-your-secrets) | Local terminal | 1 min |
+| 1 | [Database (`pgvector`)](#step-1--database-neon--co-located-region) | Neon | 3 min |
+| 2 | [AI & Audio keys (optional)](#step-2--ai--audio-keys-optional) | Groq / Gemini | 2 min |
+| 3 | [Backend API](#step-3--backend-api-koyeb) | Koyeb (`fra`) | 12 min |
+| 4 | [Cloudflare Edge Shield & R2](#step-4--cloudflare-edge-shield--r2-egress-shield--audio) | Cloudflare | 5 min |
+| 5 | [Batch Pipeline](#step-5--batch-pipeline-github-actions) | GitHub Actions | 5 min |
 | 6 | [Frontend](#step-6--frontend-vercel) | Vercel | 4 min |
-| 7 | [Connect CORS](#step-7--connect-cors) | Koyeb | 2 min |
-| 8 | [Verify](#step-8--verify) | terminal | 3 min |
-| 9 | [Redis](#step-9--optional-add-redis) | Upstash | optional |
-| 10 | [Before you share it](#step-10--before-you-share-the-link) | — | 2 min |
+| 7 | [Connect CORS & Revalidation](#step-7--connect-cors--site-urls) | Koyeb | 2 min |
+| 8 | [End-to-End Verification](#step-8--verify-every-layer) | Terminal + Browser | 4 min |
+| 9 | [Optional: Redis & Watchlist Alerts](#step-9--optional-upstash-redis--watchlist-alerts) | Upstash / Webhooks | optional |
 
-> **Order matters.** The database must exist before the API, the API before you
-> seed, and the seed before the pipeline runs — the pipeline has nothing to
-> ingest until the source registry is populated.
+> **Co-location matters:** Pick the **same region** for Neon (`aws-eu-central-1` Frankfurt) and Koyeb (`fra` Frankfurt) to minimize query latency and keep network transfer tidy.
 
 ---
 
-## Step 0 — Generate your secrets
+## Step 0 — Generate Your Secrets
 
 ```bash
-python -c "import secrets; print('SECRET_KEY      =', secrets.token_urlsafe(64))"
-python -c "import secrets; print('ADMIN_API_KEY   =', secrets.token_urlsafe(32))"
-python -c "import secrets; print('METRICS_TOKEN   =', secrets.token_urlsafe(24))"
-python -c "import secrets; print('REVALIDATE_SECRET =', secrets.token_urlsafe(24))"
-python -c "import secrets; print('INTERNAL_API_TOKEN =', secrets.token_urlsafe(32))"
+python3 -c "import secrets; print('SECRET_KEY          =', secrets.token_urlsafe(64))"
+python3 -c "import secrets; print('ADMIN_API_KEY       =', secrets.token_urlsafe(32))"
+python3 -c "import secrets; print('METRICS_TOKEN       =', secrets.token_urlsafe(24))"
+python3 -c "import secrets; print('REVALIDATE_SECRET   =', secrets.token_urlsafe(24))"
+python3 -c "import secrets; print('INTERNAL_API_TOKEN  =', secrets.token_urlsafe(32))"
+python3 -c "import secrets; print('AUDIO_UPLOAD_TOKEN  =', secrets.token_urlsafe(24))"
 ```
 
-Keep these open in a scratch file. Each gets pasted into two places, and
-mismatches between the two are the most common cause of a broken deploy.
+Keep these in a local scratch note — never commit them. With `DEBUG=0`, Django **refuses to boot** if `SECRET_KEY` is unset.
 
-`SECRET_KEY` is not optional theatre: with `DEBUG=0` and no key, the app
-**refuses to start** rather than silently signing sessions with a default
-committed to this repository.
+*(Note: Ed25519 receipt signing keys are derived automatically via `HKDF-SHA256` from `SECRET_KEY` unless you set an explicit `RECEIPT_ED25519_PRIVATE_KEY`.)*
 
 ---
 
-## Step 1 — Database (Neon)
+## Step 1 — Database (Neon — Co-Located Region)
 
-1. [neon.tech](https://neon.tech) → sign up → **New Project**, Postgres 16.
-2. Open **SQL Editor** and run:
-
+1. [neon.tech](https://neon.tech) → **New Project** → PostgreSQL **16**, region **`aws-eu-central-1` (Frankfurt)** (matching Koyeb `fra`).
+2. Open **SQL Editor** and enable `pgvector`:
    ```sql
    CREATE EXTENSION IF NOT EXISTS vector;
    ```
-
-3. **Connection Details** → copy the **Pooled** connection string.
-
-Save it as `DATABASE_URL`. It looks like:
-
-```text
-postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=require
-```
-
-**Take the pooled string, not the direct one.** Pooling is what keeps the
-Actions runner's eight concurrent fetch threads inside the connection limit.
-
-> Migration `0006` also issues `CREATE EXTENSION`, so step 2 is belt-and-braces.
-> Do it anyway — if the role lacks permission you want to find out now, not
-> during a migration.
+3. Under **Connection Details**, copy the **Pooled** connection string (`-pooler` hostname) as `DATABASE_URL`:
+   ```text
+   postgresql://user:pass@ep-xxx-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require
+   ```
 
 ---
 
-## Step 2 — AI key (Groq) — optional
+## Step 2 — AI & Audio Keys (Optional)
 
-**Ultra News runs fully without this.** Briefs and Ask answers get assembled
-from the retrieved source sentences and label themselves as extractive. It is a
-supported mode, not a broken one.
+**Ultra News runs 100% cleanly without any AI keys.** Briefs, `/briefing`, and `/ask` fall back to deterministic extractive synthesis, all V7 forensic kernels (Cascade DAG, Subjective Logic, Framing `JSD_2`, Ed25519 receipts) run purely in Python, and audio falls back to local **Kokoro-82M ONNX** on GitHub Actions.
 
-That said, generated answers are the demo moment, and this tier is free:
-
-1. [console.groq.com/keys](https://console.groq.com/keys) → sign in → **Create API Key**
-2. Copy it (starts `gsk_`). Save as `LLM_API_KEY`.
-
-Free allowance (Groq publishes per-model limits in the console; the Llama
-models this table used to list were retired on 2026-08-16):
-
-| Model | Requests/day |
-| --- | --- |
-| `openai/gpt-oss-120b` (primary) | see Groq console |
-| `openai/gpt-oss-20b` (fallback) | see Groq console |
-
-The chain runs strongest-first. When the 120B model's budget is gone, the 20B
-model answers instead — so a busy day costs you some answer quality rather
-than the whole feature.
+For full LLM synthesis & studio voice:
+- **Groq (free tier, no card):** [console.groq.com/keys](https://console.groq.com/keys) → `LLM_PROVIDER=groq`, `LLM_API_KEY=gsk_...` (`openai/gpt-oss-120b` → `openai/gpt-oss-20b`).
+- **Gemini (optional — Stage-3 clustering judge + Gemini 3.8 Flash TTS):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → `GEMINI_API_KEY=...`.
 
 ---
 
-## Step 3 — API (Koyeb)
+## Step 3 — Backend API (Koyeb)
 
-[koyeb.com](https://koyeb.com) → **Create Web Service** → **GitHub** → your repo.
-
-**Build settings**
+1. [koyeb.com](https://koyeb.com) → **Create Web Service** → **GitHub** → your repository.
+2. Build & instance settings:
 
 | Field | Value |
-| --- | --- |
+| :--- | :--- |
 | Builder | **Dockerfile** |
 | Work directory | `backend` |
 | Dockerfile location | `Dockerfile` |
-| Instance | **Free** (512 MB, 0.1 vCPU) |
-| Region | Washington DC *or* Frankfurt (free tier allows one) |
-| Port | **leave Koyeb's default** — see below |
-| Health check path | `/api/v1/health` |
+| Instance | **Free** (`512 MB` RAM, `0.1 vCPU`) |
+| Region | **Frankfurt (`fra`)** (co-located with Neon) |
+| Port | **Leave Koyeb's default** (`$PORT`) |
+| Health check path | **`/api/v1/health/live`** *(never `/api/v1/health` — stale ingest would trigger restart loops)* |
 
-**Leave the run command empty.** The Dockerfile's default already reads
-`WEB_CONCURRENCY` and needs no flags.
-
-**Leave the port alone too.** The image binds `$PORT` when the platform sets
-one, so Koyeb's default already lines up. Do not "fix" it to 8000 — that
-*creates* the mismatch. Koyeb keeps three port settings and they must agree:
-the exposed port, the public route's port, and the health-check port. A route
-pointing where the app is not listening returns Koyeb's own
-`404: No active service` page while the instance reports healthy.
-
-**Environment variables**
+3. Environment variables:
 
 ```bash
 DEBUG=0
 SECRET_KEY=<step 0>
 ADMIN_API_KEY=<step 0>
 METRICS_TOKEN=<step 0>
-# Exempts the frontend's build and ISR reads from per-IP rate limiting.
-# Grants nothing else: no writes, no admin surface, and /ask stays metered.
 INTERNAL_API_TOKEN=<step 0>
-DATABASE_URL=<step 1, pooled>
-ALLOWED_HOSTS=<copy the exact hostname from the Koyeb dashboard>
+REVALIDATE_SECRET=<step 0>
+DATABASE_URL=<step 1 pooled Neon URL>
+ALLOWED_HOSTS=<exact Koyeb hostname from dashboard>
 
-# No Redis on this path — verified: every endpoint serves without it.
-CACHE_BACKEND=locmem
-
-# Neon pools for us; a second pool on top is counterproductive.
+# Neon handles connection pooling
 DB_CONN_MAX_AGE=0
 DB_DISABLE_SERVER_SIDE_CURSORS=1
 
-# ONE worker. Each loads its own copy of the embedding model:
-#   1 worker → 349 MiB     2 workers → 587 MiB
-# 512 MB fits exactly one. This is the setting that decides whether the
-# container lives or gets OOM-killed.
+# Single ASGI worker (~305 MB steady-state RSS with warmed bge-small-en-v1.5)
 WEB_CONCURRENCY=1
+CACHE_BACKEND=locmem
 
-# Global ceilings — one heavy visitor can spend the day for everyone.
+# Global daily ceilings for public demos
 MAX_ASK_DAILY_REQUESTS=100
 MAX_SYNTHESIS_DAILY_REQUESTS=50
 
-# Omit both for keyless mode.
+# Optional LLM (omit both for keyless mode)
 LLM_PROVIDER=groq
 LLM_API_KEY=<step 2>
 ```
 
-Deploy. **The first build takes ~10 minutes** — it bakes the embedding model
-into the image so that containers start without downloading anything and do not
-depend on HuggingFace being reachable at boot.
-
-Wait for **Healthy**, then read the **Public URL** off the service overview.
-
-> ⚠️ **Koyeb generates a random subdomain** — something like
-> `chilly-adriena-emc-a65970db.koyeb.app`, not your service name. Copy it from
-> the dashboard rather than assuming, and put that exact string in
-> `ALLOWED_HOSTS`. Get it wrong and Django returns a bare **400 Bad Request**
-> with nothing in the logs explaining why.
->
-> You can rename the service for a cleaner subdomain. Do it *before* setting
-> `ALLOWED_HOSTS`, or change both together.
-
-> If the build fails on memory, check you set `WEB_CONCURRENCY=1`. That is
-> almost always what it is.
+Deploy (~10 minutes on first build; `BAAI/bge-small-en-v1.5` is baked into the image). Wait for **Healthy** and note your Koyeb URL (`https://<your-app>.koyeb.app`).
 
 ---
 
-## Step 4 — Seed the source registry *(automatic)*
+## Step 4 — Cloudflare Edge Shield & R2 (Egress Shield + Audio)
 
-**Skip this.** `run_pipeline` seeds an empty database itself, so Step 5 covers
-it. The step remains only so the numbering matches older notes.
+This layer is what keeps Neon Postgres well below `1%` of its 5 GB monthly egress quota (`26.55 MB` measured live), verifies Ed25519 receipts at 300+ PoPs in `<1 ms`, serves `STALE-R2-FALLBACK` cold-failover snapshots, and hosts mastered `-16 LUFS` audio MP3s with `$0` egress.
 
-To seed explicitly — after editing `source_registry.py`, say — either works:
-
-```bash
-python manage.py seed_registry
-```
-
-```bash
-curl -X POST https://<host>/api/v1/admin/seed-db -H "X-Admin-Key: <ADMIN_API_KEY>"
-```
-
-Both are idempotent. Expect 9 categories and 41 sources.
+1. Create an R2 bucket named `ultra-news-audio` in your Cloudflare dashboard (or via `npx wrangler r2 bucket create ultra-news-audio`).
+2. Update `ORIGIN_URL` in [`workers/edge-shield/wrangler.jsonc`](workers/edge-shield/wrangler.jsonc) to your Koyeb URL and deploy the Edge Shield Worker:
+   ```bash
+   npx wrangler deploy --config workers/edge-shield/wrangler.jsonc
+   ```
+   Verify it responds at `https://ultra-news-edge.<your-subdomain>.workers.dev/api/v1/stories?limit=3` (returning `X-UltraNews-Edge-Cache: MISS`, then `HIT` on retry).
+3. *(Optional Studio Audio CDN)* Deploy `workers/audio-cdn/` bound to the same `ultra-news-audio` bucket and set `AUDIO_UPLOAD_TOKEN` as a Worker secret (`npx wrangler secret put AUDIO_UPLOAD_TOKEN`).
 
 ---
 
-## Step 5 — Pipeline (GitHub Actions)
+## Step 5 — Batch Pipeline (GitHub Actions)
 
-Repo → **Settings → Secrets and variables → Actions → New repository secret**.
-Add four:
+In GitHub → **Settings → Secrets and variables → Actions → New repository secret**, add:
 
 | Secret | Value |
-| --- | --- |
-| `DATABASE_URL` | Neon pooled string (step 1) |
-| `SECRET_KEY` | step 0 |
-| `API_URL` | `https://<your-app>.koyeb.app` |
-| `LLM_API_KEY` | step 2 — omit for keyless |
+| :--- | :--- |
+| `DATABASE_URL` | Step 1 pooled Neon string |
+| `SECRET_KEY` | Step 0 |
+| `API_URL` | Your Koyeb URL (`https://<your-app>.koyeb.app`) — used by `keepalive.yml` |
+| `LLM_API_KEY` | Step 2 *(optional; omit for keyless)* |
+| `GEMINI_API_KEY` | Step 2 *(optional; Stage-3 judge + Gemini 3.8 Flash TTS)* |
+| `AUDIO_STORAGE_URL` | Your Cloudflare R2 audio worker URL *(optional)* |
+| `AUDIO_UPLOAD_TOKEN` | Step 0 *(optional; matches audio CDN secret)* |
 
-Then **Actions → Pipeline — ingest, cluster, momentum → Run workflow**.
+Trigger **Actions → Pipeline — ingest, cluster, momentum → Run workflow**.
 
-Do not wait for the cron — this first manual run is what puts stories in your
-database. Measured on the reference deployment:
+`run_pipeline` automatically seeds all **103 live feeds & 9 categories**, ingests fresh articles (`<= 14` days old), runs V6 4-stage clustering (`--cluster-seconds 420`), computes V7 Cascade DAGs + Subjective Logic + trajectories, synthesizes briefs, masters chaptered studio audio, and prints `db_report`.
 
-```text
-Pipeline complete in 157.1s — ingested 129 articles, clustered 500 articles
-(120 still queued), momentum updated on 499 stories, 4 briefs written
-```
-
-Clustering is bounded by a **time budget**, not only a batch size, so a large
-backlog stops cleanly at the deadline and the next run resumes. `(120 still
-queued)` is normal and self-correcting, not an error.
-
-**What is now running on its own:**
-
-| Workflow | Cadence | Does |
-| --- | --- | --- |
-| `pipeline.yml` | every 30 min | migrate → ingest → cluster → momentum → briefs |
-| `maintenance.yml` | daily 04:17 | retention, source-health report |
-| `keepalive.yml` | every 15 min | pings `/health` so Koyeb doesn't sleep |
-
-**Why the compute runs on Actions.** The runner has 7 GB and four cores for
-free; your API host has 512 MB and a tenth of a core. Embedding and clustering
-are batch work, so they belong on the runner, and the API stays a small
-read-mostly server that also answers `/ask`.
-
-**Why `keepalive.yml` exists.** Koyeb's free instance scales to zero after one
-hour idle and that threshold cannot be changed on the free tier. A cold start is
-a container boot *plus* an ~11 s model load on 0.1 vCPU — so a recruiter opening
-your link cold could wait a minute and conclude it is broken. A ping every 15
-minutes keeps it inside the window. Delete this workflow if you ever move to a
-paid instance.
+**Active scheduled workflows:**
+- `pipeline.yml` — hourly at `:17` (ingest, V6 cluster, V7 forensics, briefing + audio, alerts, `db_report`)
+- `maintenance.yml` — daily `04:17 UTC` (cap-safe retention + compaction, Trust Graph, source health, `db_report`)
+- `keepalive.yml` — every 15 min (pings `/api/v1/health/live`; pair with a free 5-min external UptimeRobot / Better Stack monitor to prevent Koyeb's 60-minute sleep)
 
 ---
 
 ## Step 6 — Frontend (Vercel)
 
-[vercel.com](https://vercel.com) → **Add New → Project** → import your repo.
-
-| Field | Value |
-| --- | --- |
-| Framework | Next.js (auto-detected) |
-| **Root directory** | `frontend` |
-
-Environment variables:
+1. [vercel.com](https://vercel.com) → **Add New → Project** → import your repo.
+2. Settings: **Framework**: Next.js · **Root directory**: `frontend`.
+3. Environment variables:
 
 ```bash
+# Server-side SSR / ISR / build fetches -> route through Cloudflare Edge Shield!
+API_URL=https://ultra-news-edge.<your-subdomain>.workers.dev
+
+# Browser / public MCP / SSE / Ask / JWKS links -> canonical Koyeb origin (no trailing slash)
 NEXT_PUBLIC_API_URL=https://<your-app>.koyeb.app
+
+# Canonical site URL (metadataBase, OG cards, sitemap.xml, robots.txt)
 NEXT_PUBLIC_APP_URL=https://<your-app>.vercel.app
 
-# Same value you set as INTERNAL_API_TOKEN on the backend.
-# Exempts the build and ISR revalidation from the API's per-IP rate limit.
-# Without it a build issues 100+ requests in seconds from one address, blows
-# through the 60/minute budget, and the story pages that should be prerendered
-# come out empty and fall back to rendering on demand.
-INTERNAL_API_TOKEN=<the-same-random-string>
+# Server-only secrets — NEVER prefix with NEXT_PUBLIC_
+INTERNAL_API_TOKEN=<step 0>
+REVALIDATE_SECRET=<step 0>
 ```
 
-> **No trailing slash on `NEXT_PUBLIC_API_URL`.**
-> `https://x.koyeb.app` ✅  `https://x.koyeb.app/` ❌
-
-> **`INTERNAL_API_TOKEN` must not be renamed `NEXT_PUBLIC_INTERNAL_API_TOKEN`.**
-> That prefix inlines the value into the client bundle, which would hand every
-> visitor a token that switches off your own rate limiting.
-
-> **`NEXT_PUBLIC_APP_URL` is worth setting even though it is optional.**
-> It drives `metadataBase`, every Open Graph tag, the canonical links,
-> `robots.txt` and `sitemap.xml`. Unset, those fall back to Vercel's generated
-> deployment URL, which changes on every deploy.
-
-Deploy, and note your Vercel URL.
+Deploy and copy your Vercel URL (`https://<your-app>.vercel.app`).
 
 ---
 
-## Step 7 — Connect CORS
+## Step 7 — Connect CORS & Site URLs
 
 Back in **Koyeb → your service → Environment**, add:
 
@@ -296,135 +186,51 @@ FRONTEND_URL=https://<your-app>.vercel.app
 SITE_URL=https://<your-app>.vercel.app
 ```
 
-Redeploy.
-
-**Skipping this is the single most common cause of "the site loads but shows no
-stories."** The browser blocks the response, the API logs look perfectly
-healthy, and nothing anywhere says "CORS" unless you open the browser console.
-
-`SITE_URL` is separate on purpose: it builds the absolute links inside your
-outbound RSS feeds. Leave it wrong and your feed items point at the wrong host.
+Redeploy Koyeb. Skipping `FRONTEND_URL` is the #1 cause of browser CORS blocks.
 
 ---
 
-## Step 8 — Verify
+## Step 8 — Verify Every Layer
 
 ```bash
 API=https://<your-app>.koyeb.app
+EDGE=https://ultra-news-edge.<your-subdomain>.workers.dev
+WEB=https://<your-app>.vercel.app
 
-# 1. Health. 503 (not 200) when degraded, so uptime checks work without
-#    parsing the body.
-curl -s $API/api/v1/health
+# 1. Liveness (200) and readiness (200 when fresh, 503 if degraded)
+curl -fsS "$API/api/v1/health/live"
+curl -fsS "$API/api/v1/health" | jq '{status, db, sources_total}'
 
-# 2. Stories exist
-curl -s "$API/api/v1/stories?limit=3"
+# 2. Edge Shield cache (MISS -> HIT) & 103 seeded sources
+curl -fsSI "$EDGE/api/v1/stories?limit=3" | grep -i x-ultranews-edge-cache
+curl -fsS "$EDGE/api/v1/sources" | jq 'length'
 
-# 3. All three editions return DIFFERENT orderings
-curl -s "$API/api/v1/stories?sort=momentum&limit=3"
-curl -s "$API/api/v1/stories?sort=significance&limit=3"
+# 3. Remote MCP 5.1.0 discovery (17 tools, 5 resources, 6 templates, 5 prompts)
+curl -fsS "$API/api/v1/mcp" | jq '{version, tools: (.tools|length), resources: (.resources|length), templates: (.resourceTemplates|length), prompts: (.prompts|length)}'
 
-# 4. Sources seeded and healthy
-curl -s $API/api/v1/sources
+# 4. Signed receipt verified at Cloudflare Edge (<1 ms, zero DB hit)
+SLUG=$(curl -fsS "$EDGE/api/v1/stories?limit=1" | jq -r '.items[0].slug')
+curl -fsS "$EDGE/api/v1/stories/$SLUG/receipt" \
+  | curl -fsS -X POST "$EDGE/api/v1/receipts/verify" -H "Content-Type: application/json" --data-binary @- \
+  | jq '{valid, key_id, proof_hash}'
 
-# 5. Admin auth actually refuses
-curl -s -o /dev/null -w "%{http_code}\n" -X POST $API/api/v1/admin/seed-db
-# Expect: 401
-
-# 6. Metrics locked down
-curl -s -o /dev/null -w "%{http_code}\n" $API/metrics
-# Expect: 401 or 403 — NOT 200
+# 5. Agent Markdown negotiation & security gates
+curl -fsSI -H "Accept: text/markdown" "$WEB/briefing" | grep -iE '^(HTTP/|content-type)'
+curl -s -o /dev/null -w "admin_unauth=%{http_code}\n" -X POST "$API/api/v1/admin/seed-db"   # Expect 401
+curl -s -o /dev/null -w "metrics_unauth=%{http_code}\n" "$API/metrics"                      # Expect 401/403
 ```
 
-Then open your Vercel URL and:
-
-- [ ] The Wire shows stories with corroboration counts
-- [ ] Developing and The Record show **different** orderings
-- [ ] A story page opens with a brief and a source ledger
-- [ ] Ask the Wire Room returns an answer
-
----
-
-## Step 9 — Optional: add Redis
-
-Everything works without Redis. Measured, with Redis unreachable, every endpoint
-returned 200: the three editions, sources, RSS, `/ask`, and the SSE stream.
-
-> **The front-end ticker this step used to restore no longer exists.** It
-> rendered nothing whenever it held no stories, and it only ever filled from
-> SSE `new_story` events — so on a fresh page load it was empty and stayed
-> empty unless ingestion happened to run while the reader was still there, in
-> exchange for opening an EventSource on every route. The Wire is the live view
-> now, and it arrives populated. `/api/v1/stream` still exists and still emits;
-> nothing in the UI subscribes to it.
-
-What Redis actually buys you now:
-
-| | With Redis | Without |
-| --- | --- | --- |
-| Feed-count cache | pattern-purged on ingest | expires on its TTL, so counts can lag |
-| Daily spend counters | shared, reset at midnight | per-process, reset on redeploy |
-| Rate limiting | shared across workers | per-process, so the effective limit multiplies by worker count |
-
-To add it: create a free [Upstash](https://upstash.com) Redis database, then
-in Koyeb **remove** `CACHE_BACKEND=locmem` and add:
-
-```bash
-REDIS_URL=rediss://default:<password>@<host>.upstash.io:6379
-```
+Open `$WEB` in a browser and confirm:
+- [ ] **The Wire** renders stories immediately (zero-JS SSR, Satoshi Variable typography) with `LiveTicker`
+- [ ] A **Story Dossier** shows `(b, d, u, K)` `EpistemicGauge`, Cascade DAG, and **"Verify locally in browser"** passes via WebCrypto
+- [ ] **`/track-record`** displays the corroboration funnel & publisher ledger
+- [ ] **`/verify`** checks a claim and emits a signed receipt
+- [ ] **`Cmd/Ctrl + K` Wire Room v2** streams cited answers
 
 ---
 
-## Step 10 — Before you share the link
+## Step 9 — Optional: Upstash Redis & Watchlist Alerts
 
-- [ ] **Rotate every key that has been pasted into a chat, issue, or screenshot.**
-      Generate fresh ones and update both Koyeb and your GitHub secrets.
-- [ ] `curl -s $API/api/v1/health` returns **200**, not 503
-- [ ] `curl -s -o /dev/null -w "%{http_code}" $API/metrics` is **not** 200
-- [ ] `DEBUG=0` in Koyeb
-- [ ] Run the pipeline once more so the front page is fresh
-- [ ] Open the site on a phone
-- [ ] Confirm `.env` is not in your repo: `git ls-files --error-unmatch .env`
-      should print an error
-
----
-
-## Troubleshooting
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| Koyeb's `404: No active service` on every path | The public route points at a port the app is not listening on | Match all three Koyeb port settings — exposed port, route port, health-check port. Note the instance can report **Healthy** while this is broken: the health check and the route are configured separately. |
-| Bare `400 Bad Request` from Django, empty body | `ALLOWED_HOSTS` does not contain the actual hostname | Copy the Public URL from the Koyeb dashboard. The subdomain is auto-generated and rarely matches your service name. |
-| Boot loop, `TCP health check failed on port 8080`, logs otherwise clean | Health-check port differs from the bound port | The image honours `$PORT`, so leaving platform defaults alone is correct. Logs say `Application startup complete` every time — the app is fine, nothing is listening where the checker looks. |
-| Site loads, no stories | `FRONTEND_URL` unset or mismatched | Step 7. The browser console shows CORS; the API logs look perfectly healthy. |
-| Container OOM-killed | `WEB_CONCURRENCY` > 1 | Set it to `1`. Two workers need 587 MiB against a 512 MB limit. |
-| App refuses to start | `SECRET_KEY` unset with `DEBUG=0` | By design — it will not fall back to a key committed to this repo. |
-| Pipeline cancelled at the job timeout, logs full of `Connection to Redis lost: Retry (n/20)` | A Celery task is being queued with no broker present | Fixed: all dispatch goes through `core/dispatch.py`, which skips when nothing can consume the work. If you add a `.delay()` call, route it through `dispatch()` — twenty one-second retries per call is ~20s per article. |
-| `/health` says `no ingest recorded yet` while ingestion clearly works | Stale build | Fixed: freshness now comes from `Source.last_success_at` in the database, not a per-process cache the API cannot see. |
-| Pipeline succeeds, ingests 0 | Sources not seeded | `run_pipeline` self-seeds now; on an older build run `manage.py seed_registry`. |
-| Everything empty after seeding | Cron has not fired | Run the workflow manually. GitHub's scheduler is best-effort and lags. |
-| First visit takes a minute | Instance had slept | Set the `API_URL` secret so `keepalive.yml` runs. |
-| Ask returns extractive only | No key, or daily quota spent | Working as designed. Check the Actions log for `429`. |
-| `/metrics` returns 200 publicly | `METRICS_TOKEN` unset | Set it and redeploy. |
-| Vector errors on migrate | pgvector missing | Step 1's `CREATE EXTENSION`. |
-| Koyeb console throwing CORS/500 errors in *its own* UI | Koyeb dashboard outage | Not your app. Check `/api/v1/health` directly instead. |
-
-**Reading the logs.** Koyeb → service → **Logs** for the API; GitHub → Actions →
-the failing run for the pipeline. A red pipeline run means *every* source
-failed, which is a network or registry problem — one publisher having a bad
-afternoon does not fail the run.
-
----
-
-## What this costs at scale
-
-At ~9.2 KB per article, Neon's free 0.5 GB holds roughly **50,000 articles**.
-Retention is tiered and runs daily, so it stays under indefinitely. To tighten
-it, set in Koyeb *and* as Actions secrets:
-
-```bash
-RETENTION_RAW_DOCUMENT_DAYS=3
-RETENTION_ARTICLE_PAYLOAD_DAYS=14
-RETENTION_UNCORROBORATED_STORY_DAYS=30
-```
-
-Check headroom any time with `python manage.py retention` (dry run).
+- **Upstash Redis (optional):** Every page, MCP tool, `/ask`, and `/api/v1/stream` (which runs on coalesced Postgres `CorpusState` with `0` idle DB queries) works with `CACHE_BACKEND=locmem` at `WEB_CONCURRENCY=1`. Adding a free [Upstash](https://upstash.com) `REDIS_URL` only adds shared rate-limit/spend counters across multiple workers.
+- **Signed Standard Webhooks / Telegram / Slack / Discord Alerts:** Add `WATCHLIST_RULES` + `ALERT_WEBHOOK_URL` + `ALERT_WEBHOOK_SECRET` (or `TELEGRAM_BOT_TOKEN`, `SLACK_WEBHOOK_URL`, `DISCORD_WEBHOOK_URL`) to GitHub Actions secrets; `pipeline.yml` dispatches corroborated alerts automatically after each run.
+- **External 5-Min Keepalive:** Point a free UptimeRobot or Better Stack monitor at `GET $API/api/v1/health/live` (5 min) and an alert check at `GET $API/api/v1/health` (15 min) so Koyeb stays permanently warm.

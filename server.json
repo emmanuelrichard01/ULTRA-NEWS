@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.emmanuelrichard01/ultra-news",
   "title": "Ultra News",
-  "description": "Corroborated news intelligence, atomic claim verification, and source trust graph over MCP.",
-  "version": "5.0.0",
+  "description": "Epistemic news verification, Subjective Logic, Ed25519 receipts, and source trust over MCP.",
+  "version": "5.1.0",
   "websiteUrl": "https://ultra-news.vercel.app",
   "repository": {
     "url": "https://github.com/emmanuelrichard01/ULTRA-NEWS",
@@ -21,15 +21,23 @@
       "readOnly": true,
       "authRequired": false,
       "methodologyVersion": "evidence-graph-v1",
+      "epistemicMethodology": "subjective-logic-abf-cbf-v1",
+      "receiptSchema": "ultranews-receipt-v1",
       "protocolVersions": [
+        "2026-07-28",
+        "2025-11-25",
         "2025-03-26",
         "2024-11-05"
       ],
       "discoveryUrl": "https://ultra-news-emc.koyeb.app/api/v1/mcp",
+      "serverCardUrl": "https://ultra-news-emc.koyeb.app/api/v1/.well-known/mcp/server-card.json",
+      "issuerJwksUrl": "https://ultra-news-emc.koyeb.app/api/v1/.well-known/ultranews-issuer.json",
       "methodologyUrl": "https://ultra-news.vercel.app/methodology",
+      "trackRecordUrl": "https://ultra-news.vercel.app/track-record",
       "evalScorecardUrl": "https://ultra-news-emc.koyeb.app/api/v1/methodology/evals",
       "llmsTxtUrl": "https://ultra-news.vercel.app/llms.txt",
       "stdioBridge": {
+        "goBinary": "go/wirectl (wirectl mcp-stdio --endpoint https://ultra-news-emc.koyeb.app/api/v1/mcp)",
         "path": "tools/ultranews-mcp/ultranews_mcp.py",
         "command": "python3 tools/ultranews-mcp/ultranews_mcp.py",
         "selfHostedCommand": "python backend/manage.py run_mcp"
@@ -42,6 +50,7 @@
         "intelligence",
         "osint",
         "evidence-graph",
+        "cryptographic-receipts",
         "read-only"
       ],
       "tools": [
@@ -62,28 +71,28 @@
         {
           "name": "get_story_dossier",
           "title": "Get Story Verification Dossier",
-          "description": "Fetch the complete verification dossier for a story by slug: consensus lead, atomic claim-evidence ledger, newsroom coverage comparison, dual event/publication timeline, explicit discrepancies, open questions, primary-source alignment, captured corrections, original vs wire-reprint counts, and every contributing article.",
+          "description": "Fetch the complete verification dossier for a story by slug: consensus lead, Subjective Logic (b, d, u, K), Cascade DAG, length-guarded Framing Matrix, atomic claim-evidence ledger, dual event/publication timeline, explicit discrepancies, open questions, primary-source alignment, captured corrections, and every contributing article.",
           "readOnlyHint": true,
           "idempotentHint": true
         },
         {
           "name": "check_claim_corroboration",
           "title": "Check Claim Corroboration",
-          "description": "Decompose and check how well a breaking headline or factual claim is corroborated across independent reporting origins in the Wire Room. Returns legacy and expanded claim statuses, atomic sub-claim evaluations, evidence strength, coverage completeness, syndication warning, and matched stories. Never treats not_seen_on_wire as false.",
+          "description": "Decompose and check how well a breaking headline or factual claim is corroborated across independent reporting origins in the Wire Room. Returns legacy and expanded claim statuses, Subjective Logic (b, d, u, K), atomic sub-claim evaluations, evidence strength, coverage completeness, syndication warning, matched stories, and a signed ultranews-receipt-v1 bundle. Never treats not_seen_on_wire as false.",
           "readOnlyHint": true,
           "idempotentHint": true
         },
         {
           "name": "list_source_trust",
           "title": "List Source Registry & Trust Graph",
-          "description": "List monitored news and primary sources with separated ingestion health and reporting metrics (articles_broken_first, corroboration_rate, original_reporting_rate, publisher_domain, region, parent_organization, source_role).",
+          "description": "List monitored news and primary sources across 103 global feeds with separated ingestion health and reporting metrics (articles_broken_first, corroboration_rate, original_reporting_rate, publisher_domain, region, parent_organization, source_role).",
           "readOnlyHint": true,
           "idempotentHint": true
         },
         {
           "name": "compare_newsroom_coverage",
           "title": "Compare Newsroom Coverage",
-          "description": "Compare how independent newsrooms report a story: agreed facts, material disagreements vs differing editorial emphasis, per-outlet framing and timestamps, primary sources separated from journalism, syndication lineage, and unknowns.",
+          "description": "Compare how independent newsrooms report a story: agreed facts, material disagreements vs differing editorial emphasis, length-guarded framing_matrix, per-outlet framing and timestamps, primary sources separated from journalism, syndication lineage, and unknowns.",
           "readOnlyHint": true,
           "idempotentHint": true
         },
@@ -97,14 +106,14 @@
         {
           "name": "get_claim_evidence",
           "title": "Get Claim-Level Evidence Ledger",
-          "description": "Return atomic claims for a story with traceable per-article evidence spans, stance (supports/contradicts/attributes/mentions/contextualises), directness, evidence class, reporting-origin independence groups, and methodology.",
+          "description": "Return atomic claims for a story with traceable per-article evidence spans, stance (supports/contradicts/attributes/mentions/contextualises), directness, evidence class, Subjective Logic (b, d, u, K), reporting-origin independence groups, and methodology.",
           "readOnlyHint": true,
           "idempotentHint": true
         },
         {
           "name": "get_source_profile",
           "title": "Get Multidimensional Source Profile",
-          "description": "Return a publisher's identity, parent organisation, region, language, historical corroboration and original-reporting metrics, captured corrections, topic specialisations, and separated ingestion health.",
+          "description": "Return a publisher's identity, parent organisation, region, language, rolling 90d Empirical-Bayes break-first track record with Wilson 95% CI, historical corroboration and original-reporting metrics, captured corrections, topic specialisations, and separated ingestion health.",
           "readOnlyHint": true,
           "idempotentHint": true
         },
@@ -132,7 +141,35 @@
         {
           "name": "get_methodology",
           "title": "Get Verification Methodology & Limitations",
-          "description": "Explain Ultra News's current methodology version, legacy and expanded claim status definitions, independence and syndication rules, sensitive-claim policy, separated quality dimensions, and known corpus limitations.",
+          "description": "Explain Ultra News's current methodology version (evidence-graph-v1 + subjective-logic-abf-cbf-v1), legacy and expanded claim status definitions, independence and syndication rules, sensitive-claim policy, separated quality dimensions, and known corpus limitations.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_story_trajectory",
+          "title": "Get Story Corroboration Trajectory",
+          "description": "Return chronological StoryStatusEvent milestones (created, developing, corroborated, primary_added, dispute_detected, correction, merged, split) and confirmation latencies for a story slug.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_wire_track_record",
+          "title": "Get Public Wire Track Record",
+          "description": "Return rolling corroboration funnel conversion rates, confirmation latency quantiles (p25/p50/p75/p90), post-corroboration stability, and the Empirical-Bayes + Wilson 95% CI publisher break-first ledger.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_story_cascade_and_framing",
+          "title": "Get Cascade DAG & Framing Matrix",
+          "description": "Return a story's Directed Information Cascade & Scoop-Origin DAG alongside the deterministic length-guarded cross-newsroom Framing, Omission & JSD_2 Matrix.",
+          "readOnlyHint": true,
+          "idempotentHint": true
+        },
+        {
+          "name": "get_verification_receipt",
+          "title": "Get Signed Verification Receipt",
+          "description": "Return an offline-verifiable ultranews-receipt-v1 cryptographic bundle (RFC 8785 JCS + RFC 9162 Merkle tree + Ed25519 signature) committing articles, epistemic provenance, claims, (b, d, u, K), and coverage health for a story slug.",
           "readOnlyHint": true,
           "idempotentHint": true
         }
@@ -151,6 +188,16 @@
         {
           "uri": "ultranews://methodology/current",
           "name": "Verification Methodology & Editorial Policy",
+          "mimeType": "application/json"
+        },
+        {
+          "uri": "ultranews://track-record/current",
+          "name": "Rolling Public Wire Track Record",
+          "mimeType": "application/json"
+        },
+        {
+          "uri": "ultranews://issuer/keys",
+          "name": "Ed25519 Receipt Issuer JWKS",
           "mimeType": "application/json"
         }
       ],
@@ -173,6 +220,16 @@
         {
           "uriTemplate": "ultranews://sources/{domain}/profile",
           "name": "Publisher Multidimensional Profile",
+          "mimeType": "application/json"
+        },
+        {
+          "uriTemplate": "ultranews://story/{slug}/trajectory",
+          "name": "Story Corroboration Trajectory",
+          "mimeType": "application/json"
+        },
+        {
+          "uriTemplate": "ultranews://story/{slug}/receipt",
+          "name": "Signed Story Verification Receipt",
           "mimeType": "application/json"
         }
       ],

@@ -53,11 +53,11 @@ console.log('Offline cryptographic proof valid:', audit.valid, audit.computedPro
 - `client.getSourceProfile(domain)` — publisher ownership, corroboration history & feed health
 - `client.getIssuerJwks()` — active & retired Ed25519 OKP keys (`/.well-known/ultranews-issuer.json`)
 
-### MCP 5.1.0 JSON-RPC 2.0 (`/api/v1/mcp`)
-- `client.mcpInitialize()`
+### MCP 5.1.0 JSON-RPC 2.0 (`/api/v1/mcp` — 17 tools, 5 static resources, 6 templates, 5 prompts)
+- `client.mcpInitialize()` (negotiates `2026-07-28`, `2025-11-25`, `2025-03-26`, `2024-11-05`)
 - `client.mcpListTools()`
 - `client.mcpCallTool(name, args)` — returns `{ content, structuredContent, isError }`
-- `client.mcpReadResource(uri)` — reads `ultranews://briefing/latest`, `ultranews://stories/{slug}/dossier`, etc.
+- `client.mcpReadResource(uri)` — reads `ultranews://briefing/latest`, `ultranews://stories/{slug}/dossier`, `ultranews://story/{slug}/receipt`, etc.
 
 ### Live SSE Transition Stream (`/api/v1/stream`)
 ```ts
@@ -79,3 +79,7 @@ if (!ok) {
   return new Response('Invalid signature', { status: 401 });
 }
 ```
+
+### Edge Caching & Runnable Examples
+- Point `baseUrl` at `https://ultra-news-edge.emma-moghalu.workers.dev` for Cloudflare 300+ PoP SWR-cached reads and `<1 ms` edge verification, or `https://ultra-news-emc.koyeb.app` for direct origin access.
+- See [`examples/vercel-ai-sdk-agent.ts`](../../examples/vercel-ai-sdk-agent.ts) and [`examples/webhook-receiver.ts`](../../examples/webhook-receiver.ts) for complete runnable recipes.
