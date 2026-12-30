@@ -310,7 +310,10 @@ class _BatchClusterer:
             cur.execute("SET LOCAL hnsw.ef_search = 100")
             try:
                 with transaction.atomic():
-                    cur.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+                    # `relaxed_order` avoids strict priority-queue heap overhead
+                    # on filtered LATERAL scans while preserving full recall;
+                    # exact distances are returned and re-sorted in Python.
+                    cur.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
             except Exception:  # noqa: BLE001 - pgvector < 0.8
                 pass
 
@@ -683,23 +686,31 @@ class _BatchClusterer:
         """Cluster one chunk. Returns False when the deadline stopped it early."""
         from core.clustering import decide_cluster_match, prepare_origin_story
 
+        t0 = time.monotonic()
         topic_slugs = self._assign_topic_scores(articles)
         with transaction.atomic():
             self._persist_prepared(articles)
         self.result.queries += 1
+        t_prep = time.monotonic() - t0
 
         searchable = [
             a for a in articles
             if a.embedding is not None and a.content_kind != Article.ContentKind.DIGEST
         ]
+        t1 = time.monotonic()
         raw = self._retrieve(searchable)
+        t_retrieve = time.monotonic() - t1
+
+        t2 = time.monotonic()
         candidates, _stories = self._materialize(searchable, raw)
+        t_mat = time.monotonic() - t2
 
         states: dict[int, _StoryState] = {}   # existing stories joined this chunk
         new_states: list[_StoryState] = []
         assignment: dict[int, _StoryState] = {}
         borderline: list[tuple[Story, dict]] = []
         completed = True
+        t3 = time.monotonic()
 
         for article in articles:
             if self.deadline_at is not None and time.monotonic() > self.deadline_at:
@@ -743,7 +754,22 @@ class _BatchClusterer:
             borderline.extend((state.story, e) for e in log_entries)
             self.result.processed += 1
 
+        t_decide = time.monotonic() - t3
+        t4 = time.monotonic()
         self._persist(articles, assignment, states, new_states, topic_slugs, borderline)
+        t_persist = time.monotonic() - t4
+        logger.info(
+            "Batch chunk (%d arts -> %d new, %d joined existing): "
+            "prep=%.1fs retrieve=%.1fs mat=%.1fs decide=%.1fs persist=%.1fs",
+            len(assignment),
+            len(new_states),
+            len(states),
+            t_prep,
+            t_retrieve,
+            t_mat,
+            t_decide,
+            t_persist,
+        )
         return completed
 
 

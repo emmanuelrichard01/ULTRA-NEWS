@@ -147,14 +147,23 @@ class MultilingualE5Embedder:
         self._sp = spm.SentencePieceProcessor()
         self._sp.load(spm_path)
 
+        env_threads = os.environ.get("EMBEDDING_THREADS", "").strip()
+        effective_threads = int(env_threads) if env_threads.isdigit() and int(env_threads) > 0 else int(threads)
+        ort_optimize = os.environ.get("EMBEDDING_ORT_OPTIMIZE", "").strip().lower() in ("1", "true", "yes")
+
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = max(1, int(threads))
+        opts.intra_op_num_threads = max(1, effective_threads)
         opts.inter_op_num_threads = 1
-        # Disable ONNX Runtime's persistent arena + graph-dup passes so RSS
-        # stays ~274 MB on 512 MB API hosts instead of ballooning >500 MB.
-        opts.enable_cpu_mem_arena = False
-        opts.enable_mem_pattern = False
-        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        if ort_optimize:
+            # High-RAM batch runners (7 GB GitHub Actions) trade extra arena RAM
+            # for ~2.5x faster ONNX throughput.
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        else:
+            # Disable ONNX Runtime's persistent arena + graph-dup passes so RSS
+            # stays ~274 MB on 512 MB API hosts instead of ballooning >500 MB.
+            opts.enable_cpu_mem_arena = False
+            opts.enable_mem_pattern = False
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
 
         self._session = ort.InferenceSession(
             onnx_path,

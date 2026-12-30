@@ -94,6 +94,8 @@ jobs:
       # ingestion & post-hoc reconciliation.
       CLUSTERING_CROSS_ENCODER_ENABLED: '1'
       CLUSTERING_CROSS_ENCODER_MODEL: 'Xenova/ms-marco-MiniLM-L-12-v2'
+      EMBEDDING_THREADS: '4'
+      EMBEDDING_ORT_OPTIMIZE: '1'
       CLUSTERING_LLM_JUDGE_ENABLED: ${{ secrets.GEMINI_API_KEY && '1' || '0' }}
       CLUSTERING_LLM_JUDGE_MODEL: 'gemini-3.5-flash-lite'
       CLUSTERING_LLM_JUDGE_MAX_CALLS: '12'

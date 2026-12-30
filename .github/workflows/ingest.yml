@@ -62,6 +62,8 @@ jobs:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       CLUSTERING_CROSS_ENCODER_ENABLED: '1'
       CLUSTERING_CROSS_ENCODER_MODEL: 'Xenova/ms-marco-MiniLM-L-12-v2'
+      EMBEDDING_THREADS: '4'
+      EMBEDDING_ORT_OPTIMIZE: '1'
       # Fast 10-minute ingest/drain lane relies on the 96.6%-precision V6 hybrid
       # verifier + ONNX Cross-Encoder (~25s per 500 articles). Hourly pipeline.yml
       # runs Stage-3 LLM adjudication & cluster reconciliation over borderline pairs.
