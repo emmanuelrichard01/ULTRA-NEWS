@@ -334,7 +334,7 @@ export default function WirePulseStrip({
               htmlFor="frontpage-verify-input"
               className="font-data mb-1.5 block text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]"
             >
-              Atomic claim verification
+              Check a headline or claim
             </label>
             <div className="flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-[var(--glass-border-strong)] bg-[var(--background)]/85 p-1 pl-3.5 shadow-[var(--shadow-sm)] transition-[border-color,box-shadow] duration-200 ease-[var(--ease-out)] focus-within:border-[var(--verified-teal)] focus-within:ring-2 focus-within:ring-[var(--accent)]/25">
               <input
@@ -397,8 +397,8 @@ export default function WirePulseStrip({
             </div>
           ) : (
             <p className="text-[12px] leading-snug text-[var(--foreground-muted)]">
-              Wire reprints collapse to their original desk; every corroborated claim carries
-              Subjective Logic belief, conflict mass, and an Ed25519 receipt.
+              Every story counts independent newsrooms, collapses wire reprints, and links every
+              claim to a tamper-proof snapshot.
             </p>
           )}
 

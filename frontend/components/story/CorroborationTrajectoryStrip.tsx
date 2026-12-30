@@ -365,8 +365,8 @@ export function CorroborationTrajectoryStrip({
             outletLabel ? `via ${outletLabel}` : '',
             utc,
             ev.note ? ev.note : '',
-            ev.belief > 0 ? `belief ${Math.round(ev.belief * 100)}%` : '',
-            ev.conflict_k >= 0.05 ? `conflict K=${ev.conflict_k.toFixed(2)}` : '',
+            ev.belief > 0 ? `${Math.round(ev.belief * 100)}% confirmed` : '',
+            ev.conflict_k >= 0.05 ? 'newsrooms disagreed on details' : '',
           ].filter(Boolean);
 
           return (

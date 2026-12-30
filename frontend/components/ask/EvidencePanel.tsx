@@ -4,8 +4,14 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import CorroborationMeter from '@/components/CorroborationMeter';
+import {
+  EvidenceLensToggle,
+  InfoExplainer,
+  useEvidenceLens,
+} from '@/components/EvidenceLensProvider';
 import { SourceLogoStack } from '@/components/SourceLogo';
 import { ArrowRight, CheckIcon } from '@/components/icons';
+import { describeEvidence } from '@/lib/epistemicCopy';
 import { relativeTime } from '@/lib/time';
 import { humanizeToken, verdictStyleFor } from './formatters';
 import {
@@ -18,34 +24,39 @@ import {
 } from './types';
 
 /**
- * Compact Subjective Logic (b | u | d) simplex gauge + Conflict K badge.
- * Renders pure CSS/SVG geometry using semantic tokens with WCAG AA+ readability.
+ * Compact Newsroom Agreement bar — human-first in `Plain` lens
+ * ("67% confirmed · 33% open"), exact Subjective Logic `(b, u, d, K)` in `Math` lens.
  */
 export function EpistemicMiniBar({
   epistemic,
   compact = false,
+  showExplainer = false,
 }: {
   epistemic: EpistemicMass;
   compact?: boolean;
+  showExplainer?: boolean;
 }) {
-  const b = Math.max(0, Math.min(1, epistemic.belief));
-  const d = Math.max(0, Math.min(1, epistemic.disbelief));
-  const u = Math.max(0, Math.min(1, epistemic.uncertainty));
+  const { isMath } = useEvidenceLens();
+  const view = describeEvidence(epistemic);
+  const { b, d, u, k, confirmedPct, openPct, contradictedPct } = view.norm;
   const total = b + d + u || 1;
   const bPct = (b / total) * 100;
   const uPct = (u / total) * 100;
   const dPct = (d / total) * 100;
-  const k = Math.max(0, Math.min(1, epistemic.conflict_k));
   const disputed = k >= 0.25;
 
   return (
     <div
       className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 ${compact ? '' : 'pt-0.5'}`}
-      title={`Subjective Logic consensus: Belief ${(b * 100).toFixed(0)}%, Uncertainty ${(u * 100).toFixed(0)}%, Disbelief ${(d * 100).toFixed(0)}%, Conflict K=${k.toFixed(2)}`}
+      title={
+        isMath
+          ? `Subjective Logic: b=${b.toFixed(2)}, u=${u.toFixed(2)}, d=${d.toFixed(2)}, K=${k.toFixed(2)}`
+          : `${confirmedPct}% confirmed by independent desks, ${openPct}% still open, ${contradictedPct}% contradicted`
+      }
     >
       <div
         aria-hidden="true"
-        className={`flex overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-sunken)] ${compact ? 'h-1.5 w-16' : 'h-[5px] w-24'}`}
+        className={`flex overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-sunken)] ${compact ? 'h-1.5 w-16' : 'h-[6px] w-24'}`}
       >
         {bPct > 0 && (
           <span
@@ -67,15 +78,47 @@ export function EpistemicMiniBar({
         )}
       </div>
 
-      <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-muted)]">
-        b {Math.round(b * 100)}% · u {Math.round(u * 100)}%
-        {d > 0.01 ? ` · d ${Math.round(d * 100)}%` : ''}
-      </span>
+      {isMath ? (
+        <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-muted)]">
+          b {confirmedPct}% · u {openPct}%
+          {d > 0.01 ? ` · d ${contradictedPct}%` : ''}
+        </span>
+      ) : (
+        <span className="text-[11.5px] font-medium tabular-nums text-[var(--foreground)]">
+          <span className="text-[var(--verified-teal)]">{confirmedPct}% confirmed</span>
+          {openPct > 0 && (
+            <span className="font-normal text-[var(--foreground-subtle)]">
+              {' '}
+              · {openPct}% open
+            </span>
+          )}
+          {contradictedPct > 0 && (
+            <span className="text-[var(--wire-red)]"> · {contradictedPct}% disputed</span>
+          )}
+        </span>
+      )}
 
       {disputed && (
         <span className="font-data rounded-full border border-[var(--wire-red)]/35 bg-[var(--wire-red)]/10 px-1.5 py-[1px] text-[10px] font-semibold tabular-nums text-[var(--wire-red)]">
-          Disputed · K {k.toFixed(2)}
+          {isMath ? `Disputed · K ${k.toFixed(2)}` : 'Newsrooms disagree'}
         </span>
+      )}
+
+      {showExplainer && (
+        <InfoExplainer
+          label="How confirmation and open scores work"
+          title="How this score works"
+          align="left"
+        >
+          <p>
+            <strong className="font-semibold text-[var(--foreground)]">Confirmed</strong> reflects
+            independent newsrooms reporting the same facts after collapsing syndicated wire copies.
+          </p>
+          <p>
+            <strong className="font-semibold text-[var(--foreground)]">Open</strong> marks details
+            not yet verified by additional desks — missing coverage is never treated as false.
+          </p>
+        </InfoExplainer>
       )}
     </div>
   );
@@ -220,7 +263,7 @@ export function EvidenceAuditStrip({ audit }: { audit: EvidenceAudit }) {
             {strengthStyle.label}
           </span>
           <span className="font-data text-[11px] font-medium tabular-nums text-[var(--verified-teal)]">
-            {audit.original_origins} original {audit.original_origins === 1 ? 'origin' : 'origins'}
+            {audit.original_origins} original {audit.original_origins === 1 ? 'desk' : 'desks'}
           </span>
           {audit.wire_reprints > 0 && (
             <span className="font-data text-[11px] font-medium tabular-nums text-[var(--signal-amber)]">
@@ -240,16 +283,19 @@ export function EvidenceAuditStrip({ audit }: { audit: EvidenceAudit }) {
         </div>
 
         <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-          {audit.stories_scanned} {audit.stories_scanned === 1 ? 'cluster' : 'clusters'} ·{' '}
+          {audit.stories_scanned} {audit.stories_scanned === 1 ? 'story' : 'stories'} ·{' '}
           {audit.total_publishers} {audit.total_publishers === 1 ? 'outlet' : 'outlets'}
-          {audit.regions.length > 0 ? ` · ${audit.regions.length}r` : ''}
+          {audit.regions.length > 0
+            ? ` · ${audit.regions.length} ${audit.regions.length === 1 ? 'region' : 'regions'}`
+            : ''}
           {audit.min_outlets_applied > 1 ? ` · ≥${audit.min_outlets_applied}` : ''}
         </span>
       </div>
 
       {audit.epistemic_summary && (
-        <div className="border-t border-[var(--border)]/70 pt-1.5">
-          <EpistemicMiniBar epistemic={audit.epistemic_summary} />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-1.5">
+          <EpistemicMiniBar epistemic={audit.epistemic_summary} showExplainer />
+          <EvidenceLensToggle size="xs" />
         </div>
       )}
     </div>
@@ -353,7 +399,7 @@ export function ClaimVerdictCard({
                     </span>
                     <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
                       {sc.independence_group_count}{' '}
-                      {sc.independence_group_count === 1 ? 'origin' : 'origins'}
+                      {sc.independence_group_count === 1 ? 'desk' : 'desks'}
                     </span>
                   </div>
                   <p className="mt-1 text-[13px] leading-snug text-[var(--foreground)]">
@@ -380,9 +426,11 @@ export function CitationCard({
   onHover: (n: number | null) => void;
   onClose: () => void;
 }) {
+  const { isMath } = useEvidenceLens();
   const hasOriginBreakdown =
     typeof cite.original_reporting_count === 'number' &&
     cite.original_reporting_count !== cite.independent_count;
+  const epView = cite.epistemic ? describeEvidence(cite.epistemic) : null;
   const isDisputed = (cite.epistemic?.conflict_k ?? 0) >= 0.25;
 
   return (
@@ -417,7 +465,7 @@ export function CitationCard({
           )}
           {hasOriginBreakdown && (
             <span className="font-data text-[10.5px] tabular-nums text-[var(--verified-teal)]">
-              {cite.original_reporting_count} orig / {cite.independent_count}
+              {cite.original_reporting_count} original / {cite.independent_count}
             </span>
           )}
           {cite.wire_reprints != null && cite.wire_reprints > 0 && (
@@ -435,12 +483,13 @@ export function CitationCard({
           )}
         </div>
 
-        {(cite.epistemic || cite.has_primary_source || cite.proof_hash) && (
+        {(epView || cite.has_primary_source || cite.proof_hash) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--border)]/65 pt-1.5">
-            {cite.epistemic && (
-              <span className="font-data text-[10px] tabular-nums text-[var(--foreground-subtle)]">
-                b {Math.round(cite.epistemic.belief * 100)}% · u{' '}
-                {Math.round(cite.epistemic.uncertainty * 100)}%
+            {epView && (
+              <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
+                {isMath
+                  ? `b ${epView.norm.confirmedPct}% · u ${epView.norm.openPct}%`
+                  : `${epView.norm.confirmedPct}% confirmed`}
               </span>
             )}
             {isDisputed && (
@@ -450,15 +499,16 @@ export function CitationCard({
             )}
             {cite.has_primary_source && (
               <span className="font-data rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-[1px] text-[9.5px] text-[var(--foreground-muted)]">
-                Primary
+                Primary source
               </span>
             )}
             {cite.proof_hash && (
               <span
-                title={`Signed receipt sha256:${cite.proof_hash}`}
-                className="font-data text-[9.5px] text-[var(--verified-teal)]"
+                title={`Tamper-proof snapshot sha256:${cite.proof_hash}`}
+                className="font-data inline-flex items-center gap-1 text-[10px] text-[var(--verified-teal)]"
               >
-                Signed
+                <CheckIcon size={9} />
+                <span>{isMath ? 'Signed' : 'Verified'}</span>
               </span>
             )}
           </div>

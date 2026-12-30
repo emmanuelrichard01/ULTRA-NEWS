@@ -348,14 +348,14 @@ export default function StoryMasthead({
       >
         <div>
           <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            {story.epistemic ? 'Epistemic belief' : 'Evidence strength'}
+            {story.epistemic ? 'Newsroom agreement' : 'Evidence strength'}
           </dt>
           <dd className="mt-1.5">
             {story.epistemic ? (
               <EpistemicGauge
                 opinion={story.epistemic}
                 variant="compact"
-                className="w-full max-w-[11rem]"
+                className="w-full max-w-[12rem]"
               />
             ) : (
               <div>
@@ -363,7 +363,7 @@ export default function StoryMasthead({
                   {fallbackStrength}
                 </span>
                 <span className="font-data block text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-                  {originalCount} independent {originalCount === 1 ? 'origin' : 'origins'}
+                  {originalCount} independent {originalCount === 1 ? 'desk' : 'desks'}
                 </span>
               </div>
             )}
@@ -372,22 +372,22 @@ export default function StoryMasthead({
 
         <div>
           <dt className="font-data text-[10px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-            Reporting mix
+            Original reporting
           </dt>
           <dd className="mt-1">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-data text-[12.5px] font-semibold tabular-nums text-[var(--foreground)]">
-                {originalCount} orig
-                {wireReprintCount > 0 ? ` · ${wireReprintCount} wire` : ' · 0 wire'}
+                {originalCount} original
+                {wireReprintCount > 0 ? ` · ${wireReprintCount} wire` : ''}
               </span>
               <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
                 {origPct}%
               </span>
             </div>
             <div
-              className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-[1px] bg-[var(--surface-sunken)]"
+              className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
               role="img"
-              aria-label={`${originalCount} original reporting origins (${origPct}%), ${wireReprintCount} wire reprints (${wirePct}%)`}
+              aria-label={`${originalCount} original reporting desks (${origPct}%), ${wireReprintCount} wire reprints (${wirePct}%)`}
             >
               <div
                 style={{ width: `${origPct}%`, backgroundColor: 'var(--verified-teal)' }}

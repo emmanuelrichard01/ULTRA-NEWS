@@ -5,20 +5,27 @@ import { useCallback, useEffect, useState } from 'react';
 import { AskSparkle } from '@/components/AskTrigger';
 import { useAsk } from '@/components/AskProvider';
 import CorroborationMeter from '@/components/CorroborationMeter';
+import {
+  EvidenceLensToggle,
+  InfoExplainer,
+  useEvidenceLens,
+} from '@/components/EvidenceLensProvider';
 import { CheckIcon } from '@/components/icons';
 import SourceLogo from '@/components/SourceLogo';
 import { EpistemicGauge } from './EpistemicGauge';
 import { StoryAudioTrigger } from './StoryAudioPlayer';
+import { dispatchStoryDeckTab, type StoryDeckTabId } from './StoryDeck';
 import { VerificationReceiptTrigger } from './VerificationReceiptModal';
 import { describeCorroboration } from '@/lib/corroboration';
 import { coverageSpread } from '@/lib/spread';
 import { relativeTime } from '@/lib/time';
 import type { StoryDetailFull } from '@/lib/types';
 
-export interface RailSection {
-  id: string;
+export interface RailDeckItem {
+  id: StoryDeckTabId;
   label: string;
-  chapter?: string;
+  badge?: string | null;
+  alertBadge?: boolean;
 }
 
 interface StoryRailProps {
@@ -30,17 +37,10 @@ interface StoryRailProps {
   firstSeenAt: string;
   lastUpdatedAt: string;
   brokenBy?: string | null;
-  sections: RailSection[];
+  deckItems: RailDeckItem[];
   listenText: string;
   story?: StoryDetailFull;
 }
-
-const FORENSIC_JUMPS: readonly { id: string; label: string }[] = [
-  { id: 'cascade', label: 'Cascade' },
-  { id: 'epistemic', label: 'Epistemic' },
-  { id: 'framing', label: 'Framing' },
-  { id: 'claims', label: 'Claims' },
-];
 
 export default function StoryRail({
   slug,
@@ -51,32 +51,24 @@ export default function StoryRail({
   firstSeenAt,
   lastUpdatedAt,
   brokenBy,
-  sections,
+  deckItems,
   story,
 }: StoryRailProps) {
   const { open } = useAsk();
-  const [active, setActive] = useState<string | null>(sections[0]?.id ?? null);
+  const { isMath } = useEvidenceLens();
+  const [activeTab, setActiveTab] = useState<StoryDeckTabId>(deckItems[0]?.id ?? 'facts');
   const [readPct, setReadPct] = useState(0);
   const [copiedHash, setCopiedHash] = useState(false);
 
+  // Stay synced with StoryDeck active tab
   useEffect(() => {
-    const els = sections
-      .map((s) => document.getElementById(s.id))
-      .filter((el): el is HTMLElement => el !== null);
-    if (els.length === 0) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.filter((e) => e.isIntersecting);
-        if (visible.length > 0) {
-          visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-          setActive(visible[0].target.id);
-        }
-      },
-      { rootMargin: '-20% 0px -65% 0px' }
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [sections]);
+    const onActive = (e: Event) => {
+      const tab = (e as CustomEvent<{ tab?: StoryDeckTabId }>).detail?.tab;
+      if (tab) setActiveTab(tab);
+    };
+    window.addEventListener('ultranews:story-deck-active', onActive);
+    return () => window.removeEventListener('ultranews:story-deck-active', onActive);
+  }, []);
 
   useEffect(() => {
     let raf = 0;
@@ -134,22 +126,24 @@ export default function StoryRail({
   const origDenominator = Math.max(orig + wireReprints, 1);
   const origShare = Math.round((orig / origDenominator) * 100);
 
-  const sectionIdSet = new Set(sections.map((s) => s.id));
-  const quickJumps = FORENSIC_JUMPS.filter((item) => sectionIdSet.has(item.id));
-
   return (
     <div className="space-y-4">
-      {/* ------------------------------------------------ at a glance */}
+      {/* ------------------------------------------------ At a glance */}
       <section
         aria-labelledby="glance-heading"
-        className="border border-[var(--border)] border-t-2 border-t-[var(--foreground)] bg-[var(--surface-elevated)] p-4"
+        className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-4 shadow-[var(--shadow-sm)]"
       >
-        <h2 id="glance-heading" className="eyebrow">
-          At a glance
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="glance-heading" className="eyebrow">
+            At a glance
+          </h2>
+          <EvidenceLensToggle size="xs" />
+        </div>
+
+        {/* Hero independent newsroom count */}
         <div className="mt-3 flex items-end gap-3">
           <span
-            className="font-display text-[52px] leading-[0.82] tabular-nums"
+            className="font-display text-[48px] font-semibold leading-[0.84] tabular-nums tracking-[-0.03em]"
             style={{ color: `var(${descriptor.colorVar})` }}
           >
             {independentCount}
@@ -158,33 +152,65 @@ export default function StoryRail({
             <p className="text-[13px] font-medium text-[var(--foreground)]">
               independent {independentCount === 1 ? 'newsroom' : 'newsrooms'}
             </p>
-            <CorroborationMeter outlets={independentCount} size="sm" showLabel={false} className="mt-1" />
+            <CorroborationMeter
+              outlets={independentCount}
+              size="sm"
+              showLabel={false}
+              className="mt-1"
+            />
           </div>
         </div>
+
         <p className="mt-2.5 text-[12.5px] leading-snug text-[var(--foreground-muted)]">
           {descriptor.description(independentCount)}
         </p>
 
-        {/* Compact Subjective Logic epistemic readout when present */}
+        {/* Newsroom agreement bar (Plain English by default; (b, u, d, K) in Math mode) */}
         {story?.epistemic && (
-          <div className="mt-3 border-t border-[var(--border)] pt-3">
-            <div className="font-data mb-1.5 text-[10px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
-              Epistemic opinion
+          <div className="mt-3.5 border-t border-[var(--border)] pt-3">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="font-data text-[10px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
+                {isMath ? 'Epistemic opinion' : 'Newsroom agreement'}
+              </span>
+              <InfoExplainer
+                label="What does newsroom agreement mean?"
+                title="Newsroom agreement"
+                align="right"
+              >
+                <p>
+                  Measures how much of this story is independently confirmed versus still open or
+                  contradicted — after stripping out wire reprints.
+                </p>
+                <p>Toggle <strong>Math</strong> above anytime to view the exact Subjective Logic scores.</p>
+              </InfoExplainer>
             </div>
             <EpistemicGauge opinion={story.epistemic} variant="compact" className="w-full" />
           </div>
         )}
 
-        {/* Original vs wire ratio mini-bar */}
+        {/* Original vs wire copy ratio */}
         {independentCount >= 2 && (
           <div className="mt-3 border-t border-[var(--border)] pt-3">
-            <div className="font-data mb-1.5 flex items-center justify-between text-[10.5px] text-[var(--foreground-subtle)]">
-              <span>Originality ratio</span>
-              <span className="font-medium tabular-nums text-[var(--foreground-muted)]">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-[var(--foreground-subtle)]">
+                <span>Original vs. wire</span>
+                <InfoExplainer
+                  label="How wire reprints are handled"
+                  title="Original reporting vs. wire copy"
+                  align="right"
+                >
+                  <p>
+                    When multiple outlets republish the same AP, Reuters, or AFP wire dispatch,
+                    Ultra News collapses those copies into <strong>1 origin</strong> so reprints
+                    never inflate confirmation.
+                  </p>
+                </InfoExplainer>
+              </span>
+              <span className="font-data font-medium tabular-nums text-[var(--foreground)]">
                 {origShare}% original
               </span>
             </div>
-            <div className="flex h-1.5 w-full overflow-hidden rounded-[1px] bg-[var(--surface-sunken)]">
+            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
               <div
                 style={{ width: `${origShare}%`, backgroundColor: 'var(--verified-teal)' }}
                 className="h-full"
@@ -196,21 +222,45 @@ export default function StoryRail({
                 />
               )}
             </div>
+            <p className="font-data mt-1 text-[10px] tabular-nums text-[var(--foreground-subtle)]">
+              {orig} original {orig === 1 ? 'desk' : 'desks'}
+              {wireReprints > 0
+                ? ` · ${wireReprints} wire ${wireReprints === 1 ? 'reprint' : 'reprints'} collapsed`
+                : ' · no wire reprints'}
+            </p>
           </div>
         )}
 
+        {/* Concise Scannable Fact Grid */}
         <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-[var(--border)] pt-3.5">
-          <Fact label="Original origins" value={String(orig)} />
-          <Fact label="Wire reprints" value={String(wireReprints)} />
-          <Fact label="Articles" value={articleCount.toLocaleString()} />
-          <Fact label="Pickup span" value={spread.hours > 0 ? spread.label : '—'} />
-          <Fact label="Broke it" value={brokenBy ?? '—'} wide logoName={brokenBy ?? undefined} />
+          <Fact
+            label="First reported by"
+            value={brokenBy ?? '—'}
+            wide
+            logoName={brokenBy ?? undefined}
+          />
+          <Fact label="Reporting span" value={spread.hours > 0 ? spread.label : 'Initial report'} />
+          <Fact label="Articles tracked" value={articleCount.toLocaleString()} />
           <Fact label="First seen" value={relativeTime(new Date(firstSeenAt))} />
           <Fact label="Updated" value={relativeTime(new Date(lastUpdatedAt))} />
         </dl>
 
-        {/* Cryptographic Verification Receipt + Proof Hash Copy */}
-        <div className="mt-3.5 space-y-2 border-t border-[var(--border)] pt-3.5">
+        {spread.note && (
+          <p
+            className={`mt-3 rounded-[8px] border-l-2 py-1.5 pl-2.5 pr-2 text-[11.5px] leading-snug text-[var(--foreground-muted)] ${
+              spread.note === 'tight'
+                ? 'border-[var(--signal-amber)] bg-[var(--signal-amber)]/[0.06]'
+                : 'border-[var(--verified-teal)] bg-[var(--verified-teal)]/[0.05]'
+            }`}
+          >
+            {spread.note === 'tight'
+              ? 'Published in a tight burst — typical of outlets picking up one shared wire dispatch.'
+              : 'Newsrooms joined steadily over time — strong sign of separate independent reporting.'}
+          </p>
+        )}
+
+        {/* Verification Receipt + Optional Math Hash Drawer */}
+        <div className="mt-3.5 space-y-2 border-t border-[var(--border)] pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <VerificationReceiptTrigger
               receipt={story?.verification_receipt}
@@ -220,17 +270,18 @@ export default function StoryRail({
             />
             <a
               href={`/story/${slug}.md`}
-              title={`Open citation-ready Markdown dossier (/story/${slug}.md)`}
-              className="font-data text-[10.5px] text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors duration-150 hover:text-[var(--foreground)]"
+              title={`Open clean Markdown dossier (/story/${slug}.md)`}
+              className="font-data text-[10.5px] text-[var(--foreground-muted)] underline decoration-[var(--border-strong)] underline-offset-2 transition-colors hover:text-[var(--foreground)]"
             >
-              dossier.md
+              Markdown
             </a>
           </div>
-          {proofHash && (
-            <div className="flex items-center justify-between gap-2 bg-[var(--surface)]/75 px-2 py-1.5">
+
+          {isMath && proofHash && (
+            <div className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)]/75 px-2.5 py-1.5">
               <code
                 title={proofHash}
-                className="font-data min-w-0 truncate text-[10.5px] tabular-nums text-[var(--foreground-muted)]"
+                className="font-data min-w-0 truncate text-[10px] tabular-nums text-[var(--foreground-muted)]"
               >
                 sha256:{proofHash.slice(0, 12)}…
               </code>
@@ -238,7 +289,7 @@ export default function StoryRail({
                 type="button"
                 onClick={() => void handleCopyProofHash()}
                 aria-label="Copy SHA-256 proof hash"
-                className="font-data inline-flex shrink-0 cursor-pointer items-center gap-1 text-[10px] font-medium text-[var(--foreground-muted)] transition-colors duration-150 hover:text-[var(--foreground)]"
+                className="font-data inline-flex shrink-0 cursor-pointer items-center gap-1 text-[10px] font-medium text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]"
               >
                 {copiedHash ? (
                   <>
@@ -246,91 +297,84 @@ export default function StoryRail({
                     <span className="text-[var(--verified-teal)]">Copied</span>
                   </>
                 ) : (
-                  <span>Copy hash</span>
+                  <span>Copy</span>
                 )}
               </button>
             </div>
           )}
         </div>
-
-        {/* Quick Forensic Jump Links */}
-        {quickJumps.length > 0 && (
-          <div className="mt-3.5 border-t border-[var(--border)] pt-3">
-            <span className="font-data block text-[10px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
-              Forensic jumps
-            </span>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {quickJumps.map((jump) => {
-                const isCurrent = active === jump.id;
-                return (
-                  <a
-                    key={jump.id}
-                    href={`#${jump.id}`}
-                    className={`font-data rounded-[var(--radius-chip)] border px-2 py-0.5 text-[10.5px] transition-[color,border-color,background-color] duration-150 ${
-                      isCurrent
-                        ? 'border-[var(--foreground)] bg-[var(--foreground)] font-medium text-[var(--background)]'
-                        : 'border-[var(--border)] bg-[var(--surface)]/60 text-[var(--foreground-muted)] hover:border-[var(--foreground)] hover:text-[var(--foreground)]'
-                    }`}
-                  >
-                    {jump.label}
-                  </a>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {spread.note && (
-          <p
-            className={`mt-3.5 border-l-2 py-1.5 pl-2.5 text-[11.5px] leading-snug text-[var(--foreground-muted)] ${
-              spread.note === 'tight'
-                ? 'border-[var(--signal-amber)] bg-[var(--signal-amber)]/[0.06]'
-                : 'border-[var(--verified-teal)] bg-[var(--verified-teal)]/[0.05]'
-            }`}
-          >
-            {spread.note === 'tight'
-              ? 'Coverage arrived in a tight window, consistent with shared wire copy rather than separate reporting.'
-              : 'Coverage accumulated over a wide span, consistent with newsrooms reporting separately.'}
-          </p>
-        )}
       </section>
 
-      {/* ------------------------------------------------ contents */}
-      {sections.length > 1 && (
-        <nav aria-labelledby="toc-heading" className="border-t border-[var(--border)] pt-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <h2 id="toc-heading" className="eyebrow">
-              On this page
+      {/* ---------------------------------- Interactive Dossier Lens Switcher */}
+      {deckItems.length > 0 && (
+        <nav
+          aria-labelledby="explore-dossier-heading"
+          className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] p-3.5"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 id="explore-dossier-heading" className="eyebrow">
+              Explore dossier
             </h2>
             <span className="font-data text-[10.5px] tabular-nums text-[var(--foreground-subtle)]">
-              {readPct}%
+              {readPct}% read
             </span>
           </div>
-          <ol className="relative space-y-0.5 border-l border-[var(--border)]">
-            {sections.map((s) => {
-              const isActive = s.id === active;
+
+          <div
+            className="mb-2.5 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]"
+            aria-hidden="true"
+          >
+            <div
+              style={{ width: `${readPct}%` }}
+              className="h-full rounded-full bg-[var(--verified-teal)] transition-[width] duration-150"
+            />
+          </div>
+
+          <ul className="space-y-1">
+            <li>
+              <a
+                href="#brief"
+                className="flex items-center justify-between rounded-[8px] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+              >
+                <span>The Brief &amp; Consensus</span>
+                <span className="font-data text-[10px] text-[var(--foreground-subtle)]">Top</span>
+              </a>
+            </li>
+            {deckItems.map((item) => {
+              const isSelected = activeTab === item.id;
               return (
-                <li key={s.id}>
-                  <a
-                    href={`#${s.id}`}
-                    aria-current={isActive ? 'location' : undefined}
-                    className={`-ml-px flex items-baseline gap-2 border-l-2 py-1 pl-3 text-[12.5px] transition-[color,border-color] duration-200 ${
-                      isActive
-                        ? 'border-[var(--foreground)] font-medium text-[var(--foreground)]'
-                        : 'border-transparent text-[var(--foreground-muted)] hover:border-[var(--border-strong)] hover:text-[var(--foreground)]'
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => dispatchStoryDeckTab(item.id)}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
+                      isSelected
+                        ? 'bg-[var(--surface)] font-semibold text-[var(--foreground)]'
+                        : 'text-[var(--foreground-muted)] hover:bg-[var(--surface)]/70 hover:text-[var(--foreground)]'
                     }`}
                   >
-                    <span className="min-w-0 truncate">{s.label}</span>
-                  </a>
+                    <span className="truncate">{item.label}</span>
+                    {item.badge && (
+                      <span
+                        className={`font-data shrink-0 rounded-full px-1.5 py-[1px] text-[10px] tabular-nums ${
+                          item.alertBadge
+                            ? 'bg-[var(--wire-red)]/12 font-semibold text-[var(--wire-red)]'
+                            : 'text-[var(--foreground-subtle)]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
                 </li>
               );
             })}
-          </ol>
+          </ul>
         </nav>
       )}
 
-      {/* ------------------------------------------------ compact sticky actions */}
-      <div className="flex items-center gap-2 border-t border-[var(--border)] pt-4">
+      {/* ------------------------------------------------ Sticky Quick Actions */}
+      <div className="flex items-center gap-2">
         <button
           type="button"
           data-cursor="ask"
@@ -338,7 +382,7 @@ export default function StoryRail({
           className="pill pill-solid group flex-1 justify-center !py-2 text-[12.5px]"
         >
           <AskSparkle className="transition-transform duration-500 [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-[18deg]" />
-          Ask
+          Ask AI
         </button>
         <StoryAudioTrigger label="Listen" className="flex-1 justify-center text-[12.5px]" />
       </div>
@@ -361,7 +405,7 @@ function Fact({
     <div className={wide ? 'col-span-2' : ''}>
       <dt className="text-[11px] text-[var(--foreground-subtle)]">{label}</dt>
       <dd
-        className="font-data mt-0.5 flex items-center gap-1.5 truncate text-[13px] text-[var(--foreground)]"
+        className="font-data mt-0.5 flex items-center gap-1.5 truncate text-[12.5px] font-medium text-[var(--foreground)]"
         suppressHydrationWarning
       >
         {logoName && <SourceLogo name={logoName} size="sm" />}

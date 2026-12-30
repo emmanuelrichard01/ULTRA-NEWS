@@ -12,6 +12,7 @@ import {
 } from 'react';
 
 import { EditorialCard, Reveal } from '@/components/EditorialMotion';
+import { EvidenceLensToggle, useEvidenceLens } from '@/components/EvidenceLensProvider';
 import { ArrowRight, CheckIcon, DownloadIcon, LinkIcon } from '@/components/icons';
 import { useGlassPointer } from '@/components/LiquidGlass';
 import SourceLogo, { SourceLogoStack } from '@/components/SourceLogo';
@@ -595,14 +596,14 @@ const SPECIMEN_BEATS: readonly SpecimenBeat[] = [
   },
   {
     id: 'epistemic',
-    shortLabel: 'Corroboration & Conflict K',
-    stageBadge: 'Subjective Logic tri-mass scored',
+    shortLabel: 'Newsroom Agreement',
+    stageBadge: 'Confirmed vs. open details scored',
     durationMs: 3400,
   },
   {
     id: 'proof',
-    shortLabel: 'Ed25519 Signed Proof',
-    stageBadge: 'Corroborated · RFC 9162 proof sealed',
+    shortLabel: 'Verified Snapshot',
+    stageBadge: 'Corroborated · Tamper-proof receipt sealed',
     durationMs: 4200,
   },
 ] as const;
@@ -630,6 +631,7 @@ function VerificationStageshowPreview({
   onTryLive?: (claim: string) => void;
 }) {
   const hatchId = useId();
+  const { isMath } = useEvidenceLens();
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     readReducedMotion,
@@ -897,9 +899,9 @@ function VerificationStageshowPreview({
           </div>
         </div>
 
-        {/* Right Telemetry Rail: Subjective Logic (b, u, d, K) + Ed25519 Receipt */}
+        {/* Right Telemetry Rail: Plain-English Agreement / Subjective Logic (b, u, d, K) + Verification Receipt */}
         <div className="flex min-w-0 flex-col justify-between gap-5 bg-[var(--surface)]/30 p-4 sm:p-6 lg:col-span-5">
-          {/* Beat 3+: Tri-Mass Subjective Logic Simplex & Conflict K */}
+          {/* Beat 3+: Agreement Bar & Newsroom Tension */}
           <div
             className="transition-[opacity,transform] duration-[240ms] ease-[var(--ease-out)] motion-reduce:transition-none"
             style={{
@@ -907,25 +909,28 @@ function VerificationStageshowPreview({
               transform: showEpistemic ? 'translateY(0)' : 'translateY(3px)',
             }}
           >
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-                Consensus simplex (b, u, d)
+                {isMath ? 'Consensus simplex (b, u, d)' : 'Agreement across newsrooms'}
               </span>
-              <span className="font-data text-[11px] font-medium text-[var(--verified-teal)]">
-                {showEpistemic ? 'Corroborated' : 'Pending'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-data text-[11px] font-medium text-[var(--verified-teal)]">
+                  {showEpistemic ? 'Confirmed' : 'Pending'}
+                </span>
+                <EvidenceLensToggle size="xs" />
+              </div>
             </div>
 
             <div className="mt-2.5">
               <svg
                 viewBox="0 0 320 12"
                 preserveAspectRatio="none"
-                className="block h-3 w-full overflow-hidden rounded-[3px] border border-[var(--border-strong)]"
+                className="block h-3 w-full overflow-hidden rounded-full border border-[var(--border-strong)]"
                 role="img"
                 aria-label={
                   showEpistemic
-                    ? 'Specimen Subjective Logic consensus: belief 0.81, uncertainty 0.14, disbelief 0.05'
-                    : 'Specimen Subjective Logic consensus awaiting evidence'
+                    ? 'Specimen consensus: 81% confirmed, 14% still open, 5% contradicted'
+                    : 'Specimen consensus awaiting evidence'
                 }
               >
                 <defs>
@@ -961,39 +966,42 @@ function VerificationStageshowPreview({
             <div className="font-data mt-2.5 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
               <div>
                 <span className="block text-[9.5px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
-                  Belief b
+                  {isMath ? 'Belief b' : 'Confirmed'}
                 </span>
                 <span className="font-semibold text-[var(--verified-teal)]">
-                  {showEpistemic ? '0.81' : '0.00'}
+                  {showEpistemic ? (isMath ? '0.81' : '81%') : isMath ? '0.00' : '0%'}
                 </span>
               </div>
               <div>
                 <span className="block text-[9.5px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
-                  Unverified u
+                  {isMath ? 'Unverified u' : 'Still open'}
                 </span>
                 <span className="font-semibold text-[var(--foreground)]">
-                  {showEpistemic ? '0.14' : '1.00'}
+                  {showEpistemic ? (isMath ? '0.14' : '14%') : isMath ? '1.00' : '100%'}
                 </span>
               </div>
               <div>
                 <span className="block text-[9.5px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
-                  Contradicted d
+                  {isMath ? 'Contradicted d' : 'Contradicted'}
                 </span>
                 <span className="font-semibold text-[var(--wire-red)]">
-                  {showEpistemic ? '0.05' : '0.00'}
+                  {showEpistemic ? (isMath ? '0.05' : '5%') : isMath ? '0.00' : '0%'}
                 </span>
               </div>
             </div>
 
-            <div className="mt-3 border-l-2 border-[var(--signal-amber)] bg-[var(--background)]/70 py-1.5 pl-2.5 pr-2">
-              <p className="font-data text-[10.5px] leading-relaxed text-[var(--foreground-muted)]">
-                <strong className="font-semibold text-[var(--signal-amber)]">Conflict K = 0.09</strong>{' '}
-                — flash vs final services figure hedged by 1 desk; belief discounted rather than averaged away.
+            <div className="mt-3 rounded-[8px] border-l-2 border-[var(--signal-amber)] bg-[var(--background)]/75 py-1.5 pl-2.5 pr-2">
+              <p className="text-[11.5px] leading-relaxed text-[var(--foreground-muted)]">
+                <strong className="font-semibold text-[var(--signal-amber)]">
+                  {isMath ? 'Conflict K = 0.09' : 'Minor newsroom tension'}
+                </strong>{' '}
+                — 1 outlet hedged the services inflation figure, so confirmation stays capped rather
+                than averaged away.
               </p>
             </div>
           </div>
 
-          {/* Beat 4: Cryptographic Ed25519 Signed Proof Ledger */}
+          {/* Beat 4: Tamper-Proof Verification Snapshot */}
           <div
             className="border-t border-[var(--border)] pt-4 transition-[opacity,transform] duration-[240ms] ease-[var(--ease-out)] motion-reduce:transition-none"
             style={{
@@ -1003,7 +1011,7 @@ function VerificationStageshowPreview({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-data text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--foreground-subtle)]">
-                Ed25519 verification receipt
+                {isMath ? 'Ed25519 verification receipt' : 'Tamper-proof snapshot'}
               </span>
               <span className="font-data inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--verified-teal)]">
                 {showProof && <CheckIcon size={10} />}
@@ -1012,18 +1020,33 @@ function VerificationStageshowPreview({
             </div>
 
             <div className="font-data mt-2 space-y-1 text-[11px] tabular-nums text-[var(--foreground-muted)]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--foreground-subtle)]">Merkle proof</span>
-                <code className="text-[var(--foreground)]">sha256:4c91e7a0…9b3d</code>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--foreground-subtle)]">Signature</span>
-                <span className="text-[var(--foreground)]">RFC 9162 · Ed25519</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--foreground-subtle)]">Unseen rule</span>
-                <span className="text-[var(--foreground-subtle)]">not_seen_on_wire ≠ false</span>
-              </div>
+              {isMath ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--foreground-subtle)]">Merkle proof</span>
+                    <code className="text-[var(--foreground)]">sha256:4c91e7a0…9b3d</code>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--foreground-subtle)]">Signature</span>
+                    <span className="text-[var(--foreground)]">RFC 9162 · Ed25519</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--foreground-subtle)]">Unseen rule</span>
+                    <span className="text-[var(--foreground-subtle)]">not_seen_on_wire ≠ false</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--foreground-subtle)]">Record integrity</span>
+                    <span className="text-[var(--foreground)]">Cryptographically sealed</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--foreground-subtle)]">Missing coverage</span>
+                    <span className="text-[var(--foreground)]">Marked open, never false</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -6,6 +6,7 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { EvidenceLensProvider } from "@/components/EvidenceLensProvider";
 import { ReactQueryProvider } from "@/components/ReactQueryProvider";
 import { AskProvider } from "@/components/AskProvider";
 import ChunkErrorGuard from "@/components/ChunkErrorGuard";
@@ -253,37 +254,39 @@ export default function RootLayout({
       >
         <ChunkErrorGuard />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <ReactQueryProvider>
-            {/*
-              AskProvider owns the one Ask dialog and the one ⌘K listener, so
-              both work on every route rather than only the four that render
-              FeedPage. See the component for what that was costing.
-            */}
-            <AskProvider>
-              <EditorialPreloader />
-              <SmoothScroll />
-              <EditorialCursor />
-              {/* Skip link — the nav carries editions, topics and Ask, which is
-                  a lot to tab past on every page. */}
-              <a
-                href="#main"
-                className="text-body-sm sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[var(--radius-chip)] focus:bg-[var(--foreground)] focus:px-4 focus:py-2 focus:text-[var(--background)]"
-              >
-                Skip to content
-              </a>
-              <Navbar />
-              {/* Pages set their own max-width — the feed reads at 6xl, articles
-                  and the story page at 3xl for a comfortable measure. A single
-                  7xl wrapper here forced every page to the widest one. */}
-              <main
-                id="main"
-                className="w-full min-w-0 max-w-full flex-grow overflow-x-clip px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-7"
-              >
-                <RouteTransition>{children}</RouteTransition>
-              </main>
-              <Footer />
-            </AskProvider>
-          </ReactQueryProvider>
+          <EvidenceLensProvider>
+            <ReactQueryProvider>
+              {/*
+                AskProvider owns the one Ask dialog and the one ⌘K listener, so
+                both work on every route rather than only the four that render
+                FeedPage. See the component for what that was costing.
+              */}
+              <AskProvider>
+                <EditorialPreloader />
+                <SmoothScroll />
+                <EditorialCursor />
+                {/* Skip link — the nav carries editions, topics and Ask, which is
+                    a lot to tab past on every page. */}
+                <a
+                  href="#main"
+                  className="text-body-sm sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[var(--radius-chip)] focus:bg-[var(--foreground)] focus:px-4 focus:py-2 focus:text-[var(--background)]"
+                >
+                  Skip to content
+                </a>
+                <Navbar />
+                {/* Pages set their own max-width — the feed reads at 6xl, articles
+                    and the story page at 3xl for a comfortable measure. A single
+                    7xl wrapper here forced every page to the widest one. */}
+                <main
+                  id="main"
+                  className="w-full min-w-0 max-w-full flex-grow overflow-x-clip px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-7"
+                >
+                  <RouteTransition>{children}</RouteTransition>
+                </main>
+                <Footer />
+              </AskProvider>
+            </ReactQueryProvider>
+          </EvidenceLensProvider>
         </ThemeProvider>
         <Analytics />
       </body>

@@ -4,6 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import * as React from 'react';
 
+import {
+  EvidenceLensToggle,
+  InfoExplainer,
+  useEvidenceLens,
+} from '@/components/EvidenceLensProvider';
 import { ArrowRight } from '@/components/icons';
 import { GlassSlidingLens } from '@/components/LiquidGlass';
 import SourceLogo from '@/components/SourceLogo';
@@ -586,6 +591,7 @@ function LatencyQuantileRuler({
   confirm: LatencyQuantiles;
   corroborate: LatencyQuantiles;
 }) {
+  const { isMath } = useEvidenceLens();
   const rawMax = Math.max(
     confirm.p90 ?? 0,
     corroborate.p90 ?? 0,
@@ -648,13 +654,31 @@ function LatencyQuantileRuler({
 
   return (
     <div className="border-l-2 border-[var(--foreground)] bg-[var(--surface)]/75 px-4 py-5 dark:bg-[var(--surface)] sm:px-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-display-sm font-display text-[var(--foreground)]">
-          Dimensional Latency Quantile Ruler
+          {isMath ? 'Dimensional Latency Quantile Ruler' : 'How Fast Stories Get Confirmed'}
         </h2>
-        <span className="font-data text-[10.5px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)]">
-          SPEC · P25 / P50 / P75 / P90 LAG
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-data hidden text-[10.5px] uppercase tracking-[0.08em] text-[var(--foreground-subtle)] sm:inline">
+            {isMath ? 'SPEC · P25 / P50 / P75 / P90 LAG' : 'Typical wait · fastest to slowest'}
+          </span>
+          <InfoExplainer
+            label="How confirmation speed is measured"
+            title="Reading confirmation speed"
+            align="right"
+          >
+            <p>
+              Measures how long it takes from the first breaking newsroom until a{' '}
+              <strong>2nd</strong> and <strong>3rd independent newsroom</strong> verify the same
+              story.
+            </p>
+            <p>
+              <strong>Typical wait</strong> is the middle (median) story;{' '}
+              <strong>Slowest 10%</strong> shows how long complex investigations take to get checked.
+            </p>
+          </InfoExplainer>
+          <EvidenceLensToggle size="xs" />
+        </div>
       </div>
       <p className="text-body-sm mt-1 text-[var(--foreground-muted)]">
         Elapsed minutes from the breaking original report to independent 2nd-desk confirmation and
@@ -977,26 +1001,36 @@ function LatencyQuantileRuler({
         </svg>
       </div>
 
-      {/* Dimensional Specification Table closing every variable on the ruler */}
+      {/* Specification Table — human-first in Plain lens, quantile codes in Math lens */}
       <div className="mt-2 overflow-x-auto border-t border-[var(--border-strong)]/60 pt-3">
         <table className="w-full min-w-[440px] text-left">
           <thead>
             <tr className="font-data text-[10px] uppercase tracking-[0.07em] text-[var(--foreground-subtle)]">
-              <th className="pb-1.5 font-semibold">Code</th>
+              {isMath && <th className="pb-1.5 font-semibold">Code</th>}
               <th className="pb-1.5 font-semibold">Milestone</th>
-              <th className="pb-1.5 text-right font-semibold">Sample</th>
-              <th className="pb-1.5 text-right font-semibold">P25</th>
+              <th className="pb-1.5 text-right font-semibold">{isMath ? 'Sample' : 'Stories'}</th>
+              <th className="pb-1.5 text-right font-semibold">{isMath ? 'P25' : 'Fastest 25%'}</th>
               <th className="pb-1.5 text-right font-semibold text-[var(--foreground)]">
-                P50 · Median
+                {isMath ? 'P50 · Median' : 'Typical wait'}
               </th>
-              <th className="pb-1.5 text-right font-semibold">P75</th>
-              <th className="pb-1.5 text-right font-semibold">P90</th>
+              <th className="pb-1.5 text-right font-semibold">{isMath ? 'P75' : 'Slower 25%'}</th>
+              <th className="pb-1.5 text-right font-semibold">{isMath ? 'P90' : 'Slowest 10%'}</th>
             </tr>
           </thead>
           <tbody className="font-data divide-y divide-[var(--border)] text-[11.5px] tabular-nums">
             <tr>
-              <td className="py-1.5 font-semibold text-[var(--signal-amber)]">T_CONF</td>
-              <td className="py-1.5 text-[var(--foreground-muted)]">Confirm (2nd desk)</td>
+              {isMath && <td className="py-1.5 font-semibold text-[var(--signal-amber)]">T_CONF</td>}
+              <td className="py-1.5 font-medium text-[var(--foreground-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  {!isMath && (
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-[var(--signal-amber)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Confirm (2nd desk)</span>
+                </span>
+              </td>
               <td className="py-1.5 text-right text-[var(--foreground-subtle)]">
                 {confirm.sample_size.toLocaleString()}
               </td>
@@ -1014,8 +1048,18 @@ function LatencyQuantileRuler({
               </td>
             </tr>
             <tr>
-              <td className="py-1.5 font-semibold text-[var(--verified-teal)]">T_CORR</td>
-              <td className="py-1.5 text-[var(--foreground-muted)]">Corroborate (3rd desk)</td>
+              {isMath && <td className="py-1.5 font-semibold text-[var(--verified-teal)]">T_CORR</td>}
+              <td className="py-1.5 font-medium text-[var(--foreground-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  {!isMath && (
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-[var(--verified-teal)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Corroborate (3rd desk)</span>
+                </span>
+              </td>
               <td className="py-1.5 text-right text-[var(--foreground-subtle)]">
                 {corroborate.sample_size.toLocaleString()}
               </td>
@@ -1185,6 +1229,7 @@ function RecentPromotionsStrip({
   showAll: boolean;
   onToggleShowAll: () => void;
 }) {
+  const { isMath } = useEvidenceLens();
   const visible = showAll ? transitions : transitions.slice(0, 6);
 
   return (
@@ -1206,7 +1251,7 @@ function RecentPromotionsStrip({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="font-data inline-flex items-center gap-2 text-[11px] text-[var(--foreground-muted)]">
             <span
               className="live-dot"
@@ -1215,6 +1260,7 @@ function RecentPromotionsStrip({
             />
             {transitions.length} logged in window
           </span>
+          <EvidenceLensToggle size="xs" />
           {transitions.length > 6 && (
             <button
               type="button"
@@ -1237,6 +1283,7 @@ function RecentPromotionsStrip({
           {visible.map((ev) => {
             const { fromLabel, toLabel, accentColor } = resolveTransitionAppearance(ev);
             const hasConflict = ev.conflict_k >= 0.05 || ev.event_type === 'dispute_detected';
+            const confirmedPct = Math.round(Math.max(0, Math.min(1, ev.belief)) * 100);
 
             return (
               <li
@@ -1288,7 +1335,7 @@ function RecentPromotionsStrip({
                   </div>
                 </div>
 
-                {/* Epistemic Belief & Conflict Badges */}
+                {/* Agreement & Conflict Badges */}
                 <div className="font-data mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/70 pt-2.5 text-[10.5px] tabular-nums">
                   <span className="rounded-[4px] bg-[var(--surface)] px-1.5 py-0.5 text-[var(--foreground-muted)]">
                     {ev.independent_count} {ev.independent_count === 1 ? 'desk' : 'desks'}
@@ -1304,9 +1351,13 @@ function RecentPromotionsStrip({
                         'color-mix(in srgb, var(--verified-teal) 13%, transparent)',
                       color: 'var(--verified-teal)',
                     }}
-                    title="Subjective Logic belief mass (b)"
+                    title={
+                      isMath
+                        ? 'Subjective Logic belief mass (b)'
+                        : `${confirmedPct}% confirmed across independent newsrooms`
+                    }
                   >
-                    b {ev.belief.toFixed(2)}
+                    {isMath ? `b ${ev.belief.toFixed(2)}` : `${confirmedPct}% confirmed`}
                   </span>
 
                   <span
@@ -1323,10 +1374,19 @@ function RecentPromotionsStrip({
                             color: 'var(--foreground-subtle)',
                           }
                     }
-                    title="Dempster inter-desk conflict mass (K)"
+                    title={
+                      isMath
+                        ? 'Dempster inter-desk conflict mass (K)'
+                        : hasConflict
+                          ? 'Independent desks reported conflicting details'
+                          : 'No conflicting reports between desks'
+                    }
                   >
-                    K {ev.conflict_k.toFixed(2)}
-                    {hasConflict ? ' · conflict' : ''}
+                    {isMath
+                      ? `K ${ev.conflict_k.toFixed(2)}${hasConflict ? ' · conflict' : ''}`
+                      : hasConflict
+                        ? 'Disputed'
+                        : 'Aligned'}
                   </span>
                 </div>
               </li>

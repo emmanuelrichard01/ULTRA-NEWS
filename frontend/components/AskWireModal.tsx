@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AskSparkle } from './AskTrigger';
 import type { AskMode, AskRequest } from './AskProvider';
+import { useEvidenceLens } from './EvidenceLensProvider';
 import { GlassSlidingLens } from './LiquidGlass';
 import ListenButton from './story/ListenButton';
 import VoiceInput from './VoiceInput';
@@ -226,6 +227,7 @@ export default function AskWireModal({
   onClose: () => void;
   request: AskRequest;
 }) {
+  const { isMath } = useEvidenceLens();
   const [query, setQuery] = useState('');
   const [asked, setAsked] = useState('');
   const [scope, setScope] = useState<{ slug: string; title: string } | null>(null);
@@ -976,11 +978,25 @@ export default function AskWireModal({
                 </p>
                 {citePreview.cite.epistemic && (
                   <p className="font-data mt-1 text-[10px] tabular-nums text-[var(--foreground-subtle)]">
-                    b {Math.round(citePreview.cite.epistemic.belief * 100)}% · u{' '}
-                    {Math.round(citePreview.cite.epistemic.uncertainty * 100)}%
-                    {citePreview.cite.epistemic.conflict_k >= 0.25
-                      ? ` · Disputed K ${citePreview.cite.epistemic.conflict_k.toFixed(2)}`
-                      : ''}
+                    {isMath ? (
+                      <>
+                        b {Math.round(citePreview.cite.epistemic.belief * 100)}% · u{' '}
+                        {Math.round(citePreview.cite.epistemic.uncertainty * 100)}%
+                        {citePreview.cite.epistemic.conflict_k >= 0.25
+                          ? ` · Disputed K ${citePreview.cite.epistemic.conflict_k.toFixed(2)}`
+                          : ''}
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[var(--verified-teal)]">
+                          {Math.round(citePreview.cite.epistemic.belief * 100)}% confirmed
+                        </span>
+                        {Math.round(citePreview.cite.epistemic.uncertainty * 100) > 0
+                          ? ` · ${Math.round(citePreview.cite.epistemic.uncertainty * 100)}% open`
+                          : ''}
+                        {citePreview.cite.epistemic.conflict_k >= 0.25 ? ' · Newsrooms disagree' : ''}
+                      </>
+                    )}
                   </p>
                 )}
                 {citePreview.cite.regions && citePreview.cite.regions.length > 0 && (
@@ -1490,9 +1506,9 @@ export default function AskWireModal({
 
               <ol className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-3 sm:gap-5">
                 {[
-                  ['Original origins', 'Syndicated wire reprints collapse to their originating desk.'],
-                  ['Subjective Logic', 'Every answer surfaces consensus (b), uncertainty (u), and conflict (K).'],
-                  ['Inline receipts', 'Every claim links [n] straight to signed story clusters on record.'],
+                  ['Original desks', 'Syndicated wire reprints collapse back to their true originating desk.'],
+                  ['Honest uncertainty', 'See what is confirmed, what is still open, and where newsrooms clash.'],
+                  ['Inline receipts', 'Every sentence links [n] straight to checked stories on record.'],
                 ].map(([title, body], i) => (
                   <li key={title} className="min-w-0">
                     <div className="flex items-baseline gap-2">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useEvidenceLens } from '@/components/EvidenceLensProvider';
 import { CheckIcon, DownloadIcon } from '@/components/icons';
 import {
   BROWSER_API_URL,
@@ -1120,6 +1121,8 @@ export function VerificationReceiptTrigger({
     }
   }, [effectiveReceipt, slug]);
 
+  const { isMath } = useEvidenceLens();
+
   if (!effectiveReceipt && !slug) {
     return null;
   }
@@ -1128,13 +1131,17 @@ export function VerificationReceiptTrigger({
     ? effectiveReceipt.proof_hash.slice(0, 8)
     : null;
 
-  const pillText = hashPrefix
-    ? compact
-      ? `sha256:${hashPrefix}…`
-      : `Proof · sha256:${hashPrefix}…`
+  const pillText = isMath
+    ? hashPrefix
+      ? compact
+        ? `sha256:${hashPrefix}…`
+        : `Proof · sha256:${hashPrefix}…`
+      : compact
+        ? 'Proof'
+        : 'Proof · Verify receipt'
     : compact
-      ? 'Proof'
-      : 'Proof · Verify receipt';
+      ? 'Verified receipt'
+      : 'Tamper-proof receipt';
 
   return (
     <>
@@ -1145,12 +1152,12 @@ export function VerificationReceiptTrigger({
         aria-expanded={open}
         title={
           effectiveReceipt?.proof_hash
-            ? `Inspect Ed25519 + RFC 9162 verification receipt (${effectiveReceipt.proof_hash})`
-            : 'Fetch and verify cryptographic receipt in browser'
+            ? `Inspect tamper-proof verification snapshot (${effectiveReceipt.proof_hash})`
+            : 'Inspect and verify the tamper-proof snapshot for this story'
         }
-        className={`font-data inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] tabular-nums text-[var(--foreground-muted)] transition-[border-color,color,background-color] duration-150 hover:border-[var(--foreground)] hover:text-[var(--foreground)] active:scale-[0.97] motion-reduce:active:scale-100 ${
-          compact ? 'px-2 py-0.5 text-[10.5px]' : 'px-2.5 py-1 text-[11px]'
-        }`}
+        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface-elevated)] tabular-nums text-[var(--foreground-muted)] transition-[border-color,color,background-color] duration-150 hover:border-[var(--foreground)] hover:text-[var(--foreground)] active:scale-[0.97] motion-reduce:active:scale-100 ${
+          isMath ? 'font-data' : 'font-medium'
+        } ${compact ? 'px-2.5 py-0.5 text-[11px]' : 'px-3 py-1 text-[11.5px]'}`}
       >
         <SealIcon size={compact ? 11 : 12} className="text-[var(--verified-teal)]" />
         <span>{pillText}</span>

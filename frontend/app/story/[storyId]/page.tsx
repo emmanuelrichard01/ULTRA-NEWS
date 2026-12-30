@@ -17,7 +17,8 @@ import CorrectionHistory from '@/components/story/CorrectionHistory';
 import { StoryAudioProvider } from '@/components/story/StoryAudioPlayer';
 import IntelligenceBrief from '@/components/IntelligenceBrief';
 import StickyStoryNav from '@/components/StickyStoryNav';
-import StoryRail, { type RailSection } from '@/components/story/StoryRail';
+import StoryDeck, { type StoryDeckTabSpec } from '@/components/story/StoryDeck';
+import StoryRail, { type RailDeckItem } from '@/components/story/StoryRail';
 import StoryGlanceMobile from '@/components/story/StoryGlanceMobile';
 import { StorylineBanner } from '@/components/story/StorylineBanner';
 import { KeyFacts, StoryUnfolding } from '@/components/story/BriefSections';
@@ -262,28 +263,128 @@ export default async function StoryPage({ params }: StoryPageProps) {
   );
   const showFraming = hasFramingMatrix || hasComparisonContent || outletGroups.length >= 2;
 
-  const sections: RailSection[] = [
-    { id: 'brief', label: brief?.synthesis_type === 'llm' ? 'The Brief' : 'Lead reporting' },
-    ...(story.epistemic ? [{ id: 'epistemic', label: 'Epistemic consensus' }] : []),
-    ...(keyFacts.length > 0 ? [{ id: 'facts', label: 'Key facts' }] : []),
-    ...(unfolding.length >= 2 ? [{ id: 'unfolding', label: 'How it unfolded' }] : []),
-    ...(showCascade ? [{ id: 'cascade', label: 'Information cascade' }] : []),
-    ...(claims.length > 0 ? [{ id: 'claims', label: 'Claim ledger' }] : []),
-    ...(showConstellation
+  const disputedClaimCount = claims.filter((c) => {
+    const st = c.expanded_status || c.status;
+    return st === 'disputed' || st === 'contradicted';
+  }).length;
+
+  const deckTabs: StoryDeckTabSpec[] = [
+    {
+      id: 'facts',
+      label: 'Facts & Timeline',
+      shortLabel: 'Timeline',
+      badge: keyFacts.length > 0 ? `${keyFacts.length} facts` : `${articles.length}`,
+      teaser:
+        keyFacts.length > 0
+          ? `Review ${keyFacts.length} key facts and how the timeline unfolded`
+          : 'Trace how this story broke and spread across newsrooms',
+      content: (
+        <div className="space-y-8">
+          <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
+          <StoryUnfolding timeline={unfolding} />
+          <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+5.5rem)]">
+            <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
+          </div>
+          {outletGroups.length >= 2 && (
+            <div id="cadence" className="scroll-mt-[calc(var(--header-h)+5.5rem)]">
+              <CoverageCadence articles={articles} />
+            </div>
+          )}
+        </div>
+      ),
+    },
+    ...(claims.length > 0 || showCascade
       ? [
           {
-            id: 'constellation',
-            label: hasMatrix ? 'Global reach & stance' : 'Global reach',
+            id: 'claims' as const,
+            label: 'Claims & Proof',
+            shortLabel: 'Claims',
+            badge:
+              disputedClaimCount > 0
+                ? `${disputedClaimCount} disputed`
+                : claims.length > 0
+                  ? `${claims.length}`
+                  : 'Lineage',
+            alertBadge: disputedClaimCount > 0,
+            teaser:
+              disputedClaimCount > 0
+                ? `Inspect ${disputedClaimCount} disputed ${disputedClaimCount === 1 ? 'claim' : 'claims'} and trace original sources`
+                : claims.length > 0
+                  ? `Check ${claims.length} individual claims and see who broke this vs. who copied the wire`
+                  : 'Trace who broke this story first vs. syndicated wire copies',
+            content: (
+              <div className="space-y-8">
+                <ClaimLedger claims={claims} />
+                {showCascade && (
+                  <CascadeLineageGraph
+                    cascade={story.cascade}
+                    articles={articles}
+                    storyTitle={story.title}
+                  />
+                )}
+              </div>
+            ),
           },
         ]
       : []),
-    { id: 'corroboration', label: 'Corroboration timeline' },
-    ...(outletGroups.length >= 2 ? [{ id: 'cadence', label: 'Pickup pattern' }] : []),
-    ...(showFraming ? [{ id: 'framing', label: 'Framing & omissions' }] : []),
-    { id: 'sources', label: 'Every source' },
-    { id: 'methodology', label: story.corrections?.length ? 'Corrections & method' : 'Methodology' },
-    ...(related.length > 0 ? [{ id: 'related', label: 'Related coverage' }] : []),
+    ...(showFraming || showConstellation
+      ? [
+          {
+            id: 'framing' as const,
+            label: 'How Outlets Differ',
+            shortLabel: 'Framing',
+            badge: outletGroups.length >= 2 ? `${outletGroups.length} desks` : null,
+            teaser: `Compare headlines, wording, and omissions across ${Math.max(outletGroups.length, story.independent_count)} newsrooms`,
+            content: (
+              <div className="space-y-8">
+                {showFraming && (
+                  <FramingOmissionMatrix
+                    matrix={story.framing_matrix}
+                    comparison={comparison}
+                    articles={articles}
+                  />
+                )}
+                {showConstellation && (
+                  <EvidenceConstellation
+                    articles={articles}
+                    claims={claims}
+                    comparison={comparison}
+                  />
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
+    {
+      id: 'sources',
+      label: 'All Sources',
+      shortLabel: 'Sources',
+      badge: `${articles.length}`,
+      teaser: `Read all ${articles.length} original ${articles.length === 1 ? 'article' : 'articles'} and audit methodology`,
+      content: (
+        <div className="space-y-8">
+          <div id="sources" className="scroll-mt-[calc(var(--header-h)+5.5rem)]">
+            <SourceLedger articles={articles} />
+          </div>
+          <CorrectionHistory
+            corrections={story.corrections}
+            methodologyVersion={story.methodology_version}
+            coverageHealth={story.coverage_health}
+            evidenceStrength={story.evidence_strength}
+            freshness={story.freshness}
+          />
+        </div>
+      ),
+    },
   ];
+
+  const deckItems: RailDeckItem[] = deckTabs.map((t) => ({
+    id: t.id,
+    label: t.label,
+    badge: t.badge,
+    alertBadge: t.alertBadge,
+  }));
 
   const listenText = [
     story.title + '.',
@@ -314,7 +415,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
         )}
         <StickyStoryNav title={story.title} sourceCount={story.independent_count} slug={story.slug} />
 
-        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:gap-16">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_18rem] xl:gap-16">
           <article className="min-w-0 max-w-3xl">
             <StoryMasthead
               story={enrichedStory}
@@ -331,10 +432,12 @@ export default async function StoryPage({ params }: StoryPageProps) {
             />
             <StoryGlanceMobile
               independentCount={story.independent_count}
+              originalReportingCount={story.original_reporting_count}
               articleCount={story.source_count}
               firstSeenAt={story.first_seen_at}
               lastUpdatedAt={story.last_updated_at}
               brokenBy={brokenBy?.name}
+              epistemic={story.epistemic}
             />
             {story.storyline && (
               <StorylineBanner
@@ -343,10 +446,9 @@ export default async function StoryPage({ params }: StoryPageProps) {
               />
             )}
 
-            {/* Calm, Scannable Forensic Dossier Flow */}
-            <div className="mt-10 space-y-12 sm:mt-12 sm:space-y-14">
-              {/* The Brief & Subjective Logic Epistemic Briefing */}
-              <Reveal immediate as="div" className="space-y-4">
+            {/* Fast 20-Second Payoff + Interactive 4-Tab Investigation Deck */}
+            <div className="mt-8 space-y-8 sm:mt-10 sm:space-y-10">
+              <Reveal immediate as="div" className="space-y-5">
                 <div id="brief" className="scroll-mt-[calc(var(--header-h)+4rem)]">
                   <IntelligenceBrief
                     aiSummary={story.ai_summary}
@@ -362,73 +464,25 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 {story.epistemic && (
                   <div
                     id="epistemic"
-                    className="scroll-mt-[calc(var(--header-h)+4rem)] pt-2"
+                    className="scroll-mt-[calc(var(--header-h)+4rem)]"
                   >
                     <EpistemicGauge opinion={story.epistemic} variant="dossier" />
                   </div>
                 )}
-                <KeyFacts facts={keyFacts} independentCount={story.independent_count} />
-                <StoryUnfolding timeline={unfolding} />
               </Reveal>
 
-              {/* Primary Reporting Provenance & Lineage, Claim Ledger, and Global Reach / Stance Matrix */}
-              {(showCascade || claims.length > 0 || showConstellation) && (
-                <Reveal as="div" className="space-y-6">
-                  {showCascade && (
-                    <CascadeLineageGraph
-                      cascade={story.cascade}
-                      articles={articles}
-                      storyTitle={story.title}
-                    />
-                  )}
-                  <ClaimLedger claims={claims} />
-                  {showConstellation && (
-                    <EvidenceConstellation
-                      articles={articles}
-                      claims={claims}
-                      comparison={comparison}
-                    />
-                  )}
-                </Reveal>
-              )}
+              <StoryDeck
+                slug={story.slug}
+                title={story.title}
+                tabs={deckTabs}
+                hasDiscrepancies={Boolean(brief?.discrepancies?.length)}
+                hasOpenQuestions={Boolean(brief?.open_questions?.length)}
+                outletCount={story.independent_count}
+              />
 
-              {/* Reporting Timeline & Cadence */}
-              <Reveal as="div" className="space-y-4">
-                <div id="corroboration" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-                  <CorroborationTimeline articles={articles} eventTimeline={dualEventTimeline} />
-                </div>
-                <div id="cadence" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-                  <CoverageCadence articles={articles} />
-                </div>
-              </Reveal>
-
-              {/* Unified Cross-Newsroom Framing, Omission & Regional Split Matrix */}
-              {showFraming && (
-                <Reveal as="div">
-                  <FramingOmissionMatrix
-                    matrix={story.framing_matrix}
-                    comparison={comparison}
-                    articles={articles}
-                  />
-                </Reveal>
-              )}
-
-              {/* Source Ledger, Corrections & Related Coverage */}
-              <Reveal as="div" className="space-y-4">
-                <div id="sources" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-                  <SourceLedger articles={articles} />
-                </div>
-                <CorrectionHistory
-                  corrections={story.corrections}
-                  methodologyVersion={story.methodology_version}
-                  coverageHealth={story.coverage_health}
-                  evidenceStrength={story.evidence_strength}
-                  freshness={story.freshness}
-                />
-                <div id="related" className="scroll-mt-[calc(var(--header-h)+4rem)]">
-                  <RelatedStories stories={related} />
-                </div>
-              </Reveal>
+              <div id="related" className="scroll-mt-[calc(var(--header-h)+4rem)]">
+                <RelatedStories stories={related} />
+              </div>
             </div>
           </article>
 
@@ -443,7 +497,7 @@ export default async function StoryPage({ params }: StoryPageProps) {
                 firstSeenAt={story.first_seen_at}
                 lastUpdatedAt={story.last_updated_at}
                 brokenBy={brokenBy?.name}
-                sections={sections}
+                deckItems={deckItems}
                 listenText={listenText}
                 story={enrichedStory}
               />
