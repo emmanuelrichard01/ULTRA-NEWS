@@ -1,102 +1,169 @@
 "use client";
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useInView } from 'react-intersection-observer';
 
 import { ArrowRight } from '@/components/icons';
+import { BROWSER_API_URL } from '@/lib/api';
+import type { PaginatedResponse, SourceInfo, StoryDetail } from '@/lib/types';
 import {
   GLOBE_REGIONS,
-  registerUltraWireGlobe,
-  type GlobeBureau,
-  type GlobeMode,
-  type GlobeTelemetryDetail,
+  buildGlobePayload,
+  fallbackPayload,
+  isDaylightAt,
+  type GlobeDesk,
+  type GlobePayload,
   type RegionId,
-} from '@/lib/asciiGlobeElement';
+} from '@/lib/wireGlobe/data';
+import {
+  registerWireGlobe,
+  type DeskHoverDetail,
+  type GlobeStateDetail,
+  type WireGlobeElement,
+} from '@/lib/wireGlobe/element';
 
-interface UltraWireGlobeHTMLElement extends HTMLElement {
-  focusRegion: (region: RegionId) => void;
-  triggerPulse: (color?: 'teal' | 'amber') => void;
+/** How long each corroborated story holds the globe before the next one. */
+const STORY_DWELL_MS = 8000;
+/** Quiet period after the reader touches the globe before autoplay resumes. */
+const INTERACTION_HOLD_MS = 9000;
+
+async function getJson<T>(url: string, signal: AbortSignal): Promise<T | null> {
+  try {
+    const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
 }
 
-function formatCoord(val: number, pos: string, neg: string): string {
-  const dir = val >= 0 ? pos : neg;
-  return `${Math.abs(val).toFixed(1).padStart(4, '0')}°${dir}`;
+async function loadPayload(signal: AbortSignal): Promise<GlobePayload | null> {
+  const [sources, momentum, significant] = await Promise.all([
+    getJson<SourceInfo[]>(`${BROWSER_API_URL}/api/v1/sources`, signal),
+    getJson<PaginatedResponse<StoryDetail>>(
+      `${BROWSER_API_URL}/api/v1/stories?min_sources=2&sort=momentum&limit=40`,
+      signal,
+    ),
+    getJson<PaginatedResponse<StoryDetail>>(
+      `${BROWSER_API_URL}/api/v1/stories?min_sources=3&sort=significance&limit=30`,
+      signal,
+    ),
+  ]);
+  if (!sources?.length) return null;
+  return buildGlobePayload(sources, [...(momentum?.items ?? []), ...(significant?.items ?? [])]);
+}
+
+function localClock(tz: string, now: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(now);
+  } catch {
+    return '';
+  }
+}
+
+function joinNatural(items: string[]): string {
+  if (items.length <= 1) return items.join('');
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** Wall clock that ticks on the minute. Null until mounted, so the statically
+ *  rendered footer never disagrees with the client about the time. */
+function useMinuteClock(): Date | null {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setNow(new Date());
+      timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, []);
+  return now;
+}
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const q = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduced(q.matches);
+    sync();
+    q.addEventListener('change', sync);
+    return () => q.removeEventListener('change', sync);
+  }, []);
+  return reduced;
 }
 
 /**
- * FooterWireGlobe — borderless 3D sphere-projected ASCII Wire Observatory.
+ * FooterWireGlobe: the Wire Observatory.
  *
- * Floats directly on the matte darkroom footer ground so the 3D sphere itself
- * carries the focal weight without boxed chrome, corner crosshairs, or glow.
+ * Shows a live ASCII Earth lit by the real sun, with every monitored newsroom
+ * city on it. It replays today's corroborated stories as routes from the desk
+ * that reported first to the desks that followed. Readers can drag, zoom,
+ * hover a city for its newsrooms and local time, or step through the stories.
  */
 export default function FooterWireGlobe() {
   const hostRef = useRef<HTMLDivElement>(null);
-  const globeRef = useRef<UltraWireGlobeHTMLElement | null>(null);
+  const globeRef = useRef<WireGlobeElement | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const { ref: inViewRef, inView } = useInView({ rootMargin: '320px 0px' });
+  const [payload, setPayload] = useState<GlobePayload>(() => fallbackPayload());
+  const [live, setLive] = useState(false);
+  const [activeStory, setActiveStory] = useState<number | null>(null);
   const [activeRegion, setActiveRegion] = useState<RegionId>('global');
-  const [mode, setMode] = useState<GlobeMode>('editorial');
+  const [hoverDesk, setHoverDesk] = useState<GlobeDesk | null>(null);
   const [paused, setPaused] = useState(false);
-  const [telemetry, setTelemetry] = useState<{
-    lat: number;
-    lon: number;
-    hoveredBureau: GlobeBureau | null;
-    dragging: boolean;
-  }>({
-    lat: 18.0,
-    lon: 14.0,
-    hoveredBureau: null,
-    dragging: false,
-  });
+  const [pointerInside, setPointerInside] = useState(false);
+  const [interactionHold, setInteractionHold] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const now = useMinuteClock();
 
+  // Mount the custom element once.
   useEffect(() => {
-    registerUltraWireGlobe();
-    const container = hostRef.current;
-    if (!container) return;
-
-    const el = document.createElement('ultra-wire-globe') as UltraWireGlobeHTMLElement;
-    el.setAttribute('mode', 'editorial');
-    el.setAttribute('region', 'global');
-    el.style.width = '100%';
-    el.style.height = '100%';
-    el.style.display = 'block';
-
-    const onTelemetry = (e: Event) => {
-      const detail = (e as CustomEvent<GlobeTelemetryDetail>).detail;
-      if (!detail) return;
-      setTelemetry({
-        lat: detail.lat,
-        lon: detail.lon,
-        hoveredBureau: detail.hoveredBureau,
-        dragging: detail.dragging,
-      });
-    };
-
-    const onBureauSelect = (e: Event) => {
-      const bureau = (e as CustomEvent<GlobeBureau>).detail;
-      if (bureau?.region) {
-        setActiveRegion(bureau.region);
-      }
-    };
-
-    el.addEventListener('globe-telemetry', onTelemetry);
-    el.addEventListener('bureau-select', onBureauSelect);
-
-    container.replaceChildren(el);
+    registerWireGlobe();
+    const host = hostRef.current;
+    if (!host) return;
+    const el = document.createElement('ultra-wire-globe') as WireGlobeElement;
+    el.style.cssText = 'display:block;width:100%;height:100%';
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-roledescription', 'interactive globe');
+    el.setAttribute('aria-describedby', 'wire-globe-help');
+    host.replaceChildren(el);
     globeRef.current = el;
-
     return () => {
-      el.removeEventListener('globe-telemetry', onTelemetry);
-      el.removeEventListener('bureau-select', onBureauSelect);
       globeRef.current = null;
-      container.replaceChildren();
+      host.replaceChildren();
     };
   }, []);
 
+  // Fetch live desks and routes the first time the footer nears the viewport.
+  const fetched = useRef(false);
   useEffect(() => {
-    const el = globeRef.current;
-    if (!el) return;
-    el.setAttribute('mode', mode);
-  }, [mode]);
+    if (!inView || fetched.current) return;
+    fetched.current = true;
+    const controller = new AbortController();
+    loadPayload(controller.signal).then((next) => {
+      if (!next) return;
+      setPayload(next);
+      setLive(true);
+      setActiveStory(next.stories.length ? 0 : null);
+    });
+    return () => controller.abort();
+  }, [inView]);
+
+  useEffect(() => {
+    globeRef.current?.setData(payload.desks, payload.stories);
+  }, [payload]);
+
+  useEffect(() => {
+    globeRef.current?.setActiveStory(activeStory, true);
+  }, [activeStory]);
 
   useEffect(() => {
     const el = globeRef.current;
@@ -105,80 +172,138 @@ export default function FooterWireGlobe() {
     else el.removeAttribute('paused');
   }, [paused]);
 
-  const handleSelectRegion = useCallback((regionId: RegionId) => {
-    setActiveRegion(regionId);
-    globeRef.current?.focusRegion(regionId);
+  const storyCount = payload.stories.length;
+  const stepStory = useCallback(
+    (dir: 1 | -1) => {
+      if (!storyCount) return;
+      setActiveStory((prev) => {
+        const base = prev ?? (dir === 1 ? -1 : 0);
+        return (base + dir + storyCount) % storyCount;
+      });
+    },
+    [storyCount],
+  );
+
+  const holdAutoplay = useCallback(() => {
+    setInteractionHold(true);
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => setInteractionHold(false), INTERACTION_HOLD_MS);
+  }, []);
+  useEffect(() => () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
   }, []);
 
-  const handleToggleMode = useCallback(() => {
-    setMode((prev) => (prev === 'editorial' ? 'wireframe' : 'editorial'));
-  }, []);
+  // Wire element events into React.
+  useEffect(() => {
+    const el = globeRef.current;
+    if (!el) return;
+    const onHover = (e: Event) => {
+      const { desk, x, y } = (e as CustomEvent<DeskHoverDetail>).detail;
+      setHoverDesk((prev) => (prev?.id === desk?.id ? prev : desk));
+      const card = cardRef.current;
+      const stage = stageRef.current;
+      if (!card || !stage || !desk) return;
+      const cardW = card.offsetWidth || 220;
+      const cardH = card.offsetHeight || 96;
+      const maxX = stage.clientWidth - cardW - 4;
+      let left = x + 16;
+      if (left > maxX) left = x - cardW - 16;
+      const top = Math.max(4, Math.min(stage.clientHeight - cardH - 4, y - cardH / 2));
+      card.style.transform = `translate3d(${Math.max(4, left).toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+    };
+    const onState = (e: Event) => setDragging((e as CustomEvent<GlobeStateDetail>).detail.dragging);
+    const onSelect = (e: Event) => {
+      const desk = (e as CustomEvent<GlobeDesk>).detail;
+      setActiveRegion(desk.region);
+      holdAutoplay();
+      // Jump to a story this desk took part in, if there is one.
+      const idx = payload.stories.findIndex((s) => s.deskIds.includes(desk.id));
+      if (idx >= 0) {
+        setActiveStory(idx);
+      }
+    };
+    const onNext = () => {
+      holdAutoplay();
+      stepStory(1);
+    };
+    el.addEventListener('desk-hover', onHover);
+    el.addEventListener('globe-state', onState);
+    el.addEventListener('desk-select', onSelect);
+    el.addEventListener('globe-interact', holdAutoplay);
+    el.addEventListener('globe-next', onNext);
+    return () => {
+      el.removeEventListener('desk-hover', onHover);
+      el.removeEventListener('globe-state', onState);
+      el.removeEventListener('desk-select', onSelect);
+      el.removeEventListener('globe-interact', holdAutoplay);
+      el.removeEventListener('globe-next', onNext);
+    };
+  }, [payload.stories, holdAutoplay, stepStory]);
 
-  const currentRegion =
-    GLOBE_REGIONS.find((r) => r.id === activeRegion) ?? GLOBE_REGIONS[0];
-  const hubLabel =
-    currentRegion.id === 'global'
-      ? '103 live feeds · 95 desks · 34 jurisdictions'
-      : currentRegion.hub;
-  const briefingHref =
-    currentRegion.briefingRegion === 'global'
-      ? '/briefing'
-      : `/briefing/${currentRegion.briefingRegion}`;
+  const handleRegion = useCallback(
+    (id: RegionId) => {
+      setActiveRegion(id);
+      holdAutoplay();
+      globeRef.current?.focusRegion(id);
+    },
+    [holdAutoplay],
+  );
+
+  const deskById = useMemo(() => new Map(payload.desks.map((d) => [d.id, d])), [payload.desks]);
+  const story = activeStory !== null ? payload.stories[activeStory] : null;
+  const storyCities = story
+    ? story.deskIds.map((id) => deskById.get(id)?.city).filter((c): c is string => Boolean(c))
+    : [];
+
+  const nightRegions = GLOBE_REGIONS.filter(
+    (r) => now !== null && r.id !== 'global' && !isDaylightAt(r.lat, r.lon, now),
+  ).map((r) => r.label);
+  const utc = now
+    ? `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`
+    : null;
+
+  const autoplay = storyCount > 1 && !reducedMotion && !paused;
+  const holding = pointerInside || interactionHold || !inView;
+  const region = GLOBE_REGIONS.find((r) => r.id === activeRegion) ?? GLOBE_REGIONS[0];
+  const briefingHref = region.briefingRegion === 'global' ? '/briefing' : `/briefing/${region.briefingRegion}`;
+
+  const globeLabel = `Globe of ${payload.newsrooms} monitored newsrooms${utc ? `, lit by the sun as of ${utc} UTC` : ''}${
+    story
+      ? `. Showing how “${story.title}” spread from ${storyCities[0]} to ${joinNatural(storyCities.slice(1))}.`
+      : '.'
+  }`;
+  useEffect(() => {
+    globeRef.current?.setAttribute('aria-label', globeLabel);
+  }, [globeLabel]);
+
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      inViewRef(node);
+    },
+    [inViewRef],
+  );
 
   return (
-    <div className="w-full min-w-0">
-      {/* Quiet top telemetry line — flat, borderless, tabular */}
-      <div className="flex items-center justify-between gap-3 pb-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[12px] font-medium text-[#f4f5f7]/88">
-            {telemetry.hoveredBureau ? (
-              <>
-                <span>{telemetry.hoveredBureau.city}</span>
-                <span className="mx-1.5 text-[#f4f5f7]/35">·</span>
-                <span className="font-normal text-[#f4f5f7]/62">
-                  {telemetry.hoveredBureau.outlets}
-                </span>
-              </>
-            ) : (
-              <>
-                <span>Global Wire Observatory</span>
-                <span className="mx-1.5 hidden text-[#f4f5f7]/35 sm:inline">·</span>
-                <span className="hidden font-normal text-[#f4f5f7]/55 sm:inline">
-                  {hubLabel}
-                </span>
-              </>
+    <div ref={setRefs} className="w-full min-w-0">
+      <div className="flex items-baseline justify-between gap-3 pb-1">
+        <p className="min-w-0 truncate text-[12.5px] text-[#f4f5f7]/62">
+          <span className="text-[#f4f5f7]/90 tabular-nums">{payload.newsrooms}</span> newsrooms in{' '}
+          <span className="text-[#f4f5f7]/90 tabular-nums">{payload.countries}</span> countries
+          {!live && <span className="sr-only"> (cached snapshot)</span>}
+        </p>
+        <div className="flex shrink-0 items-center gap-3">
+          <p className="font-data text-[11px] tabular-nums text-[#f4f5f7]/50">
+            {now && <time dateTime={now.toISOString()}>{utc} UTC</time>}
+            {nightRegions.length > 0 && (
+              <span className="hidden md:inline"> · night over {joinNatural(nightRegions)}</span>
             )}
           </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <span
-            className="font-data hidden text-[11px] tabular-nums text-[#f4f5f7]/48 sm:inline"
-            aria-hidden="true"
-          >
-            {formatCoord(telemetry.lat, 'N', 'S')} {formatCoord(telemetry.lon, 'E', 'W')}
-          </span>
-
-          <button
-            type="button"
-            onClick={handleToggleMode}
-            aria-pressed={mode === 'wireframe'}
-            aria-label={mode === 'editorial' ? 'Switch globe to wireframe grid' : 'Switch globe to shaded continents'}
-            className="font-data inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 px-2.5 text-[11px] text-[#f4f5f7]/72 transition-[border-color,color,background-color] duration-150 hover:border-white/28 hover:text-[#f4f5f7]"
-          >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
-            </svg>
-            <span>{mode === 'editorial' ? 'Grid' : 'Globe'}</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
             aria-pressed={paused}
-            aria-label={paused ? 'Resume globe rotation' : 'Pause globe rotation'}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/12 text-[#f4f5f7]/72 transition-[border-color,color,background-color] duration-150 hover:border-white/28 hover:text-[#f4f5f7]"
+            aria-label={paused ? 'Resume globe motion' : 'Pause globe motion'}
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/12 text-[#f4f5f7]/70 transition-[border-color,color] duration-150 hover:border-white/30 hover:text-[#f4f5f7]"
           >
             {paused ? (
               <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -194,54 +319,155 @@ export default function FooterWireGlobe() {
         </div>
       </div>
 
-      {/* Borderless floating 3D ASCII Earth stage */}
       <div
-        className="relative h-[288px] w-full sm:h-[332px]"
+        ref={stageRef}
+        className="relative h-[300px] w-full sm:h-[360px] lg:h-[380px]"
+        onPointerEnter={() => setPointerInside(true)}
+        onPointerLeave={() => setPointerInside(false)}
         data-cursor="inspect"
         data-cursor-interactive="true"
-        data-cursor-label={telemetry.dragging ? 'Orbiting' : 'Drag to rotate'}
+        data-cursor-label={dragging ? 'Orbiting' : hoverDesk ? hoverDesk.city : 'Drag to rotate'}
       >
+        <div ref={hostRef} className="h-full w-full" />
+        <p id="wire-globe-help" className="sr-only">
+          Drag to rotate. Arrow keys rotate, plus and minus zoom, zero resets, Enter shows the next story.
+          Double-click a point to zoom in.
+        </p>
+
         <div
-          ref={hostRef}
-          role="img"
-          aria-label={`Interactive 3D ASCII globe centered on ${currentRegion.label} (${hubLabel}). Drag to rotate or choose a region below.`}
-          className="h-full w-full"
-        />
+          ref={cardRef}
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-0 top-0 w-[232px] rounded-xl border border-white/10 bg-[#16171a]/95 px-3.5 py-3 transition-opacity duration-150 ease-[var(--ease-out)] ${
+            hoverDesk ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          {hoverDesk && (
+            <>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="truncate text-[13.5px] font-medium text-[#f4f5f7]">{hoverDesk.city}</p>
+                <p className="font-data shrink-0 text-[11px] tabular-nums text-[#f4f5f7]/60">
+                  {now && localClock(hoverDesk.tz, now)}{' '}
+                  {now && (isDaylightAt(hoverDesk.lat, hoverDesk.lon, now) ? 'day' : 'night')}
+                </p>
+              </div>
+              <p className="mt-0.5 truncate text-[12px] text-[#f4f5f7]/55">
+                {joinNatural(hoverDesk.countries)}
+              </p>
+              <p className="mt-2 text-[12px] leading-snug text-[#f4f5f7]/80">
+                {hoverDesk.newsrooms} {hoverDesk.newsrooms === 1 ? 'newsroom' : 'newsrooms'}
+                {hoverDesk.outlets.length > 0 && (
+                  <span className="text-[#f4f5f7]/55">
+                    {' · '}
+                    {hoverDesk.outlets.slice(0, 3).join(', ')}
+                    {hoverDesk.outlets.length > 3 ? ` +${hoverDesk.outlets.length - 3}` : ''}
+                  </span>
+                )}
+              </p>
+              {hoverDesk.unhealthy > 0 && (
+                <p className="mt-1.5 text-[11.5px] text-[var(--signal-amber)]">
+                  {hoverDesk.unhealthy} {hoverDesk.unhealthy === 1 ? 'feed' : 'feeds'} delayed
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Clean typographic region focus bar + contextual briefing link */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-t border-white/10 pt-3">
-        <div
-          role="group"
-          aria-label="Focus globe on region"
-          className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
-        >
-          {GLOBE_REGIONS.map((region) => {
-            const isSelected = activeRegion === region.id;
+      {/* Story replay: which desks carried which story, in order. */}
+      <div className="flex min-h-[64px] items-start gap-3 border-t border-white/10 pt-3">
+        {storyCount > 0 && story ? (
+          <>
+            <div className="flex shrink-0 items-center gap-1 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  holdAutoplay();
+                  stepStory(-1);
+                }}
+                aria-label="Previous story"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#f4f5f7]/60 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#f4f5f7]"
+              >
+                <ArrowRight size={13} className="rotate-180" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  holdAutoplay();
+                  stepStory(1);
+                }}
+                aria-label="Next story"
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#f4f5f7]/60 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#f4f5f7]"
+              >
+                <ArrowRight size={13} />
+              </button>
+            </div>
+            <div className="min-w-0 flex-1" key={story.slug}>
+              <Link
+                href={`/story/${story.slug}`}
+                data-cursor="read"
+                className="wire-globe-caption line-clamp-2 text-[14px] font-medium leading-snug text-[#f4f5f7]/92 transition-colors duration-150 hover:text-white"
+              >
+                {story.title}
+              </Link>
+              <p className="wire-globe-caption mt-1 truncate text-[12px] text-[#f4f5f7]/55">
+                <span className="text-[var(--signal-amber)]">{storyCities[0]}</span> first, then{' '}
+                {joinNatural(storyCities.slice(1))}
+                <span className="text-[#f4f5f7]/40"> · {story.independent} independent outlets</span>
+              </p>
+            </div>
+            <span className="font-data shrink-0 pt-1 text-[11px] tabular-nums text-[#f4f5f7]/40">
+              {(activeStory ?? 0) + 1}/{storyCount}
+            </span>
+          </>
+        ) : (
+          <p className="pt-0.5 text-[12.5px] leading-relaxed text-[#f4f5f7]/55">
+            Drag the globe, double-click to zoom, or hover a city to see its newsrooms and local time.
+          </p>
+        )}
+      </div>
+
+      {/* Dwell timer. Its animationend advances the replay, so pausing it pauses autoplay. */}
+      <div className="mt-2.5 h-px w-full overflow-hidden bg-white/[0.08]" aria-hidden="true">
+        {autoplay && story && (
+          <div
+            key={`${story.slug}-${activeStory}`}
+            className="wire-globe-dwell h-full w-full origin-left bg-[#f4f5f7]/45"
+            style={{
+              animationDuration: `${STORY_DWELL_MS}ms`,
+              animationPlayState: holding ? 'paused' : 'running',
+            }}
+            onAnimationEnd={() => stepStory(1)}
+          />
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+        <div role="group" aria-label="Focus globe on region" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          {GLOBE_REGIONS.map((r) => {
+            const selected = activeRegion === r.id;
             return (
               <button
-                key={region.id}
+                key={r.id}
                 type="button"
-                onClick={() => handleSelectRegion(region.id)}
-                aria-pressed={isSelected}
+                onClick={() => handleRegion(r.id)}
+                aria-pressed={selected}
                 className={`relative shrink-0 cursor-pointer pb-1 text-[12px] transition-colors duration-150 ${
-                  isSelected
+                  selected
                     ? 'font-medium text-[#f4f5f7] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#f4f5f7]'
                     : 'text-[#f4f5f7]/55 hover:text-[#f4f5f7]/88'
                 }`}
               >
-                {region.label}
+                {r.label}
               </button>
             );
           })}
         </div>
-
         <Link
           href={briefingHref}
           data-cursor="read"
           className="group inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-[#f4f5f7]/82 transition-colors hover:text-[#f4f5f7]"
         >
-          <span>{currentRegion.label} briefing</span>
+          <span>{region.label} briefing</span>
           <ArrowRight size={12} className="nudge-arrow" />
         </Link>
       </div>

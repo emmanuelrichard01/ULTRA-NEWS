@@ -8,10 +8,11 @@ import { FooterBackToTop, FooterCommandCard } from './FooterActions';
 import FooterWireGlobe from './FooterWireGlobe';
 
 /**
- * Editorial darkroom footer and 3D Global Wire Observatory.
+ * Editorial darkroom footer and the live Wire Observatory.
  *
- * Distilled into three calm architectural bands on matte darkroom ink (`#0d0e10`):
- *   1. Identity, direct Wire Room / MCP 5.1.0 access, and the floating 3D ASCII Earth.
+ * Three calm bands on matte darkroom ink (`#0d0e10`):
+ *   1. Identity, Wire Room / MCP access, and the observatory: a sunlit ASCII
+ *      Earth that replays today's corroborated stories desk by desk.
  *   2. Balanced 4-column directory (Editions, Beats, Transparency, Open Protocol).
  *   3. Inline corroboration scale and honest epistemic colophon.
  */

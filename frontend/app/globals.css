@@ -2058,9 +2058,39 @@ html[data-intro='exiting'] .editorial-preloader,
 }
 
 /* --------------------------------------------
+   Footer Wire Observatory — story dwell timer and caption swap
+   -------------------------------------------- */
+.wire-globe-dwell {
+  animation-name: wire-globe-dwell;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes wire-globe-dwell {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.wire-globe-caption {
+  animation: fade-in-up 420ms var(--ease-reveal) both;
+}
+
+.wire-globe-caption + .wire-globe-caption {
+  animation-delay: 60ms;
+}
+
+/* --------------------------------------------
    Reduced motion — non-vestibular, gentle opacity/color state changes
    -------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+  .wire-globe-caption {
+    animation: none;
+  }
+
   :root {
     --duration-fast: 120ms;
     --duration-normal: 120ms;
