@@ -1940,8 +1940,8 @@ SOURCES = [
         "source_role": 'regional_newsroom',
     },
     {
-        "name": 'Haaretz',
-        "url": 'https://www.haaretz.com/srv/haaretz-latest-headlines',
+        "name": 'The Jerusalem Post',
+        "url": 'https://www.jpost.com/rss/rssfeedsfrontpage.aspx',
         "scraper_type": 'rss',
         "source_type": 'news',
         "tier": 4,
@@ -1949,7 +1949,7 @@ SOURCES = [
         "country": 'IL',
         "language": 'en',
         "category": 'world',
-        "parent_organization": 'Haaretz Group',
+        "parent_organization": 'The Jerusalem Post Group',
         "source_role": 'regional_newsroom',
     },
     # --- EUROPE (39 verified sources) ---
