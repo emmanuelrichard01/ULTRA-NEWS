@@ -56,14 +56,21 @@ async function dispatchWorkflow(env, workflowFile, inputs = {}) {
   return { ok, status: resp.status, skipped: false, detail };
 }
 
-async function readHealth(env) {
+export async function readHealth(env, fetchImpl = fetch) {
   const url = env.HEALTH_URL || "https://ultra-news-emc.koyeb.app/api/v1/health";
   try {
-    const resp = await fetch(url, {
+    const resp = await fetchImpl(url, {
       headers: { Accept: "application/json", "User-Agent": "UltraNewsCronDispatcher/1.0" },
     });
-    if (!resp.ok) return { reachable: false, status: resp.status };
-    const data = await resp.json();
+    // `/api/v1/health` returns HTTP 503 when degraded (e.g. pending_clustering > 0)
+    // alongside the full JSON telemetry body needed to switch to drain mode.
+    if (!resp.ok && resp.status !== 503) {
+      return { reachable: false, status: resp.status };
+    }
+    const data = await resp.json().catch(() => null);
+    if (!data || typeof data !== "object") {
+      return { reachable: false, status: resp.status };
+    }
     return {
       reachable: true,
       status: resp.status,
