@@ -634,9 +634,14 @@ export function registerWireGlobe(): void {
       this.requestRender();
     };
 
-    private onPointerLeave = () => {
+    private onPointerLeave = (e: PointerEvent) => {
       this.hoverActive = false;
       this.pointerX = this.pointerY = -999;
+      if (e.pointerType !== 'touch') {
+        this.hoveredDesk = -1;
+        this.stage.dataset.hover = 'false';
+        this.emitHover(null, 0, 0);
+      }
       this.requestRender();
     };
 

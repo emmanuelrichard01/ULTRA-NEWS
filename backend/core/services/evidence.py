@@ -1101,12 +1101,13 @@ def sync_story_claims(story) -> list[dict[str, Any]]:
         if getattr(a, "source", None)
     }
     if int(getattr(story, "independent_count", 0) or 0) >= 2 or len(distinct_domains) >= 2:
-        raw_bodies = {
-            a.id: a._state.fields_cache["raw_document"].raw_content
-            for a in articles
-            if a._state.fields_cache.get("raw_document") is not None
-            and getattr(a._state.fields_cache["raw_document"], "raw_content", "")
-        }
+        from core.services.raw_storage import read_raw_document
+
+        raw_bodies = {}
+        for a in articles:
+            body = read_raw_document(a._state.fields_cache.get("raw_document"))
+            if body:
+                raw_bodies[a.id] = body
         framing_matrix = build_story_framing_matrix(story, articles=articles, raw_bodies=raw_bodies)
         story_updates["framing_matrix"] = framing_matrix
 

@@ -935,10 +935,185 @@ class RSSScraper(BaseScraper):
         }
 
 
+class WHOODataScraper(BaseScraper):
+    """
+    Native JSON OData scraper for World Health Organization live feeds:
+      - WHO News: https://www.who.int/api/news/newsitems?sf_culture=en&$top=25&$orderby=PublicationDateAndTime%20desc
+      - WHO Disease Outbreak News (DON): https://www.who.int/api/emergencies/diseaseoutbreaknews?$top=20&$orderby=PublicationDate%20desc
+
+    Replaces WHO's retired RSS XML endpoint (frozen since July 2020) with WHO's
+    live official JSON API.
+    """
+
+    def fetch_articles(
+        self,
+        url: str,
+        skip_urls: Optional[set] = None,
+        etag: str = "",
+        last_modified: str = "",
+        deep_fetch: bool = False,
+        since: Optional[datetime] = None,
+        max_entries: Optional[int] = None,
+        max_deep_fetch: Optional[int] = None,
+    ) -> FeedResult:
+        from core.url_safety import canonicalize_url, is_safe_outbound_url
+
+        safe, reason = is_safe_outbound_url(url)
+        if not safe:
+            raise FeedFetchError(f"Blocked unsafe feed URL ({reason})")
+
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        if etag:
+            headers["If-None-Match"] = etag
+        if last_modified:
+            headers["If-Modified-Since"] = last_modified
+
+        last_exception: Exception | None = None
+        for attempt in range(FEED_FETCH_ATTEMPTS):
+            try:
+                response = httpx.get(
+                    url,
+                    headers=headers,
+                    timeout=FEED_TIMEOUT_SECONDS,
+                    follow_redirects=True,
+                )
+                break
+            except TRANSIENT_ERRORS as e:
+                last_exception = e
+                if attempt < FEED_FETCH_ATTEMPTS - 1:
+                    sleep(FEED_RETRY_BASE_DELAY * (2 ** attempt) + random.uniform(0, 0.4))  # noqa: S311
+                    continue
+            except httpx.HTTPError as e:
+                raise FeedFetchError(f"{type(e).__name__}: {str(e)[:120]}") from e
+        else:
+            raise FeedFetchError(
+                f"{type(last_exception).__name__} after {FEED_FETCH_ATTEMPTS} attempts: "
+                f"{str(last_exception)[:100]}"
+            ) from last_exception
+
+        if response.status_code == 304:
+            raise FeedNotModified()
+        if response.status_code >= 400:
+            raise FeedFetchError(f"HTTP {response.status_code}")
+
+        try:
+            payload = response.json()
+        except ValueError as e:
+            raise FeedFetchError(f"Invalid JSON from WHO API: {str(e)[:100]}") from e
+
+        items = payload.get("value") if isinstance(payload, dict) else None
+        if not isinstance(items, list) or not items:
+            raise FeedFetchError("No entries parsed (empty WHO OData payload)")
+
+        is_don = "diseaseoutbreaknews" in url.lower()
+        base_prefix = (
+            "https://www.who.int/emergencies/disease-outbreak-news/item"
+            if is_don
+            else "https://www.who.int/news/item"
+        )
+
+        parsed_entries: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            title = clean_title(item.get("OverrideTitle") or item.get("Title") or "")
+            item_path = (item.get("ItemDefaultUrl") or item.get("UrlName") or "").strip()
+            if not title or not item_path:
+                continue
+            if item_path.startswith(("http://", "https://")):
+                item_url = item_path
+            else:
+                item_url = f"{base_prefix}/{item_path.lstrip('/')}"
+            raw_dt = (
+                item.get("PublicationDateAndTime")
+                or item.get("PublicationDate")
+                or item.get("DateCreated")
+                or ""
+            )
+            pub_dt = self._parse_iso_dt(raw_dt)
+            if since is not None and pub_dt < since:
+                continue
+
+            parts = [
+                str(item.get(k) or "").strip()
+                for k in ("Summary", "Overview", "Assessment", "Epidemiology", "Advice")
+                if item.get(k)
+            ]
+            body = "\n\n".join(parts)
+            summary = parts[0] if parts else title
+            thumb = (item.get("ThumbnailUrl") or "").strip() or None
+            if thumb and not thumb.startswith(("http://", "https://")):
+                thumb = urljoin("https://www.who.int/", thumb)
+
+            parsed_entries.append({
+                "title": title,
+                "url": item_url,
+                "canonical_url": canonicalize_url(item_url) or item_url,
+                "author": "World Health Organization",
+                "summary": summary,
+                "content": body or summary,
+                "published_date": pub_dt,
+                "source_updated_at": None,
+                "image_url": thumb,
+                "video_url": None,
+                "feed_tags": ["health", "disease-outbreak"] if is_don else ["health"],
+                "deep_fetch_success": bool(body and len(body) > 220),
+            })
+
+        entry_cap = MAX_FEED_ENTRIES if max_entries is None else max_entries
+        if entry_cap and len(parsed_entries) > entry_cap:
+            parsed_entries.sort(key=lambda e: e["published_date"], reverse=True)
+            parsed_entries = parsed_entries[:entry_cap]
+
+        candidate_urls = list(
+            {u for e in parsed_entries for u in (e["url"], e.get("canonical_url", "")) if u}
+        )
+        if callable(skip_urls):
+            skip_urls = skip_urls(candidate_urls) if candidate_urls else set()
+        skip_urls = skip_urls or set()
+
+        pending = [
+            e for e in parsed_entries
+            if e["url"] not in skip_urls and (e.get("canonical_url") or "") not in skip_urls
+        ]
+        existing = [
+            RSSScraper._finalize(e) for e in parsed_entries
+            if e["url"] in skip_urls or (e.get("canonical_url") or "") in skip_urls
+        ]
+
+        if pending and deep_fetch:
+            to_enrich = [e for e in pending if not e.get("deep_fetch_success")]
+            if to_enrich:
+                RSSScraper()._enrich_all(to_enrich[: (max_deep_fetch or MAX_DEEP_FETCH_PER_RUN)])
+
+        return FeedResult(
+            articles=[RSSScraper._finalize(e) for e in pending],
+            etag=response.headers.get("ETag", "")[:300],
+            last_modified=response.headers.get("Last-Modified", "")[:120],
+            entries_seen=len(parsed_entries),
+            existing_entries=existing,
+        )
+
+    @staticmethod
+    def _parse_iso_dt(value: str) -> datetime:
+        if not value:
+            return datetime.now(tz=timezone.utc)
+        cleaned = str(value).strip().replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(cleaned)
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return datetime.now(tz=timezone.utc)
+
+
 class ScraperService:
     def __init__(self):
+        rss = RSSScraper()
+        who = WHOODataScraper()
         self.scrapers = {
-            'rss': RSSScraper()
+            'rss': rss,
+            'who_odata': who,
+            'json_api': who,
         }
 
     def scrape_source(
@@ -951,6 +1126,7 @@ class ScraperService:
         since: Optional[datetime] = None,
         max_entries: Optional[int] = None,
         max_deep_fetch: Optional[int] = None,
+        deep_fetch_override: Optional[bool] = None,
     ) -> FeedResult:
         """
         Scrape one source, skipping URLs the caller already has stored.
@@ -964,12 +1140,16 @@ class ScraperService:
             raise FeedFetchError(f"No scraper registered for type '{source.scraper_type}'")
 
         target_url = url_override or source.url
+        if deep_fetch_override is None:
+            should_deep_fetch = not getattr(source, 'skip_deep_fetch', False)
+        else:
+            should_deep_fetch = bool(deep_fetch_override) and not getattr(source, 'skip_deep_fetch', False)
         return scraper.fetch_articles(
             target_url,
             skip_urls=skip_urls if callable(skip_urls) else set(skip_urls or ()),
             etag="" if (bypass_cache or url_override) else source.etag,
             last_modified="" if (bypass_cache or url_override) else source.last_modified,
-            deep_fetch=not getattr(source, 'skip_deep_fetch', False),
+            deep_fetch=should_deep_fetch,
             since=since,
             max_entries=max_entries,
             max_deep_fetch=max_deep_fetch,

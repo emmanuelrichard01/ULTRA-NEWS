@@ -67,8 +67,19 @@ class Command(BaseCommand):
             '--run-retention', action='store_true',
             help='Run Neon 512 MB tiered retention cleanup after ingestion/clustering.',
         )
+        parser.add_argument(
+            '--lazy-deep-fetch', action='store_true',
+            help='Skip per-article HTML deep-fetch during feed scrape and lazily '
+                 'enrich only promoted (2+ outlet) and primary stories after clustering.',
+        )
+        parser.add_argument(
+            '--skip-reconcile', action='store_true',
+            help='Skip post-clustering reconciliation & storyline assembly (useful for fast drain runs).',
+        )
 
     def handle(self, *args, **options):
+        import os
+
         from django.conf import settings
 
         from core.models import Source
@@ -83,6 +94,12 @@ class Command(BaseCommand):
         # This command ends with a full momentum refresh, so refreshing per
         # matched story on the way there recomputes the same values repeatedly.
         settings.MOMENTUM_REFRESH_ON_CLUSTER = False
+
+        lazy_deep_fetch = bool(options.get('lazy_deep_fetch')) or (
+            os.environ.get("LAZY_DEEP_FETCH_ENABLED", "").strip().lower() in ("1", "true", "yes")
+        )
+        if lazy_deep_fetch:
+            os.environ["LAZY_DEEP_FETCH_ENABLED"] = "1"
 
         started = time.monotonic()
         ingested = 0
@@ -135,37 +152,58 @@ class Command(BaseCommand):
 
         self.stdout.write("Clustering…")
         from core.models import Article
-        from core.tasks import cluster_pending_articles
+        from core.tasks import cluster_pending_articles, enrich_promoted_stories
 
         # Drain across multiple 500-article batches while time budget remains so
         # a post-outage backlog reaches today's newest articles in a single run.
         cluster_deadline = time.monotonic() + options['cluster_seconds']
+        total_clustered = 0
         clustered = "Clustered 0 articles"
         for _ in range(20):
             remaining = int(cluster_deadline - time.monotonic())
             if remaining <= 10:
                 break
+            before_pending = Article.objects.filter(story__isnull=True).count()
+            if before_pending == 0:
+                break
             clustered = cluster_pending_articles(deadline_seconds=remaining)
-            if not Article.objects.filter(story__isnull=True).exists():
+            after_pending = Article.objects.filter(story__isnull=True).count()
+            delta = max(0, before_pending - after_pending)
+            total_clustered += delta
+            if after_pending == 0 or delta == 0:
                 break
 
-        self.stdout.write("Reconciling clusters & assembling storylines…")
-        reconcile_note = ""
-        try:
-            from core.reconciliation import reconcile_active_clusters
+        final_pending = Article.objects.filter(story__isnull=True).count()
+        pending_suffix = f" ({final_pending} still queued)" if final_pending else ""
+        clustered = f"Clustered {total_clustered} articles{pending_suffix}"
 
-            rec = reconcile_active_clusters(hours=72, dry_run=False, build_storylines=True)
-            reconcile_note = (
-                f", reconciled ({len(rec.splits)} split, {len(rec.merges)} merged, "
-                f"{rec.storylines_active} storylines)"
-            )
-            self.stdout.write(
-                f"  inspected {rec.stories_inspected} stories: "
-                f"{len(rec.splits)} splits, {len(rec.merges)} merges, "
-                f"{rec.storylines_active} storylines ({rec.storylines_stories_linked} linked)"
-            )
-        except Exception as e:  # noqa: BLE001 - reconciliation failure must never abort ingest
-            self.stderr.write(f"  reconciliation skipped: {str(e)[:160]}")
+        enrich_note = ""
+        if lazy_deep_fetch:
+            try:
+                enriched = enrich_promoted_stories(max_articles=60)
+                if enriched:
+                    enrich_note = f", lazily enriched {enriched} promoted/primary articles"
+            except Exception as e:  # noqa: BLE001 - lazy enrichment must never abort pipeline
+                self.stderr.write(f"  lazy enrichment skipped: {str(e)[:140]}")
+
+        reconcile_note = ""
+        if not options.get('skip_reconcile'):
+            self.stdout.write("Reconciling clusters & assembling storylines…")
+            try:
+                from core.reconciliation import reconcile_active_clusters
+
+                rec = reconcile_active_clusters(hours=72, dry_run=False, build_storylines=True)
+                reconcile_note = (
+                    f", reconciled ({len(rec.splits)} split, {len(rec.merges)} merged, "
+                    f"{rec.storylines_active} storylines)"
+                )
+                self.stdout.write(
+                    f"  inspected {rec.stories_inspected} stories: "
+                    f"{len(rec.splits)} splits, {len(rec.merges)} merges, "
+                    f"{rec.storylines_active} storylines ({rec.storylines_stories_linked} linked)"
+                )
+            except Exception as e:  # noqa: BLE001 - reconciliation failure must never abort ingest
+                self.stderr.write(f"  reconciliation skipped: {str(e)[:160]}")
 
         self.stdout.write("Refreshing momentum…")
         from core.momentum import refresh_momentum
@@ -234,7 +272,7 @@ class Command(BaseCommand):
         elapsed = time.monotonic() - started
         self.stdout.write(self.style.SUCCESS(
             f"Pipeline complete in {elapsed:.1f}s — "
-            f"ingested {ingested} articles, {clustered.lower()}{reconcile_note}, "
+            f"ingested {ingested} articles, {clustered.lower()}{enrich_note}{reconcile_note}, "
             f"momentum updated on {momentum['updated']} stories "
             f"({momentum['zeroed']} decayed to zero), "
             f"{synthesized} briefs written{traj_note}{audio_note}{retention_note}"

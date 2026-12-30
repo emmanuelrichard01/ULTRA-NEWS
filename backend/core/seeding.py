@@ -63,6 +63,16 @@ def seed_database() -> dict:
         publisher = s.get("publisher_domain") or derive_publisher_domain(s["url"])
         meta = get_source_metadata(publisher, s)
 
+        raw_tier = s.get("fetch_tier")
+        if raw_tier not in ("wire", "newsroom", "primary"):
+            if s.get("source_type") == "primary" or s.get("tier") == 0:
+                raw_tier = Source.FetchTier.PRIMARY
+            elif s.get("tier") == 1 or meta.get("source_role") == Source.SourceRole.WIRE_SERVICE:
+                raw_tier = Source.FetchTier.WIRE
+            else:
+                raw_tier = Source.FetchTier.NEWSROOM
+        default_interval = 5 if raw_tier == Source.FetchTier.WIRE else (60 if raw_tier == Source.FetchTier.PRIMARY else 15)
+
         obj, created = Source.objects.get_or_create(
             url=s["url"],
             defaults={
@@ -75,6 +85,8 @@ def seed_database() -> dict:
                 "language": meta["language"],
                 "parent_organization": meta["parent_organization"],
                 "source_role": meta["source_role"],
+                "fetch_tier": raw_tier,
+                "fetch_interval_minutes": default_interval,
                 "trust_tier": Source.TrustTier.AUTO_PUBLISH,
                 "is_active": True,
                 "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
@@ -87,6 +99,7 @@ def seed_database() -> dict:
             # re-seeding never actually promoted a source out of the review
             # queue. Diff every field that the registry owns.
             desired = {
+                "scraper_type": s["scraper_type"],
                 "source_type": s.get("source_type", "news"),
                 "trust_tier": Source.TrustTier.AUTO_PUBLISH,
                 "name": s["name"],
@@ -97,6 +110,8 @@ def seed_database() -> dict:
                 "language": meta["language"],
                 "parent_organization": meta["parent_organization"],
                 "source_role": meta["source_role"],
+                "fetch_tier": raw_tier,
+                "fetch_interval_minutes": default_interval,
                 "skip_deep_fetch": bool(s.get("skip_deep_fetch", False)),
             }
             changed = [f for f, v in desired.items() if getattr(obj, f) != v]

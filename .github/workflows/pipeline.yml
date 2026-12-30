@@ -65,6 +65,7 @@ jobs:
       # No worker exists here. run_pipeline sets this for itself too; stating it
       # in the environment covers anything else invoked in this job.
       CELERY_DISPATCH_ENABLED: '0'
+      LAZY_DEEP_FETCH_ENABLED: '1'
       # Sized for Neon's free tier — see docs/incidents/2026-09-neon-capacity.md.
       # The code defaults (14/45/90 days) suit a VPS and outgrew 512 MB.
       DATABASE_BUDGET_MB: '512'
@@ -156,11 +157,8 @@ jobs:
       # One process, one model load. Three separate manage.py calls would pay
       # the ~11s load three times. Bounded incremental V7 trajectory sync
       # (--trajectory-max-stories 150) runs in-process with 4 scalar SQL queries.
-      - name: Ingest, cluster, refresh momentum
-        # --cluster-seconds 420 (7 min) + --synthesize 4 keep the full 103-feed
-        # run comfortably inside the 25-minute GitHub Actions ceiling so audio,
-        # alerts, and daily retention never get cancelled on large bursts.
-        run: python manage.py run_pipeline --workers 8 --cluster-seconds 420 --synthesize 4 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
+      - name: Ingest, cluster, synthesize & broadcast audio
+        run: python manage.py run_pipeline --workers 12 --lazy-deep-fetch --cluster-seconds 420 --synthesize 6 --story-audio 8 --trajectory-max-stories 150 ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true && '--skip-audio' || '' }}
 
       - name: Force-regenerate briefing audio (on demand)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.force_audio == true }}

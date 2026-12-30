@@ -1,6 +1,7 @@
 import contextlib
 import logging
 import os
+from collections.abc import Iterable
 from datetime import timedelta
 
 from celery import group, shared_task
@@ -9,7 +10,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.clustering import cluster_article, compute_velocity
-from core.models import Article, RawDocument, Source, Story
+from core.models import Article, Source, Story
 from core.observability import (
     articles_ingested,
     articles_pending_clustering,
@@ -22,22 +23,23 @@ from core.services.scraper import FeedFetchError, FeedNotModified, ScraperServic
 
 logger = logging.getLogger(__name__)
 
-# Ceiling on one clustering pass. Kept at 250 so ONNX batch-embedding finishes
-# quickly before deadline enforcement; run_pipeline loops across multiple
-# batches inside its --cluster-seconds budget.
-MAX_ARTICLES_PER_CLUSTER_RUN = 250
+# Ceiling on one clustering pass. With fixed-round-trip batch clustering
+# (`core.batch_clustering`, chunk_size=150), 500 articles embed in one ONNX pass
+# and commit in 4 small chunks well inside any deadline.
+MAX_ARTICLES_PER_CLUSTER_RUN = 500
 
 
 @shared_task(bind=True, max_retries=2, soft_time_limit=180, time_limit=240, queue='fetch')
-def scrape_single_source(self, source_id):
+def scrape_single_source(self, source_id, *, lazy_deep_fetch: bool | None = None):
     """
     I/O Bound task to fetch a single news source and save new articles.
     Articles are created with story=None so they can be clustered sequentially later.
 
-    The time limit reflects the scraper's actual worst case: one feed request plus
-    up to MAX_DEEP_FETCH_PER_RUN article pages fetched DEEP_FETCH_CONCURRENCY at a
-    time. The old 30s limit was unreachable — deep fetches ran serially at 15s
-    each, so nearly every run died partway through with SoftTimeLimitExceeded.
+    When `lazy_deep_fetch` is enabled (or `LAZY_DEEP_FETCH_ENABLED=1`), standard
+    news feeds skip per-article HTML deep-fetching during feed scrape; instead
+    `enrich_promoted_stories()` lazily deep-fetches only articles in stories that
+    reach 2+ independent outlets (or primary institutional releases) after
+    clustering. This slashes ingest latency and publisher load by ~75%.
     """
     try:
         source = Source.objects.get(id=source_id)
@@ -48,17 +50,11 @@ def scrape_single_source(self, source_id):
     service = ScraperService()
     count = 0
 
+    if lazy_deep_fetch is None:
+        lazy_deep_fetch = os.environ.get("LAZY_DEEP_FETCH_ENABLED", "").strip().lower() in ("1", "true", "yes")
+    deep_fetch_override = False if (lazy_deep_fetch and source.source_type != Source.SourceType.PRIMARY) else None
+
     try:
-        # The scraper asks which of THIS feed's URLs we already hold, so it
-        # deep-fetches only new articles.
-        #
-        # It used to be handed every URL this source had ever produced, loaded
-        # up front — tens of thousands of rows, per source, every 30 minutes,
-        # and before the conditional GET, so even a 304 paid for them. From a
-        # CI runner to a hosted database that transfer is metered, and it was
-        # the largest single draw on the monthly allowance Neon cut off in
-        # August 2026. A lookup of the feed's few dozen URLs through the unique
-        # index costs a few kilobytes, and only on a feed that actually changed.
         def known_urls(candidates: list[str]) -> set[str]:
             from django.db.models import Q
 
@@ -74,12 +70,16 @@ def scrape_single_source(self, source_id):
             return found
 
         try:
-            result = service.scrape_source(source, skip_urls=known_urls)
+            result = service.scrape_source(
+                source,
+                skip_urls=known_urls,
+                deep_fetch_override=deep_fetch_override,
+            )
         except FeedNotModified:
             # 304: the publisher confirmed nothing changed. A success, and the
             # cheapest possible one — no body transferred at all.
             ingest_outcomes.labels("not_modified").inc()
-            _record_source_success(source)
+            _record_source_success(source, new_count=0, not_modified=True)
             logger.info("%s unchanged since last fetch (304).", source.name)
             return 0
         except FeedFetchError as e:
@@ -89,6 +89,7 @@ def scrape_single_source(self, source_id):
 
         articles_data = result.articles
 
+        from core.services.raw_storage import save_raw_document
         from core.url_safety import canonicalize_url, detect_correction_signal
 
         max_age_days = int(os.environ.get('MAX_INGEST_ARTICLE_AGE_DAYS', '14'))
@@ -97,6 +98,7 @@ def scrape_single_source(self, source_id):
             if max_age_days > 0
             else None
         )
+        fresh_seen = len(getattr(result, 'existing_entries', None) or [])
 
         for data in articles_data:
             try:
@@ -106,6 +108,7 @@ def scrape_single_source(self, source_id):
                         pub_dt = timezone.make_aware(pub_dt, timezone.utc)
                     if pub_dt < freshness_cutoff:
                         continue
+                fresh_seen += 1
 
                 canon_url = (data.get('canonical_url') or canonicalize_url(data['url']))[:1000]
                 # Atomic: check + create to prevent TOCTOU race condition
@@ -120,8 +123,8 @@ def scrape_single_source(self, source_id):
                     # Slug generation and collision handling live on the model,
                     # so every write path gets a unique slug — not just this one.
                     # V7 Neon egress/storage discipline: full extracted HTML lives
-                    # solely in `RawDocument.raw_content`; never duplicate it into
-                    # `Article.content`.
+                    # solely in `RawDocument` (R2-backed when configured); never
+                    # duplicate it into `Article.content`.
                     article = Article.objects.create(
                         source=source,
                         title=data['title'],
@@ -161,22 +164,9 @@ def scrape_single_source(self, source_id):
                             article.cascade_role = "retracted"
                             article.save(update_fields=["cascade_role"])
 
-                    # Only save RawDocument if deep_fetch succeeded
+                    # Only save RawDocument if deep_fetch succeeded (offloads to R2 when configured).
                     if data.get('deep_fetch_success'):
-                        RawDocument.objects.create(
-                            source=source,
-                            article=article,
-                            url=data['url'],
-                            raw_content=data['content'],
-                        )
-
-                    # Topics are NOT assigned here. Classification is semantic
-                    # and needs the embedding, which clustering computes — see
-                    # core.clustering._assign_topics. Keyword matching used to
-                    # run at this point over the full article body, then get
-                    # overwritten minutes later by the semantic pass: duplicate
-                    # work whose result was discarded, against a keyword table
-                    # still naming retired slugs.
+                        save_raw_document(source, article, data['url'], data['content'])
 
                     count += 1
 
@@ -193,7 +183,13 @@ def scrape_single_source(self, source_id):
 
         ingest_outcomes.labels("success").inc()
         articles_ingested.inc(count)
-        _record_source_success(source, etag=result.etag, last_modified=result.last_modified)
+        _record_source_success(
+            source,
+            etag=result.etag,
+            last_modified=result.last_modified,
+            new_count=count,
+            fresh_entries_seen=fresh_seen,
+        )
 
         logger.info("Saved %d new articles for %s", count, source.name)
         return count
@@ -467,15 +463,61 @@ def _record_article_revisions(existing_entries: list[dict]) -> int:
     return revisions_recorded
 
 
-def _record_source_success(source, etag: str = "", last_modified: str = "") -> None:
-    """Mark a fetch as healthy and store the cache validators for next time."""
+def _record_source_success(
+    source,
+    etag: str = "",
+    last_modified: str = "",
+    *,
+    new_count: int = 0,
+    fresh_entries_seen: int | None = None,
+    not_modified: bool = False,
+) -> None:
+    """
+    Mark a fetch as healthy, store conditional-GET validators, update silent-
+    empty-feed health (`consecutive_empty_parses`), and compute adaptive
+    `next_fetch_at` based on `fetch_tier` and `unchanged_streak`.
+    """
     had_failures = bool(source.consecutive_failures)
     now = timezone.now()
     source.last_fetched_at = now
     source.last_success_at = now
     source.consecutive_failures = 0
     source.last_error = ""
-    fields = ['last_fetched_at', 'last_success_at', 'consecutive_failures', 'last_error']
+
+    # Adaptive backoff: reset immediately when new reporting arrives; gently
+    # stretch interval (up to 2x, capped at 120m) across repeated 304 / 0-new polls.
+    if new_count > 0:
+        source.unchanged_streak = 0
+    else:
+        source.unchanged_streak = min(int(source.unchanged_streak or 0) + 1, 1000)
+
+    # Silent frozen-feed detector: HTTP 200 with zero fresh in-window items
+    # increments `consecutive_empty_parses` (304 leaves it unchanged).
+    if not not_modified and fresh_entries_seen is not None:
+        if fresh_entries_seen > 0:
+            source.consecutive_empty_parses = 0
+        else:
+            source.consecutive_empty_parses = min(int(source.consecutive_empty_parses or 0) + 1, 1000)
+
+    base_minutes = int(source.fetch_interval_minutes or 15)
+    tier = getattr(source, "fetch_tier", Source.FetchTier.NEWSROOM)
+    if tier == Source.FetchTier.WIRE:
+        base_minutes = min(base_minutes, 5)
+    elif tier == Source.FetchTier.PRIMARY:
+        base_minutes = max(base_minutes, 60)
+    backoff_mult = 1.0 if source.unchanged_streak < 3 else (1.5 if source.unchanged_streak < 6 else 2.0)
+    next_minutes = min(120, max(3, int(round(base_minutes * backoff_mult))))
+    source.next_fetch_at = now + timedelta(minutes=next_minutes)
+
+    fields = [
+        'last_fetched_at',
+        'last_success_at',
+        'consecutive_failures',
+        'last_error',
+        'unchanged_streak',
+        'consecutive_empty_parses',
+        'next_fetch_at',
+    ]
 
     # A 304 returns no validators; keep the ones we already have.
     if etag or last_modified:
@@ -488,6 +530,108 @@ def _record_source_success(source, etag: str = "", last_modified: str = "") -> N
         from core.services.evidence import COVERAGE_HEALTH_CACHE_KEY
 
         cache.delete(COVERAGE_HEALTH_CACHE_KEY)
+
+
+def enrich_promoted_stories(story_ids: Iterable[int] | None = None, *, max_articles: int = 60) -> int:
+    """
+    Lazy deep-fetch pass executed AFTER clustering.
+
+    Only articles belonging to corroborated/developing stories
+    (`independent_count >= 2`) or primary institutional sources
+    (`source_type == 'primary'`) pay the HTML deep-fetch cost. Extracted text is
+    offloaded to R2 via `save_raw_document` so Neon stays tiny, and any improved
+    `og:image` / `video_url` / `excerpt` backfills the article row.
+    """
+    from django.db.models import Q
+
+    from core.services.raw_storage import save_raw_document
+    from core.services.scraper import RSSScraper, generate_excerpt, is_interstitial_text
+    from core.syndication import refresh_cluster_syndication
+
+    qs = (
+        Article.objects.filter(
+            story__isnull=False,
+            raw_document__isnull=True,
+            source__skip_deep_fetch=False,
+        )
+        .filter(Q(story__independent_count__gte=2) | Q(source__source_type=Source.SourceType.PRIMARY))
+        .select_related('source', 'story')
+        .defer(
+            'content',
+            'embedding',
+            'search_vector',
+            'story__embedding',
+            'story__ai_summary',
+            'story__cascade_dag',
+            'story__framing_matrix',
+        )
+        .order_by('-story__independent_count', '-published_date')
+    )
+    if story_ids is not None:
+        id_list = list(story_ids)
+        if not id_list:
+            return 0
+        qs = qs.filter(story_id__in=id_list)
+    else:
+        qs = qs.filter(published_date__gte=timezone.now() - timedelta(days=3))
+
+    targets = list(qs[:max_articles])
+    if not targets:
+        return 0
+
+    work_items = [
+        {
+            'article': art,
+            'url': art.url,
+            'title': art.title,
+            'summary': art.excerpt or '',
+            'content': art.excerpt or '',
+            'image_url': art.image_url,
+            'video_url': art.video_url,
+            'deep_fetch_success': False,
+        }
+        for art in targets
+    ]
+
+    RSSScraper()._enrich_all(work_items)
+
+    enriched = 0
+    stories_to_refresh: dict[int, Story] = {}
+    for item in work_items:
+        art = item['article']
+        if not item.get('deep_fetch_success'):
+            continue
+        body_html = item.get('content') or ''
+        if not body_html or is_interstitial_text(body_html):
+            continue
+        save_raw_document(art.source, art, art.url, body_html)
+
+        update_fields: list[str] = []
+        if item.get('image_url') and item['image_url'] != art.image_url:
+            art.image_url = item['image_url']
+            update_fields.append('image_url')
+        if item.get('video_url') and not art.video_url:
+            art.video_url = item['video_url']
+            update_fields.append('video_url')
+        if not art.excerpt or len(art.excerpt) < 60:
+            new_excerpt = generate_excerpt(body_html)
+            if new_excerpt and len(new_excerpt) > len(art.excerpt or ''):
+                art.excerpt = new_excerpt
+                update_fields.append('excerpt')
+        if update_fields:
+            art.save(update_fields=update_fields)
+
+        if art.story and (art.story.independent_count or 0) >= 2:
+            stories_to_refresh[art.story_id] = art.story
+        enriched += 1
+
+    for story in stories_to_refresh.values():
+        with contextlib.suppress(Exception):
+            refresh_cluster_syndication(story)
+
+    if enriched:
+        logger.info("Lazily deep-fetched %d promoted/primary articles across %d stories.", enriched, len(stories_to_refresh))
+    return enriched
 
 
 def _record_source_failure(source, reason: str) -> None:
@@ -564,50 +708,74 @@ def cluster_pending_articles(fetch_results=None, deadline_seconds=None):
 
         # V6: Batch-embed all unembedded pending articles in one ONNX pass
         # (~4x faster than calling model.embed([text]) per article).
-        from core.clustering import batch_embed_articles
+        from core.batch_clustering import batch_supported, cluster_batch
+        from core.clustering import batch_embed_articles, get_embedding_model
         batch_embed_articles(pending_articles)
 
         processed = 0
-        stories_touched = set()
+        stories_touched: set[int] = set()
         stopped_early = False
+        deadline_at = (started + deadline_seconds) if deadline_seconds else None
 
-        for article in pending_articles:
-            if deadline_seconds and (_time.monotonic() - started) > deadline_seconds:
-                stopped_early = True
+        if pending_articles and batch_supported() and get_embedding_model() is not None:
+            with observe(clustering_duration):
+                batch_res = cluster_batch(pending_articles, deadline_at=deadline_at)
+            processed = batch_res.processed
+            stories_touched = batch_res.touched_story_ids
+            stopped_early = batch_res.stopped_early
+            if batch_res.matched:
+                clustering_outcomes.labels("matched").inc(batch_res.matched)
+            if batch_res.created:
+                clustering_outcomes.labels("created").inc(batch_res.created)
+            if stopped_early:
                 logger.info(
-                    "Clustering hit its %ss budget after %d articles; "
+                    "Batch clustering hit its %ss budget after %d articles; "
                     "the rest stay queued for the next run.",
                     deadline_seconds, processed,
                 )
-                break
-            try:
-                # Cluster assigns the story, computes and persists the embedding,
-                # and updates the cluster's counts, tier and velocity.
-                with observe(clustering_duration):
-                    story = cluster_article(article)
-                clustering_outcomes.labels(
-                    "matched" if story and story.source_count > 1 else "created"
-                ).inc()
-            except Exception:
-                # One poisoned article must not abort the whole batch.
-                clustering_outcomes.labels("failed").inc()
-                logger.exception("Failed to cluster article %d", article.pk)
-                continue
-            if article.story_id:
-                stories_touched.add(article.story_id)
-            processed += 1
+        else:
+            for article in pending_articles:
+                if deadline_at is not None and _time.monotonic() > deadline_at:
+                    stopped_early = True
+                    logger.info(
+                        "Clustering hit its %ss budget after %d articles; "
+                        "the rest stay queued for the next run.",
+                        deadline_seconds, processed,
+                    )
+                    break
+                try:
+                    # Cluster assigns the story, computes and persists the embedding,
+                    # and updates the cluster's counts, tier and velocity.
+                    with observe(clustering_duration):
+                        story = cluster_article(article)
+                    clustering_outcomes.labels(
+                        "matched" if story and story.source_count > 1 else "created"
+                    ).inc()
+                except Exception:
+                    # One poisoned article must not abort the whole batch.
+                    clustering_outcomes.labels("failed").inc()
+                    logger.exception("Failed to cluster article %d", article.pk)
+                    continue
+                if article.story_id:
+                    stories_touched.add(article.story_id)
+                processed += 1
 
         # Velocity decays with age, so refresh it for every touched story even if
         # its article count did not change this cycle. compute_velocity() is the
         # single definition — this used to use a different formula than
         # clustering.py, so the feed ranking disagreed with the story page.
-        for story in Story.objects.filter(id__in=stories_touched).only(
-            'id', 'independent_count', 'first_seen_at'
-        ):
-            story.velocity_score = compute_velocity(
-                story.independent_count, story.first_seen_at
+        if stories_touched:
+            to_update = list(
+                Story.objects.filter(id__in=stories_touched).only(
+                    'id', 'independent_count', 'first_seen_at'
+                )
             )
-            story.save(update_fields=['velocity_score'])
+            for story in to_update:
+                story.velocity_score = compute_velocity(
+                    story.independent_count, story.first_seen_at
+                )
+            if to_update:
+                Story.objects.bulk_update(to_update, ['velocity_score'], batch_size=200)
 
         # New reporting invalidates cached answers. A cached response about a
         # developing story is wrong the moment fresh coverage lands, and on a

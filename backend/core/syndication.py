@@ -233,16 +233,18 @@ def analyze_cluster_syndication(articles: Iterable) -> tuple[list[ArticleSyndica
 
         # Prefer full text from prefetched/attached RawDocument; never trigger a
         # lazy SQL SELECT on a deferred Article.content column.
+        from core.services.raw_storage import read_raw_document
+
         raw_body = ""
         if hasattr(art, "_state"):
             cached_raw = art._state.fields_cache.get("raw_document")
             if cached_raw is not None:
-                raw_body = getattr(cached_raw, "raw_content", "") or ""
+                raw_body = read_raw_document(cached_raw)
             deferred = art.get_deferred_fields()
             art_content = "" if "content" in deferred else (getattr(art, "content", "") or "")
         else:
             raw_doc = getattr(art, "raw_document", None)
-            raw_body = (getattr(raw_doc, "raw_content", "") or "") if raw_doc is not None else ""
+            raw_body = read_raw_document(raw_doc) if raw_doc is not None else ""
             art_content = getattr(art, "content", "") or ""
 
         body = raw_body or art_content or getattr(art, "excerpt", "") or ""
@@ -350,11 +352,14 @@ def refresh_cluster_syndication(story) -> int:
         art.wire_credit = res.wire_credit
         art.independence_group_id = res.independence_group_id
 
+    from core.services.raw_storage import read_raw_document
+
     raw_bodies: dict[int, str] = {}
     for art in articles:
         cached_raw = art._state.fields_cache.get("raw_document")
-        if cached_raw is not None and getattr(cached_raw, "raw_content", ""):
-            raw_bodies[art.pk] = cached_raw.raw_content
+        body = read_raw_document(cached_raw)
+        if body:
+            raw_bodies[art.pk] = body
 
     dag = build_story_cascade(story, articles=articles, raw_bodies=raw_bodies)
 

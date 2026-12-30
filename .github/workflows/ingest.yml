@@ -1,0 +1,95 @@
+name: Ingest — fast wire & batch cluster
+
+# Fast, high-frequency ingestion + fixed-round-trip batch clustering job.
+#
+# Separated from the hourly editorial workflow (`pipeline.yml`) so breaking
+# news reaches readers in minutes without waiting on broadcast TTS mastering,
+# story audio, or retention pruning. Dispatched every 10 minutes by the
+# Cloudflare Cron Dispatcher worker (`workers/cron-dispatcher`) with a native
+# GitHub Actions fallback schedule.
+
+on:
+  schedule:
+    # Fallback schedule in case the external Cloudflare cron trigger is paused.
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+    inputs:
+      skip_ingest:
+        description: 'Skip feed fetching and only drain the clustering backlog'
+        required: false
+        default: false
+        type: boolean
+      cluster_seconds:
+        description: 'Time budget in seconds for batch clustering'
+        required: false
+        default: '420'
+        type: string
+
+# Shared with `pipeline.yml` so fast ingest and hourly editorial never race.
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      DEBUG: '0'
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ALLOWED_HOSTS: localhost
+      CACHE_BACKEND: locmem
+      CELERY_DISPATCH_ENABLED: '0'
+      LAZY_DEEP_FETCH_ENABLED: '1'
+      DATABASE_BUDGET_MB: '512'
+      LLM_PROVIDER: ${{ secrets.LLM_API_KEY && 'groq' || 'none' }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      CLUSTERING_CROSS_ENCODER_ENABLED: '1'
+      CLUSTERING_CROSS_ENCODER_MODEL: 'Xenova/ms-marco-MiniLM-L-12-v2'
+      CLUSTERING_LLM_JUDGE_ENABLED: ${{ secrets.GEMINI_API_KEY && '1' || '0' }}
+      CLUSTERING_LLM_JUDGE_MODEL: 'gemini-3.5-flash-lite'
+      CLUSTERING_LLM_JUDGE_MAX_CALLS: '10'
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      AUDIO_STORAGE_URL: ${{ secrets.AUDIO_STORAGE_URL }}
+      AUDIO_UPLOAD_TOKEN: ${{ secrets.AUDIO_UPLOAD_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Cache embedding and cross-encoder models
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/fastembed
+          key: fastembed-bge-small-minilm-l12-v2
+
+      - run: pip install -r requirements.txt
+
+      - name: Apply migrations
+        run: python manage.py migrate --noinput
+
+      - name: Fast ingest, batch cluster, lazy enrich & momentum
+        run: |
+          CLUSTER_SECS="${{ github.event_name == 'workflow_dispatch' && inputs.cluster_seconds || '360' }}"
+          SKIP_FLAG="${{ github.event_name == 'workflow_dispatch' && inputs.skip_ingest == true && '--skip-ingest' || '' }}"
+          python manage.py run_pipeline \
+            --workers 12 \
+            --lazy-deep-fetch \
+            --cluster-seconds "$CLUSTER_SECS" \
+            --synthesize 2 \
+            --skip-audio \
+            --story-audio 0 \
+            --trajectory-max-stories 100 \
+            $SKIP_FLAG

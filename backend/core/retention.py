@@ -67,12 +67,18 @@ def purge_raw_documents(dry_run: bool = False) -> int:
     qs = RawDocument.objects.filter(fetched_at__lt=cutoff)
     count = qs.count()
     if count and not dry_run:
+        from core.services.raw_storage import delete_raw_objects
+
         # Bounded deletes so a first run on a large archive doesn't hold one
         # enormous transaction open.
         while True:
-            ids = list(qs.values_list("pk", flat=True)[:5000])
-            if not ids:
+            rows = list(qs.values_list("pk", "r2_key")[:5000])
+            if not rows:
                 break
+            ids = [pk for pk, _ in rows]
+            r2_keys = [key for _, key in rows if key]
+            if r2_keys:
+                delete_raw_objects(r2_keys)
             RawDocument.objects.filter(pk__in=ids).delete()
     return count
 

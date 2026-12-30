@@ -273,7 +273,10 @@ class AISynthesisService:
             pub_time = art.published_date.strftime('%Y-%m-%d %H:%M UTC')
             raw = getattr(art, 'raw_document', None)
             if source_type == 'primary':
-                doc_text = (raw.raw_content if raw and raw.raw_content else art.excerpt or "").strip()
+                from core.services.raw_storage import read_raw_document
+
+                raw_text = read_raw_document(raw)
+                doc_text = (raw_text or art.excerpt or "").strip()
                 primary_blocks.append(
                     f"=== PRIMARY SOURCE: {art.source.name} ({pub_time}) ===\n"
                     f"Title: {art.title}\n"

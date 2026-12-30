@@ -79,6 +79,11 @@ class Source(models.Model):
         AUTO_PUBLISH = 'auto_publish', 'Auto Publish'
         REVIEW_QUEUE = 'review_queue', 'Review Queue'
 
+    class FetchTier(models.TextChoices):
+        WIRE = 'wire', 'Wire (5m)'
+        NEWSROOM = 'newsroom', 'Newsroom (15m)'
+        PRIMARY = 'primary', 'Primary (60m)'
+
     name = models.CharField(max_length=255)
     url = models.URLField(max_length=1000, unique=True)
     publisher_domain = models.CharField(
@@ -122,6 +127,15 @@ class Source(models.Model):
         default=TrustTier.REVIEW_QUEUE,
         help_text="Sources in review_queue require manual approval before articles appear in public feeds."
     )
+    # Adaptive ingestion cadence tier (wires 5m, regional/national newsrooms 15m,
+    # primary institutions 60m) + dynamic backoff state for unchanged feeds.
+    fetch_tier = models.CharField(
+        max_length=16,
+        choices=FetchTier.choices,
+        default=FetchTier.NEWSROOM,
+        db_index=True,
+        help_text="Adaptive polling cadence tier: wire (5m), newsroom (15m), or primary (60m).",
+    )
     # Health tracking for the source dashboard and the circuit breaker.
     is_active = models.BooleanField(default=True)
     skip_deep_fetch = models.BooleanField(
@@ -132,6 +146,18 @@ class Source(models.Model):
         ),
     )
     fetch_interval_minutes = models.PositiveIntegerField(default=30)
+    next_fetch_at = models.DateTimeField(
+        null=True, blank=True, db_index=True,
+        help_text="Earliest timestamp when the adaptive scheduler should poll this feed again.",
+    )
+    unchanged_streak = models.PositiveIntegerField(
+        default=0,
+        help_text="Consecutive 304 Not Modified or zero-new-article polls used for adaptive backoff.",
+    )
+    consecutive_empty_parses = models.PositiveIntegerField(
+        default=0,
+        help_text="Consecutive HTTP 200 polls that produced zero fresh in-window items (catches silent frozen feeds).",
+    )
     last_fetched_at = models.DateTimeField(
         null=True, blank=True,
         help_text="Last time a fetch was ATTEMPTED (success or failure).",
@@ -632,7 +658,15 @@ class RawDocument(models.Model):
     )
     url = models.URLField(max_length=1000, unique=True)
     raw_content = models.TextField(
-        help_text="Full extracted text. Internal use only — AI processing, embeddings.",
+        blank=True,
+        default="",
+        help_text="Full extracted text. Internal use only — empty when offloaded to R2 via r2_key.",
+    )
+    r2_key = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Cloudflare R2 object key storing gzipped extracted text off-DB.",
     )
     fetched_at = models.DateTimeField(auto_now_add=True)
 

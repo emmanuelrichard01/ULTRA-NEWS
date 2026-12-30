@@ -701,19 +701,356 @@ def _log_clustering_decision(
     except Exception:
         pass
 
-
-def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
+def decide_cluster_match(
+    article: Article,
+    hybrid_candidates: list[_HybridCandidate],
+) -> tuple[Story | None, float, list[dict]]:
     """
-    Assign an Article to an existing Story cluster or create a new one (V6).
+    Stages 2–3 of V6 event resolution for one article against a shortlist.
+
+    Shared by the per-article path (`cluster_article`) and the batch engine
+    (`core.batch_clustering`) so both make identical decisions. Candidates may
+    be unsaved `Story` placeholders created earlier in the same batch; only
+    `title`, `summary`, `slug`, `first_seen_at` and `independent_count` are read.
+
+    Returns `(best_story_or_None, best_score, borderline_log_entries)`.
     """
     from core.event_verifier import (
         HYBRID_LEXICAL_FLOOR,
         VERIFIED_SCORE_THRESHOLD,
-        classify_content_kind,
-        clean_headline_for_embedding,
         score_pairs_batch_cross_encoder,
         verify_event_match,
     )
+
+    best_match = None
+    best_score = 0.0
+    borderline_to_log: list[dict] = []
+
+    # Pre-filter to candidates inside the temporal ceiling and above the hybrid
+    # floor before running the batched ONNX cross-encoder. Anchored on
+    # `first_seen_at` (never `auto_now` `last_updated_at`) so metadata
+    # refreshes never resurrect stale archived stories.
+    eligible: list[tuple[_HybridCandidate, float, str, str]] = []
+    for cand in hybrid_candidates:
+        story = cand.story
+        delta_hours = abs((article.published_date - story.first_seen_at).total_seconds()) / 3600.0
+        max_hours = 120.0 if (story.independent_count or 0) >= 2 else 72.0
+        if delta_hours > max_hours:
+            continue
+        if cand.raw_cosine < HYBRID_LEXICAL_FLOOR:
+            continue
+        cmp_title = cand.best_member_title or story.title
+        cmp_excerpt = cand.best_member_excerpt or getattr(story, "summary", "") or ""
+        eligible.append((cand, delta_hours, cmp_title, cmp_excerpt))
+
+    if not eligible:
+        return None, 0.0, borderline_to_log
+
+    # Single batched ONNX cross-encoder pass across eligible candidates.
+    ce_pairs = [
+        (
+            f"{article.title}. {(article.excerpt or '')[:160]}".strip(" ."),
+            f"{cmp_title}. {cmp_excerpt[:160]}".strip(" ."),
+        )
+        for _, _, cmp_title, cmp_excerpt in eligible
+    ]
+    ce_logits = score_pairs_batch_cross_encoder(ce_pairs)
+
+    evaluated: list[tuple[_HybridCandidate, object, str, str]] = []
+    llm_queue: list[tuple[int, _HybridCandidate, object, str, str]] = []
+
+    for idx, ((cand, delta_hours, cmp_title, cmp_excerpt), ce_logit) in enumerate(
+        zip(eligible, ce_logits, strict=False)
+    ):
+        verdict = verify_event_match(
+            article.title,
+            cmp_title,
+            cand.raw_cosine,
+            excerpt_a=article.excerpt or "",
+            excerpt_b=cmp_excerpt,
+            url_a=article.url or "",
+            delta_hours=delta_hours,
+            lexical_hit=cand.lexical_hit,
+            cross_encoder_logit=ce_logit,
+        )
+        evaluated.append((cand, verdict, cmp_title, cmp_excerpt))
+        if verdict.needs_llm_judge and len(llm_queue) < 4:
+            llm_queue.append((idx, cand, verdict, cmp_title, cmp_excerpt))
+
+    # Stage-3 batched LLM Event Judge ONLY on top uncertain candidates.
+    llm_verdicts = {}
+    if llm_queue:
+        from core.services.event_judge import EventJudgePair, judge_event_pairs
+
+        judge_pairs = [
+            EventJudgePair(
+                pair_id=str(idx),
+                title_a=article.title,
+                title_b=cmp_title,
+                excerpt_a=article.excerpt or "",
+                excerpt_b=cmp_excerpt,
+            )
+            for idx, _, _, cmp_title, cmp_excerpt in llm_queue
+        ]
+        llm_verdicts = judge_event_pairs(judge_pairs)
+
+    for idx, (cand, verdict, cmp_title, cmp_excerpt) in enumerate(evaluated):
+        matched = verdict.matched
+        score = verdict.adjusted_score
+        reasons = list(verdict.reasons)
+        llm_bool: bool | None = None
+        stage = verdict.stage
+
+        if str(idx) in llm_verdicts:
+            jv = llm_verdicts[str(idx)]
+            llm_bool = jv.same_event
+            if jv.same_event and jv.confidence >= 0.65:
+                matched = True
+                score = max(score, 0.84)
+                stage = "llm_judge_verified"
+                reasons.append(f"llm_judge_same_event:{jv.confidence:.2f}")
+            elif not jv.same_event and jv.confidence >= 0.65:
+                matched = False
+                score = min(score, 0.72)
+                stage = f"llm_judge_{jv.relation}"
+                reasons.append(f"llm_judge_{jv.relation}:{jv.confidence:.2f}")
+
+        # Log genuinely informative borderline decisions for offline evals.
+        if (
+            0.66 <= cand.raw_cosine <= 0.87
+            or llm_bool is not None
+            or stage in ("modality_conflict_guard", "digest_isolation_guard")
+        ) and len(borderline_to_log) < 2:
+            borderline_to_log.append({
+                "title_a": article.title,
+                "title_b": cmp_title,
+                "excerpt_a": article.excerpt or "",
+                "excerpt_b": cmp_excerpt,
+                "raw_cosine": cand.raw_cosine,
+                "cross_encoder_score": verdict.cross_encoder_prob,
+                "llm_verdict": llm_bool,
+                "final_matched": matched,
+                "final_score": score,
+                "stage": stage,
+                "reasons": reasons,
+                "story_slug_b": cand.story.slug,
+            })
+
+        if matched and score > best_score and score >= VERIFIED_SCORE_THRESHOLD:
+            best_score = score
+            best_match = cand.story
+
+    return best_match, best_score, borderline_to_log
+
+
+def refresh_story_after_additions(
+    story: Story,
+    added_articles: list[Article],
+    previous_status: str,
+) -> None:
+    """
+    Recompute a story's evidence after one or more articles joined it.
+
+    Counts, syndication, epistemics, tier, velocity, the independence-weighted
+    centroid, summary backfill, primary source, topics, V7 trajectory
+    milestones, cache invalidation, promotion and re-synthesis. The batch
+    engine calls this once per touched story rather than once per article,
+    which is where most of its saving comes from: a story gaining six reports
+    in one run used to repeat all of this six times.
+    """
+    if not added_articles:
+        return
+    from core.lifecycle import record_story_transition
+    from core.models import Source, StoryStatusEvent
+    from core.services.epistemics import evaluate_story_epistemics
+    from core.services.scraper import is_interstitial_text
+    from core.syndication import refresh_cluster_syndication
+
+    last_article = added_articles[-1]
+
+    source_count, independent_count, primary_found = _recount_cluster(story)
+    original_reporting_count = refresh_cluster_syndication(story)
+    epistemic = evaluate_story_epistemics(story)
+
+    story.source_count = source_count
+    story.independent_count = independent_count
+    story.original_reporting_count = original_reporting_count
+    story.belief = float(epistemic["belief"])
+    story.disbelief = float(epistemic["disbelief"])
+    story.uncertainty = float(epistemic["uncertainty"])
+    story.conflict_k = float(epistemic["conflict_k"])
+    story.effective_origins = float(epistemic["effective_origins"])
+    story.velocity_score = compute_velocity(independent_count, story.first_seen_at)
+    story.status = compute_tier(
+        independent_count,
+        story.velocity_score,
+        primary_found,
+        original_reporting_count=original_reporting_count,
+        effective_origins=story.effective_origins,
+        conflict_k=story.conflict_k,
+    )
+    if any(art.embedding is not None for art in added_articles):
+        recompute_weighted_centroid(story)
+
+    update_fields = [
+        'source_count', 'independent_count', 'original_reporting_count',
+        'belief', 'disbelief', 'uncertainty', 'conflict_k', 'effective_origins',
+        'velocity_score', 'status', 'embedding', 'last_updated_at',
+    ]
+    if not story.summary or is_interstitial_text(story.summary):
+        for art in added_articles:
+            if art.excerpt and not is_interstitial_text(art.excerpt):
+                story.summary = art.excerpt
+                update_fields.append('summary')
+                break
+
+    story.save(update_fields=update_fields)
+    story.update_primary_source()
+    refresh_story_topics(story)
+
+    # Record immutable V7 corroboration trajectory transitions.
+    outlet_label = getattr(last_article.source, "name", "") or "independent outlet"
+    if story.status == Story.Status.DEVELOPING and previous_status != Story.Status.DEVELOPING:
+        record_story_transition(
+            story,
+            StoryStatusEvent.EventType.DEVELOPING,
+            from_status=previous_status,
+            to_status=Story.Status.DEVELOPING,
+            trigger_article=last_article,
+            note=f"2nd independent origin confirmed ({outlet_label})",
+        )
+    elif story.status == Story.Status.CORROBORATED and previous_status != Story.Status.CORROBORATED:
+        record_story_transition(
+            story,
+            StoryStatusEvent.EventType.CORROBORATED,
+            from_status=previous_status,
+            to_status=Story.Status.CORROBORATED,
+            trigger_article=last_article,
+            note=f"Corroborated by {original_reporting_count} independent origins ({outlet_label})",
+        )
+
+    for art in added_articles:
+        is_primary_article = (
+            getattr(art.source, "source_type", "") == Source.SourceType.PRIMARY
+            or getattr(art.source, "source_role", "") == Source.SourceRole.PRIMARY_INSTITUTION
+        )
+        if is_primary_article:
+            record_story_transition(
+                story,
+                StoryStatusEvent.EventType.PRIMARY_ADDED,
+                from_status=previous_status,
+                to_status=story.status,
+                trigger_article=art,
+                note=f"Primary institutional source added ({getattr(art.source, 'name', '') or 'primary institution'})",
+            )
+
+    if story.conflict_k >= 0.25:
+        record_story_transition(
+            story,
+            StoryStatusEvent.EventType.DISPUTE_DETECTED,
+            from_status=previous_status,
+            to_status=story.status,
+            trigger_article=last_article,
+            note=f"Cross-desk conflict detected (K={story.conflict_k:.2f})",
+        )
+
+    if getattr(settings, "MOMENTUM_REFRESH_ON_CLUSTER", True):
+        from core.momentum import refresh_momentum
+        refresh_momentum([story.pk])
+
+    from core.invalidation import invalidate_story, publish_promotion
+    invalidate_story(story.slug)
+
+    if previous_status != story.status and story.status != Story.Status.WIRE:
+        publish_promotion(story)
+
+    if _should_resynthesize(story):
+        _dispatch_synthesis(story.id)
+
+
+def is_primary_institution_article(article: Article) -> bool:
+    from core.models import Source
+
+    return (
+        getattr(article.source, 'source_type', 'news') == Source.SourceType.PRIMARY
+        or getattr(article.source, 'source_role', '') == Source.SourceRole.PRIMARY_INSTITUTION
+    )
+
+
+def prepare_origin_story(article: Article, slug: str) -> Story:
+    """
+    Build (unsaved) the Story an article founds, and stamp the article's
+    origin fields. Shared by the per-article and batch paths.
+    """
+    from core.services.epistemics import evaluate_story_epistemics
+    from core.syndication import detect_wire_credit
+
+    has_primary = is_primary_institution_article(article)
+    is_retracted = (article.cascade_role or "") == "retracted"
+    orig_init = 0 if is_retracted else 1
+    status = compute_tier(orig_init, 0.0, has_primary, original_reporting_count=orig_init)
+
+    # Avoid triggering a lazy SQL SELECT on deferred Article.content
+    deferred = article.get_deferred_fields() if hasattr(article, "get_deferred_fields") else set()
+    art_body = "" if "content" in deferred else (article.content or "")
+    article.wire_credit = detect_wire_credit(article.title, article.excerpt, art_body)
+    article.is_syndicated = False
+    if not is_retracted:
+        article.cascade_role = "primary_origin" if has_primary else "true_origin"
+    article.is_primary_source = not is_retracted
+
+    epistemic = evaluate_story_epistemics(None, articles=[article], claim_text=article.title)
+    return Story(
+        title=article.title,
+        slug=slug,
+        summary=article.excerpt,
+        first_seen_at=article.published_date,
+        source_count=1,
+        independent_count=orig_init,
+        original_reporting_count=orig_init,
+        belief=float(epistemic["belief"]),
+        disbelief=float(epistemic["disbelief"]),
+        uncertainty=float(epistemic["uncertainty"]),
+        conflict_k=float(epistemic["conflict_k"]),
+        effective_origins=float(epistemic["effective_origins"]),
+        status=status,
+        velocity_score=0.0,
+        embedding=article.embedding,
+    )
+
+
+ORIGIN_ARTICLE_FIELDS = (
+    'story', 'embedding', 'content_kind',
+    'is_primary_source', 'wire_credit', 'is_syndicated', 'cascade_role',
+)
+
+
+def record_origin_primary_milestone(story: Story, article: Article) -> None:
+    if not is_primary_institution_article(article) or (article.cascade_role or "") == "retracted":
+        return
+    from core.lifecycle import record_story_transition
+    from core.models import StoryStatusEvent
+
+    outlet_label = getattr(article.source, "name", "") or "primary institution"
+    record_story_transition(
+        story,
+        StoryStatusEvent.EventType.PRIMARY_ADDED,
+        from_status=story.status,
+        to_status=story.status,
+        trigger_article=article,
+        note=f"Primary institutional source captured ({outlet_label})",
+    )
+
+
+def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
+    """
+    Assign an Article to an existing Story cluster or create a new one (V6).
+
+    The per-article path. Production batches go through
+    `core.batch_clustering.cluster_batch`, which makes the same decisions with
+    a fixed number of round trips per batch instead of dozens per article.
+    """
+    from core.event_verifier import classify_content_kind, clean_headline_for_embedding
 
     model = get_embedding_model()
 
@@ -740,118 +1077,9 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
 
         if not is_digest:
             if use_ann:
-                hybrid_candidates = _candidate_stories_hybrid(article)
-
-                # Pre-filter to candidates inside the temporal ceiling and above
-                # the hybrid floor before running batched ONNX cross-encoder.
-                # Anchored on `first_seen_at` (never `auto_now` `last_updated_at`)
-                # so metadata refreshes never resurrect stale archived stories.
-                eligible: list[tuple[_HybridCandidate, float, str, str]] = []
-                for cand in hybrid_candidates:
-                    story = cand.story
-                    delta_hours = abs((article.published_date - story.first_seen_at).total_seconds()) / 3600.0
-                    max_hours = 120.0 if story.independent_count >= 2 else 72.0
-                    if delta_hours > max_hours:
-                        continue
-                    if cand.raw_cosine < HYBRID_LEXICAL_FLOOR:
-                        continue
-                    cmp_title = cand.best_member_title or story.title
-                    cmp_excerpt = cand.best_member_excerpt or getattr(story, "summary", "") or ""
-                    eligible.append((cand, delta_hours, cmp_title, cmp_excerpt))
-
-                # Single batched ONNX cross-encoder pass across eligible candidates.
-                ce_pairs = [
-                    (
-                        f"{article.title}. {(article.excerpt or '')[:160]}".strip(" ."),
-                        f"{cmp_title}. {cmp_excerpt[:160]}".strip(" ."),
-                    )
-                    for _, _, cmp_title, cmp_excerpt in eligible
-                ]
-                ce_logits = score_pairs_batch_cross_encoder(ce_pairs)
-
-                evaluated: list[tuple[_HybridCandidate, object, str, str]] = []
-                llm_queue: list[tuple[int, _HybridCandidate, object, str, str]] = []
-
-                for idx, ((cand, delta_hours, cmp_title, cmp_excerpt), ce_logit) in enumerate(
-                    zip(eligible, ce_logits, strict=False)
-                ):
-                    verdict = verify_event_match(
-                        article.title,
-                        cmp_title,
-                        cand.raw_cosine,
-                        excerpt_a=article.excerpt or "",
-                        excerpt_b=cmp_excerpt,
-                        url_a=article.url or "",
-                        delta_hours=delta_hours,
-                        lexical_hit=cand.lexical_hit,
-                        cross_encoder_logit=ce_logit,
-                    )
-                    evaluated.append((cand, verdict, cmp_title, cmp_excerpt))
-                    if verdict.needs_llm_judge and len(llm_queue) < 4:
-                        llm_queue.append((idx, cand, verdict, cmp_title, cmp_excerpt))
-
-                # Stage-3 batched LLM Event Judge ONLY on top uncertain candidates.
-                llm_verdicts = {}
-                if llm_queue:
-                    from core.services.event_judge import EventJudgePair, judge_event_pairs
-
-                    judge_pairs = [
-                        EventJudgePair(
-                            pair_id=str(idx),
-                            title_a=article.title,
-                            title_b=cmp_title,
-                            excerpt_a=article.excerpt or "",
-                            excerpt_b=cmp_excerpt,
-                        )
-                        for idx, _, _, cmp_title, cmp_excerpt in llm_queue
-                    ]
-                    llm_verdicts = judge_event_pairs(judge_pairs)
-
-                for idx, (cand, verdict, cmp_title, cmp_excerpt) in enumerate(evaluated):
-                    matched = verdict.matched
-                    score = verdict.adjusted_score
-                    reasons = list(verdict.reasons)
-                    llm_bool: bool | None = None
-                    stage = verdict.stage
-
-                    if str(idx) in llm_verdicts:
-                        jv = llm_verdicts[str(idx)]
-                        llm_bool = jv.same_event
-                        if jv.same_event and jv.confidence >= 0.65:
-                            matched = True
-                            score = max(score, 0.84)
-                            stage = "llm_judge_verified"
-                            reasons.append(f"llm_judge_same_event:{jv.confidence:.2f}")
-                        elif not jv.same_event and jv.confidence >= 0.65:
-                            matched = False
-                            score = min(score, 0.72)
-                            stage = f"llm_judge_{jv.relation}"
-                            reasons.append(f"llm_judge_{jv.relation}:{jv.confidence:.2f}")
-
-                    # Log genuinely informative borderline decisions for offline evals.
-                    if (
-                        0.66 <= cand.raw_cosine <= 0.87
-                        or llm_bool is not None
-                        or stage in ("modality_conflict_guard", "digest_isolation_guard")
-                    ) and len(borderline_to_log) < 2:
-                        borderline_to_log.append({
-                            "title_a": article.title,
-                            "title_b": cmp_title,
-                            "excerpt_a": article.excerpt or "",
-                            "excerpt_b": cmp_excerpt,
-                            "raw_cosine": cand.raw_cosine,
-                            "cross_encoder_score": verdict.cross_encoder_prob,
-                            "llm_verdict": llm_bool,
-                            "final_matched": matched,
-                            "final_score": score,
-                            "stage": stage,
-                            "reasons": reasons,
-                            "story_slug_b": cand.story.slug,
-                        })
-
-                    if matched and score > best_score and score >= VERIFIED_SCORE_THRESHOLD:
-                        best_score = score
-                        best_match = cand.story
+                best_match, best_score, borderline_to_log = decide_cluster_match(
+                    article, _candidate_stories_hybrid(article)
+                )
             else:
                 candidate_stories = _candidate_stories(article, use_ann=False)
                 for story in candidate_stories:
@@ -868,124 +1096,7 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
             if not best_match.articles.filter(id=article.id).exists():
                 article.story = best_match
                 article.save(update_fields=['story', 'embedding', 'content_kind'])
-
-                previous_status = best_match.status
-
-                source_count, independent_count, primary_found = _recount_cluster(best_match)
-                from core.lifecycle import record_story_transition
-                from core.models import Source, StoryStatusEvent
-                from core.services.epistemics import evaluate_story_epistemics
-                from core.syndication import refresh_cluster_syndication
-
-                original_reporting_count = refresh_cluster_syndication(best_match)
-                epistemic = evaluate_story_epistemics(best_match)
-
-                best_match.source_count = source_count
-                best_match.independent_count = independent_count
-                best_match.original_reporting_count = original_reporting_count
-                best_match.belief = float(epistemic["belief"])
-                best_match.disbelief = float(epistemic["disbelief"])
-                best_match.uncertainty = float(epistemic["uncertainty"])
-                best_match.conflict_k = float(epistemic["conflict_k"])
-                best_match.effective_origins = float(epistemic["effective_origins"])
-                best_match.velocity_score = compute_velocity(
-                    independent_count, best_match.first_seen_at
-                )
-                best_match.status = compute_tier(
-                    independent_count,
-                    best_match.velocity_score,
-                    primary_found,
-                    original_reporting_count=original_reporting_count,
-                    effective_origins=best_match.effective_origins,
-                    conflict_k=best_match.conflict_k,
-                )
-                _update_centroid(best_match, article)
-
-                from core.services.scraper import is_interstitial_text
-
-                update_fields = [
-                    'source_count', 'independent_count', 'original_reporting_count',
-                    'belief', 'disbelief', 'uncertainty', 'conflict_k', 'effective_origins',
-                    'velocity_score', 'status', 'embedding', 'last_updated_at',
-                ]
-                if (
-                    (not best_match.summary or is_interstitial_text(best_match.summary))
-                    and article.excerpt
-                    and not is_interstitial_text(article.excerpt)
-                ):
-                    best_match.summary = article.excerpt
-                    update_fields.append('summary')
-
-                best_match.save(update_fields=update_fields)
-                best_match.update_primary_source()
-                refresh_story_topics(best_match)
-
-                # Record immutable V7 corroboration trajectory transitions
-                outlet_label = getattr(article.source, "name", "") or "independent outlet"
-                if (
-                    best_match.status == Story.Status.DEVELOPING
-                    and previous_status != Story.Status.DEVELOPING
-                ):
-                    record_story_transition(
-                        best_match,
-                        StoryStatusEvent.EventType.DEVELOPING,
-                        from_status=previous_status,
-                        to_status=Story.Status.DEVELOPING,
-                        trigger_article=article,
-                        note=f"2nd independent origin confirmed ({outlet_label})",
-                    )
-                elif (
-                    best_match.status == Story.Status.CORROBORATED
-                    and previous_status != Story.Status.CORROBORATED
-                ):
-                    record_story_transition(
-                        best_match,
-                        StoryStatusEvent.EventType.CORROBORATED,
-                        from_status=previous_status,
-                        to_status=Story.Status.CORROBORATED,
-                        trigger_article=article,
-                        note=f"Corroborated by {original_reporting_count} independent origins ({outlet_label})",
-                    )
-
-                is_primary_article = (
-                    getattr(article.source, "source_type", "") == Source.SourceType.PRIMARY
-                    or getattr(article.source, "source_role", "") == Source.SourceRole.PRIMARY_INSTITUTION
-                )
-                if is_primary_article:
-                    record_story_transition(
-                        best_match,
-                        StoryStatusEvent.EventType.PRIMARY_ADDED,
-                        from_status=previous_status,
-                        to_status=best_match.status,
-                        trigger_article=article,
-                        note=f"Primary institutional source added ({outlet_label})",
-                    )
-
-                if best_match.conflict_k >= 0.25:
-                    record_story_transition(
-                        best_match,
-                        StoryStatusEvent.EventType.DISPUTE_DETECTED,
-                        from_status=previous_status,
-                        to_status=best_match.status,
-                        trigger_article=article,
-                        note=f"Cross-desk conflict detected (K={best_match.conflict_k:.2f})",
-                    )
-
-                if getattr(settings, "MOMENTUM_REFRESH_ON_CLUSTER", True):
-                    from core.momentum import refresh_momentum
-                    refresh_momentum([best_match.pk])
-
-                from core.invalidation import invalidate_story, publish_promotion
-                invalidate_story(best_match.slug)
-
-                if (
-                    previous_status != best_match.status
-                    and best_match.status != Story.Status.WIRE
-                ):
-                    publish_promotion(best_match)
-
-                if _should_resynthesize(best_match):
-                    _dispatch_synthesis(best_match.id)
+                refresh_story_after_additions(best_match, [article], best_match.status)
 
             for entry in borderline_to_log:
                 _log_clustering_decision(
@@ -994,84 +1105,26 @@ def cluster_article(article: Article, scorer: ClusterScorer = None) -> Story:
                     **entry,
                 )
             return best_match
-        else:
-            slug = slugify(article.title)[:200] or f"story-{uuid.uuid4().hex[:8]}"
-            base_slug = slug
-            counter = 1
-            while Story.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
 
-            from core.lifecycle import record_story_transition
-            from core.models import Source, StoryStatusEvent
-            from core.services.epistemics import evaluate_story_epistemics
-            from core.syndication import detect_wire_credit
+        slug = slugify(article.title)[:200] or f"story-{uuid.uuid4().hex[:8]}"
+        base_slug = slug
+        counter = 1
+        while Story.objects.filter(slug=slug).exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
 
-            has_primary = (
-                getattr(article.source, 'source_type', 'news') == Source.SourceType.PRIMARY
-                or getattr(article.source, 'source_role', '') == Source.SourceRole.PRIMARY_INSTITUTION
+        story = prepare_origin_story(article, slug)
+        story.save()
+
+        article.story = story
+        article.save(update_fields=list(ORIGIN_ARTICLE_FIELDS))
+        refresh_story_topics(story)
+        record_origin_primary_milestone(story, article)
+
+        for entry in borderline_to_log:
+            _log_clustering_decision(
+                source="auto_borderline",
+                story_slug_a=story.slug,
+                **entry,
             )
-            is_retracted = (article.cascade_role or "") == "retracted"
-            orig_init = 0 if is_retracted else 1
-            status = compute_tier(
-                orig_init,
-                0.0,
-                has_primary,
-                original_reporting_count=orig_init,
-            )
-
-            # Avoid triggering a lazy SQL SELECT on deferred Article.content
-            deferred = article.get_deferred_fields() if hasattr(article, "get_deferred_fields") else set()
-            art_body = "" if "content" in deferred else (article.content or "")
-            article.wire_credit = detect_wire_credit(
-                article.title, article.excerpt, art_body,
-            )
-            article.is_syndicated = False
-            if not is_retracted:
-                article.cascade_role = "primary_origin" if has_primary else "true_origin"
-
-            epistemic = evaluate_story_epistemics(None, articles=[article], claim_text=article.title)
-            story = Story.objects.create(
-                title=article.title,
-                slug=slug,
-                summary=article.excerpt,
-                first_seen_at=article.published_date,
-                source_count=1,
-                independent_count=orig_init,
-                original_reporting_count=orig_init,
-                belief=float(epistemic["belief"]),
-                disbelief=float(epistemic["disbelief"]),
-                uncertainty=float(epistemic["uncertainty"]),
-                conflict_k=float(epistemic["conflict_k"]),
-                effective_origins=float(epistemic["effective_origins"]),
-                status=status,
-                velocity_score=0.0,
-                embedding=article.embedding,
-            )
-
-            article.story = story
-            article.is_primary_source = not is_retracted
-            article.save(update_fields=[
-                'story', 'embedding', 'content_kind',
-                'is_primary_source', 'wire_credit', 'is_syndicated', 'cascade_role',
-            ])
-            refresh_story_topics(story)
-
-            if has_primary and not is_retracted:
-                outlet_label = getattr(article.source, "name", "") or "primary institution"
-                record_story_transition(
-                    story,
-                    StoryStatusEvent.EventType.PRIMARY_ADDED,
-                    from_status=status,
-                    to_status=status,
-                    trigger_article=article,
-                    note=f"Primary institutional source captured ({outlet_label})",
-                )
-
-            for entry in borderline_to_log:
-                _log_clustering_decision(
-                    source="auto_borderline",
-                    story_slug_a=story.slug,
-                    **entry,
-                )
-            return story
+        return story

@@ -958,7 +958,9 @@ def build_story_cascade(
             try:
                 raw_doc = getattr(art, "raw_document", None)
                 if raw_doc is not None:
-                    body_text = str(getattr(raw_doc, "raw_content", "") or "")
+                    from core.services.raw_storage import read_raw_document
+
+                    body_text = read_raw_document(raw_doc)
             except Exception:
                 # OneToOne Reverse relation raises RelatedObjectDoesNotExist when absent.
                 body_text = ""

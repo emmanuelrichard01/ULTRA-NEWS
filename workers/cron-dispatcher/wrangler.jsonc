@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ultra-news-cron",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-30",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.25
+    }
+  },
+  "r2_buckets": [
+    {
+      "binding": "STATE_BUCKET",
+      "bucket_name": "ultra-news-audio"
+    }
+  ],
+  "vars": {
+    "GITHUB_REPO": "emmanuelrichard01/ULTRA-NEWS",
+    "GITHUB_REF": "main",
+    "INGEST_WORKFLOW": "ingest.yml",
+    "EDITORIAL_WORKFLOW": "pipeline.yml",
+    "HEALTH_URL": "https://ultra-news-emc.koyeb.app/api/v1/health"
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  }
+}

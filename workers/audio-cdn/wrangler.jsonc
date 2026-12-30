@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ultra-news-audio",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-28",
+  "compatibility_date": "2026-12-30",
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,

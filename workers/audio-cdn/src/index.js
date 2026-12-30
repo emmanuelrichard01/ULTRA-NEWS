@@ -12,6 +12,9 @@
 
 const ALLOWED_PREFIX = "briefings/";
 const SAFE_KEY_RE = /^briefings\/[a-zA-Z0-9._-]+\.(mp3|ogg|webm|wav|json)$/;
+const RAW_DOC_PREFIX = "raw-docs/";
+const SAFE_RAW_DOC_KEY_RE = /^(?:raw-docs\/[a-zA-Z0-9._/-]+\.(?:txt\.gz|txt|html\.gz)|websub-inbox\/[a-zA-Z0-9._/-]+\.(?:xml|json))$/;
+const WEBSUB_PREFIX = "websub-inbox/";
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB hard ceiling per briefing file
 
 const READ_CORS_HEADERS = {
@@ -92,13 +95,26 @@ export default {
       return jsonResponse({ status: "ok", service: "ultra-news-audio" });
     }
 
-    // Authenticated listing for rolling 48h retention pruning.
-    if (method === "GET" && (key === "briefings" || key === "briefings/")) {
+    // Authenticated listing for rolling retention pruning (`briefings/`, `raw-docs/`, `websub-inbox/`).
+    if (
+      method === "GET" &&
+      (key === "briefings" ||
+        key === "briefings/" ||
+        key === "raw-docs" ||
+        key === "raw-docs/" ||
+        key === "websub-inbox" ||
+        key === "websub-inbox/")
+    ) {
       if (!(await isAuthorized(request, env))) {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
+      const prefix = key.startsWith("raw-docs")
+        ? RAW_DOC_PREFIX
+        : key.startsWith("websub-inbox")
+          ? WEBSUB_PREFIX
+          : ALLOWED_PREFIX;
       const listed = await env.AUDIO_BUCKET.list({
-        prefix: ALLOWED_PREFIX,
+        prefix,
         limit: 500,
       });
       return jsonResponse({
@@ -112,8 +128,50 @@ export default {
       });
     }
 
-    if (!SAFE_KEY_RE.test(key)) {
+    const isBriefingKey = SAFE_KEY_RE.test(key);
+    const isRawDocKey = SAFE_RAW_DOC_KEY_RE.test(key) && !key.includes("..");
+    if (!isBriefingKey && !isRawDocKey) {
       return jsonResponse({ error: "invalid_key" }, 400);
+    }
+
+    // Raw article text is strictly private (internal AI/evidence processing only).
+    if (isRawDocKey) {
+      if (!(await isAuthorized(request, env))) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      if (method === "GET" || method === "HEAD") {
+        const obj = method === "HEAD" ? await env.AUDIO_BUCKET.head(key) : await env.AUDIO_BUCKET.get(key);
+        if (!obj) {
+          return jsonResponse({ error: "not_found" }, 404);
+        }
+        return new Response(method === "HEAD" ? null : obj.body, {
+          status: 200,
+          headers: {
+            "Content-Type": obj.httpMetadata?.contentType || "application/gzip",
+            "Content-Length": String(obj.size),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+      if (method === "PUT") {
+        if (!request.body) {
+          return jsonResponse({ error: "empty_body" }, 400);
+        }
+        const contentType = request.headers.get("Content-Type") || "application/gzip";
+        const uploaded = await env.AUDIO_BUCKET.put(key, request.body, {
+          httpMetadata: {
+            contentType,
+            cacheControl: "private, no-store",
+          },
+        });
+        return jsonResponse({ key: uploaded.key, size: uploaded.size, etag: uploaded.httpEtag }, 201);
+      }
+      if (method === "DELETE") {
+        await env.AUDIO_BUCKET.delete(key);
+        return jsonResponse({ deleted: key }, 200);
+      }
+      return jsonResponse({ error: "method_not_allowed" }, 405);
     }
 
     // Public read / byte-range audio streaming from R2.
