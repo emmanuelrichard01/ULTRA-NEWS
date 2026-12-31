@@ -74,6 +74,49 @@ export function formatUtcStamp(iso?: string | null): string {
 }
 
 /**
+ * Satori only bundles our local Latin Satoshi + IBM Plex Mono fonts. When an
+ * arbitrary multilingual headline contains complex-script glyphs (Arabic,
+ * Devanagari, Tamil, CJK, Hebrew, Thai, emoji), Satori auto-fetches a Google
+ * Fonts fallback TTF whose GSUB `lookupType: 5 - substFormat: 3` table crashes
+ * Satori's bundled opentype.js parser during `next build` and runtime OG renders.
+ *
+ * Strip unsupported code points and normalize common punctuation so every OG
+ * card renders deterministically with local fonts.
+ */
+const OG_ALLOWED_CHAR = /[\u0020-\u024F\u2000-\u206F\u20A0-\u20CF\u2190-\u21FF°±×÷]/u;
+const OG_LETTER = /\p{L}/u;
+const OG_LATIN_LETTER = /\p{Script=Latin}/u;
+
+export function hasOgSafeLatinText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  let letters = 0;
+  let latin = 0;
+  for (const ch of text.normalize('NFC')) {
+    if (OG_LETTER.test(ch)) {
+      letters += 1;
+      if (OG_LATIN_LETTER.test(ch)) latin += 1;
+    }
+  }
+  return letters >= 3 && latin / letters >= 0.7;
+}
+
+export function sanitizeOgText(text: string | null | undefined, fallback = ''): string {
+  if (!text) return fallback;
+  let out = '';
+  for (const ch of text.normalize('NFC')) {
+    if (OG_ALLOWED_CHAR.test(ch)) {
+      out += ch;
+    } else if (/\s/.test(ch)) {
+      out += ' ';
+    }
+  }
+  const collapsed = out.replace(/\s+/g, ' ').trim();
+  const alnumCount = (collapsed.match(/[A-Za-z0-9\u00C0-\u024F]/g) ?? []).length;
+  if (alnumCount < 2) return fallback;
+  return collapsed;
+}
+
+/**
  * The fonts, read from the repo rather than fetched per render: a card is
  * generated on a crawler's first request, and a network hop to a font CDN is
  * the slowest, least reliable part of that. OFL-licensed; see assets/og-fonts.
@@ -317,7 +360,8 @@ export function ListCard({
   italic?: string;
   stories: { title: string; outlets: number }[];
 }) {
-  const heading = italic ? `${title} ${italic}` : title;
+  const safeKicker = sanitizeOgText(kicker, 'Ultra News');
+  const heading = sanitizeOgText(italic ? `${title} ${italic}` : title, 'Ultra News');
   return (
     <div
       style={{
@@ -344,7 +388,7 @@ export function ListCard({
             color: SUBTLE,
           }}
         >
-          {kicker}
+          {safeKicker}
         </div>
       </div>
 
@@ -394,7 +438,7 @@ export function ListCard({
                 lineClamp: 1,
               }}
             >
-              {s.title}
+              {sanitizeOgText(s.title, 'Corroborated international report on Ultra News')}
             </div>
             <Meter outlets={s.outlets} scale={0.7} />
             <div

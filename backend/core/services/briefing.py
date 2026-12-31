@@ -582,41 +582,72 @@ def build_briefing(
             from core.models import BriefingSnapshot
 
             if is_default_global:
+                current_slugs = {
+                    str(it.get("slug") or "")
+                    for it in items
+                    if it.get("slug")
+                }
+
+                def _chapter_slugs(audio_dict: dict) -> set[str]:
+                    return {
+                        str(ch.get("slug") or "")
+                        for ch in (audio_dict.get("chapters") or [])
+                        if isinstance(ch, dict) and ch.get("slug")
+                    }
+
                 recent_cutoff = timezone.now() - timedelta(hours=6)
-                prev_payload = (
+                for prev_payload in (
                     BriefingSnapshot.objects.filter(
                         cache_key__startswith="briefing:v1:",
                         cache_key__endswith=f":{digest}",
                         created_at__gte=recent_cutoff,
                     )
                     .order_by("-created_at")
-                    .values_list("payload", flat=True)
-                    .first()
-                )
-                if prev_payload and (prev_payload.get("audio") or {}).get("url"):
-                    inherited_audio = dict(prev_payload["audio"])
-                else:
-                    # Stories rotate hourly; keep serving the latest studio recording
-                    # from the last 12h with an explicit prior-edition marker until
-                    # the next scheduled pipeline run synthesizes fresh audio.
-                    fallback_cutoff = timezone.now() - timedelta(hours=12)
+                    .values_list("payload", flat=True)[:5]
+                ):
+                    audio_obj = (prev_payload or {}).get("audio")
+                    if (
+                        isinstance(audio_obj, dict)
+                        and audio_obj.get("url")
+                        and not audio_obj.get("is_previous_edition")
+                    ):
+                        inherited_audio = dict(audio_obj)
+                        break
+
+                if inherited_audio is None:
+                    # Stories rotate hourly; reuse only a *native* studio
+                    # recording from the last 3h whose chapters substantially
+                    # overlap the current stories (>= 60%) so we never attach a
+                    # stale broadcast that narrates completely different news.
+                    # Never chain `is_previous_edition` snapshots forward.
+                    fallback_cutoff = timezone.now() - timedelta(hours=3)
                     for snap_payload in (
                         BriefingSnapshot.objects.filter(
                             cache_key__startswith="briefing:v1:",
                             created_at__gte=fallback_cutoff,
                         )
                         .order_by("-created_at")
-                        .values_list("payload", flat=True)[:10]
+                        .values_list("payload", flat=True)[:12]
                     ):
                         audio_obj = (snap_payload or {}).get("audio")
-                        if isinstance(audio_obj, dict) and audio_obj.get("url"):
-                            inherited_audio = {
-                                **audio_obj,
-                                "is_previous_edition": True,
-                                "recorded_at": audio_obj.get("recorded_at")
-                                or snap_payload.get("generated_at"),
-                            }
-                            break
+                        if (
+                            not isinstance(audio_obj, dict)
+                            or not audio_obj.get("url")
+                            or audio_obj.get("is_previous_edition")
+                        ):
+                            continue
+                        audio_slugs = _chapter_slugs(audio_obj)
+                        if audio_slugs and current_slugs:
+                            overlap = len(current_slugs & audio_slugs) / len(current_slugs)
+                            if overlap < 0.6:
+                                continue
+                        inherited_audio = {
+                            **audio_obj,
+                            "is_previous_edition": True,
+                            "recorded_at": audio_obj.get("recorded_at")
+                            or snap_payload.get("generated_at"),
+                        }
+                        break
 
                 previous_for_diff = (
                     BriefingSnapshot.objects.filter(cache_key__startswith="briefing:v1:")

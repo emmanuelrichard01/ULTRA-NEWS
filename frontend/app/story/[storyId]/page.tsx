@@ -190,17 +190,17 @@ function RelatedStories({ stories }: { stories: StoryDetail[] }) {
   );
 }
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export async function generateStaticParams() {
   try {
-    const [wire, record] = await Promise.all([
-      fetchStories({ limit: 40 }),
-      fetchStories({ limit: 20, sort: 'significance' }),
-    ]);
-    const slugs = new Set(
-      [...wire.items, ...record.items].map((s) => s.slug).filter(Boolean)
-    );
+    const leads = await fetchStories({
+      limit: 12,
+      sort: 'latest',
+      minSources: 2,
+      revalidate: 3600,
+    });
+    const slugs = new Set(leads.items.map((s) => s.slug).filter(Boolean));
     return [...slugs].map((storyId) => ({ storyId }));
   } catch {
     return [];

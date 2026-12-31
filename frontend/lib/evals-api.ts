@@ -74,7 +74,7 @@ export async function fetchEvalScorecard(): Promise<EvalScorecardResponse | null
   try {
     const res = await fetch(`${getApiUrl()}/api/v1/methodology/evals`, {
       headers: serverHeaders(),
-      next: { revalidate: 900 },
+      next: { revalidate: 3600 },
     });
     if (!res.ok) {
       return null;

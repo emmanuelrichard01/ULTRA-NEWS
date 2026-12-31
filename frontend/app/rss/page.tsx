@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/rss' },
 };
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 const EDITION_FEEDS = [
   {

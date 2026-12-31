@@ -46,7 +46,7 @@ export function generateStaticParams() {
 
 // Prerendered per topic via generateStaticParams, revalidated on an interval.
 // See app/page.tsx for why the `searchParams` prop is deliberately absent.
-export const revalidate = 60;
+export const revalidate = 900;
 
 /**
  * Topics are a fixed set, all listed by generateStaticParams. Anything else is
@@ -67,10 +67,10 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
   // Leads and momentum are scoped to the beat, so each desk leads with the
   // newest confirmed stories and fastest-accelerating coverage in its own lane.
   const [initialStories, leadStories, pulse, beatMomentum] = await Promise.all([
-    fetchStories({ sort: edition.sort, minSources: edition.minSources, category }),
-    fetchLeadStories({ category, limit: 4 }),
+    fetchStories({ sort: edition.sort, minSources: edition.minSources, category, revalidate: 900 }),
+    fetchLeadStories({ category, limit: 4, revalidate: 900 }),
     fetchTopicPulse(),
-    fetchMomentumStories({ category, limit: 5 }),
+    fetchMomentumStories({ category, limit: 5, revalidate: 900 }),
   ]);
 
   const structuredData = {

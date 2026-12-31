@@ -14,12 +14,13 @@ export const metadata: Metadata = {
 
 // Prerendered and revalidated on an interval — see app/page.tsx for why the
 // `searchParams` prop is deliberately absent.
-export const revalidate = 60;
+export const revalidate = 900;
 
 export default async function RecordPage() {
   const initialStories = await fetchStories({
     sort: edition.sort,
     minSources: edition.minSources,
+    revalidate: 900,
   });
 
   return <FeedPage edition={edition} initialStories={initialStories} />;

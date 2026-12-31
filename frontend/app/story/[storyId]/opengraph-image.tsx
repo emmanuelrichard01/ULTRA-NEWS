@@ -15,6 +15,7 @@ import {
   levelColor,
   loadOgFonts,
   photoDataUri,
+  sanitizeOgText,
   truncateProofHash,
 } from '@/lib/og';
 import { groupByOutlet } from '@/lib/outlets';
@@ -26,13 +27,13 @@ import { CATEGORY_MAP } from '@/lib/types';
  * It says what the product says — the headline, how many independent
  * newsrooms stand behind it, original reporting vs collapsed wire reprints,
  * and the truncated cryptographic proof hash — so a shared story carries its
- * evidence with it instead of a generic logo tile. Regenerated with the page.
+ * evidence with it instead of a generic logo tile. Regenerated daily.
  */
 
 export const alt = 'Story headline with the number of independent newsrooms reporting it, on Ultra News';
 export const size = OG_SIZE;
 export const contentType = 'image/png';
-export const revalidate = 300;
+export const revalidate = 86400;
 
 export default async function Image({ params }: { params: Promise<{ storyId: string }> }) {
   const { storyId } = await params;
@@ -61,7 +62,9 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
   const articles = [...(story.articles ?? [])].sort(
     (a, b) => new Date(a.published_date).getTime() - new Date(b.published_date).getTime()
   );
-  const outlets = groupByOutlet(articles).map((o) => o.name);
+  const outlets = groupByOutlet(articles)
+    .map((o) => sanitizeOgText(o.name))
+    .filter(Boolean);
   const count = story.independent_count;
   const originalCount =
     typeof story.original_reporting_count === 'number' && story.original_reporting_count >= 0
@@ -87,16 +90,24 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
   }
 
   const category = story.categories?.[0];
-  const dateline = [
-    category ? CATEGORY_MAP[category]?.displayName ?? category : null,
-    new Date(story.first_seen_at).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    }),
-  ]
-    .filter(Boolean)
-    .join('  ·  ');
+  const dateline = sanitizeOgText(
+    [
+      category ? CATEGORY_MAP[category]?.displayName ?? category : null,
+      new Date(story.first_seen_at).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
+    ]
+      .filter(Boolean)
+      .join('  ·  '),
+    'Ultra News'
+  );
+
+  const safeTitle = sanitizeOgText(
+    story.title,
+    `International report corroborated across ${count} ${count === 1 ? 'newsroom' : 'newsrooms'}`
+  );
 
   const outletLine =
     outlets.slice(0, 4).join('  ·  ') + (outlets.length > 4 ? `  +${outlets.length - 4} more` : '');
@@ -142,7 +153,7 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
                 display: 'block',
                 marginTop: 14,
                 fontFamily: 'Serif',
-                fontSize: headlineSize(story.title, !photo),
+                fontSize: headlineSize(safeTitle, !photo),
                 lineHeight: 1.02,
                 letterSpacing: '-0.02em',
                 color: INK,
@@ -150,7 +161,7 @@ export default async function Image({ params }: { params: Promise<{ storyId: str
                 textWrap: 'balance',
               }}
             >
-              {story.title}
+              {safeTitle}
             </div>
           </div>
 

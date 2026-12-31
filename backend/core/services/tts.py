@@ -38,6 +38,13 @@ GEMINI_TTS_DEFAULT_MODELS = (
     "gemini-3.8-flash-tts",
 )
 GEMINI_TTS_DEFAULT_VOICE = "Charon"
+# Batch briefings tolerate long calls; interactive clips (Verify / Ask) use a
+# much tighter budget so a stalled model fails over while the listener waits.
+GEMINI_TTS_PIPELINE_TIMEOUT_MS = 45_000
+GEMINI_TTS_INTERACTIVE_TIMEOUT_MS = 20_000
+GEMINI_TTS_EXHAUSTED_KEY_PREFIX = "tts:gemini_exhausted:"
+GEMINI_TTS_RATE_EXHAUSTED_TTL = 120  # per-minute quota: retry soon
+GEMINI_TTS_DAILY_EXHAUSTED_TTL = 3600  # per-day quota: back off for an hour
 
 KOKORO_DEFAULT_VOICE = "bm_george"  # Crisp British male newsroom anchor; `af_heart` is warm US female
 KOKORO_MODEL_URL = (
@@ -145,6 +152,7 @@ class GeminiTTSProvider:
         model: str = "",
         voice: str = "",
         fallback_models: Optional[tuple[str, ...]] = None,
+        timeout_ms: int = GEMINI_TTS_PIPELINE_TIMEOUT_MS,
     ):
         self._api_key = api_key
         self._models = (
@@ -153,6 +161,7 @@ class GeminiTTSProvider:
             else (fallback_models or GEMINI_TTS_DEFAULT_MODELS)
         )
         self.default_voice = voice or GEMINI_TTS_DEFAULT_VOICE
+        self.timeout_ms = timeout_ms
         self._client = None
         self._exhausted_models: set[str] = set()
 
@@ -165,9 +174,42 @@ class GeminiTTSProvider:
             # to local Kokoro-82M ONNX instead of hanging the pipeline.
             self._client = genai.Client(
                 api_key=self._api_key,
-                http_options={"api_version": "v1beta", "timeout": 45_000},
+                http_options={"api_version": "v1beta", "timeout": int(self.timeout_ms)},
             )
         return self._client
+
+    def _is_exhausted(self, model_id: str) -> bool:
+        """
+        Per-instance AND process/cluster-wide 429 memory.
+
+        Every `/tts/speak` request builds a fresh provider, so the per-instance
+        set alone never helped interactive clips: each click re-paid a doomed
+        round trip to an exhausted model. The shared cache flag lets every
+        request skip straight to a healthy model (or the next provider).
+        """
+        if model_id in self._exhausted_models:
+            return True
+        try:
+            from django.core.cache import cache
+
+            return bool(cache.get(f"{GEMINI_TTS_EXHAUSTED_KEY_PREFIX}{model_id}"))
+        except Exception:  # noqa: BLE001 - cache hiccups must never block synthesis
+            return False
+
+    def _mark_exhausted(self, model_id: str, err_text: str) -> None:
+        self._exhausted_models.add(model_id)
+        lowered = err_text.lower()
+        ttl = (
+            GEMINI_TTS_DAILY_EXHAUSTED_TTL
+            if ("perday" in lowered or "per day" in lowered or "daily" in lowered)
+            else GEMINI_TTS_RATE_EXHAUSTED_TTL
+        )
+        try:
+            from django.core.cache import cache
+
+            cache.set(f"{GEMINI_TTS_EXHAUSTED_KEY_PREFIX}{model_id}", 1, timeout=ttl)
+        except Exception:  # noqa: BLE001
+            pass
 
     def synthesize(
         self,
@@ -196,7 +238,7 @@ class GeminiTTSProvider:
         client = self._get_client()
         last_err: Optional[Exception] = None
         for model_id in self._models:
-            if model_id in self._exhausted_models:
+            if self._is_exhausted(model_id):
                 continue
             try:
                 resp = client.models.generate_content(
@@ -240,7 +282,7 @@ class GeminiTTSProvider:
                 last_err = exc
                 err_text = str(exc)
                 if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
-                    self._exhausted_models.add(model_id)
+                    self._mark_exhausted(model_id, err_text)
                 logger.warning("Gemini TTS model %s failed: %s", model_id, err_text[:180])
                 continue
 

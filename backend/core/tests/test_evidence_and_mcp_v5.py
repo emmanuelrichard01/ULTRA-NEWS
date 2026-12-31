@@ -821,7 +821,7 @@ def test_verify_endpoint_atomic_and_epistemic_honesty(client, rich_evidence_corp
 
 @pytest.mark.django_db
 def test_briefing_prior_edition_audio_continuity_and_refresh(rich_evidence_corpus):
-    # Create an older global snapshot with studio audio for a DIFFERENT digest.
+    # 1. A recent native snapshot with matching/unscoped chapters provides continuity.
     BriefingSnapshot.objects.create(
         cache_key="briefing:v1:2026122901:olddigest1234",
         window_hours=24,
@@ -843,6 +843,50 @@ def test_briefing_prior_edition_audio_continuity_and_refresh(rich_evidence_corpu
     assert briefing["audio"]["url"].endswith("olddigest1234.mp3")
     assert briefing["audio"]["is_previous_edition"] is True
     assert briefing["audio"]["recorded_at"]
+
+    # 2. A snapshot whose chapters belong to completely different stories (0% overlap)
+    #    OR whose audio is already marked `is_previous_edition` must NOT be inherited.
+    from django.core.cache import cache
+
+    BriefingSnapshot.objects.all().delete()
+    cache.clear()
+    BriefingSnapshot.objects.create(
+        cache_key="briefing:v1:2026122902:mismatched999",
+        window_hours=24,
+        synthesis_type="llm",
+        payload={
+            "generated_at": timezone.now().isoformat(),
+            "items": [],
+            "audio": {
+                "url": "https://cdn.example/briefings/2026122902-mismatched999.mp3",
+                "provider": "kokoro",
+                "duration_sec": 100.0,
+                "chapters": [
+                    {"n": 0, "slug": None, "label": "Overview", "title": "Overview", "start_sec": 0.0, "end_sec": 10.0},
+                    {"n": 1, "slug": "completely-different-story-alpha", "label": "01", "title": "Alpha", "start_sec": 10.5, "end_sec": 45.0},
+                    {"n": 2, "slug": "completely-different-story-beta", "label": "02", "title": "Beta", "start_sec": 45.5, "end_sec": 90.0},
+                ],
+            },
+        },
+    )
+    BriefingSnapshot.objects.create(
+        cache_key="briefing:v1:2026122903:zombiechain88",
+        window_hours=24,
+        synthesis_type="llm",
+        payload={
+            "generated_at": timezone.now().isoformat(),
+            "items": [],
+            "audio": {
+                "url": "https://cdn.example/briefings/2026122901-zombie.mp3",
+                "provider": "kokoro",
+                "duration_sec": 95.0,
+                "is_previous_edition": True,
+                "chapters": [],
+            },
+        },
+    )
+    rotated = build_briefing(provider=None)
+    assert rotated["audio"] is None
 
 
 @pytest.mark.django_db

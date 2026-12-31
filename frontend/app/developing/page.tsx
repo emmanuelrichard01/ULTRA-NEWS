@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 // Prerendered and revalidated on an interval — see app/page.tsx for why the
 // `searchParams` prop is deliberately absent.
-export const revalidate = 60;
+export const revalidate = 600;
 
 export default async function DevelopingPage() {
   const initialStories = await fetchStories({

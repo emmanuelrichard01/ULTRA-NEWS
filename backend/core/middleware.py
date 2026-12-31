@@ -12,6 +12,7 @@ import time
 import uuid
 
 import structlog
+from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.middleware.gzip import GZipMiddleware
 
 from core.observability import http_duration, http_requests
@@ -38,12 +39,26 @@ def _endpoint_label(request) -> str:
 
 
 class RequestContextMiddleware:
-    """Bind a request id to the log context and record HTTP metrics."""
+    """
+    Bind a request id to the log context and record HTTP metrics.
+
+    Sync AND async capable. A sync-only middleware anywhere in the stack makes
+    Django adapt the whole ASGI chain onto its single thread-sensitive
+    executor, so one slow async view (studio TTS, model calls) would serialize
+    behind — and block — every other request on the 1-worker deployment.
+    """
+
+    sync_capable = True
+    async_capable = True
 
     def __init__(self, get_response):
         self.get_response = get_response
+        self._is_async = iscoroutinefunction(get_response)
+        if self._is_async:
+            markcoroutinefunction(self)
 
-    def __call__(self, request):
+    @staticmethod
+    def _begin(request) -> str:
         request_id = request.META.get(REQUEST_ID_HEADER) or uuid.uuid4().hex[:12]
         request.request_id = request_id
 
@@ -53,21 +68,17 @@ class RequestContextMiddleware:
             method=request.method,
             path=request.path,
         )
+        return request_id
 
-        started = time.perf_counter()
-        try:
-            response = self.get_response(request)
-        except Exception:
-            # Metrics for the failure path too — otherwise a 500 storm is
-            # invisible in the request counters and only shows up in logs.
-            http_requests.labels(_endpoint_label(request), request.method, "5xx").inc()
-            http_duration.labels(_endpoint_label(request)).observe(
-                time.perf_counter() - started
-            )
-            raise
-        finally:
-            structlog.contextvars.clear_contextvars()
+    @staticmethod
+    def _record_failure(request, started: float) -> None:
+        # Metrics for the failure path too — otherwise a 500 storm is
+        # invisible in the request counters and only shows up in logs.
+        http_requests.labels(_endpoint_label(request), request.method, "5xx").inc()
+        http_duration.labels(_endpoint_label(request)).observe(time.perf_counter() - started)
 
+    @staticmethod
+    def _finish(request, response, request_id: str, started: float):
         elapsed = time.perf_counter() - started
         endpoint = _endpoint_label(request)
 
@@ -80,6 +91,33 @@ class RequestContextMiddleware:
         # Lets a reader correlate a slow page with a server-side log line.
         response["X-Request-ID"] = request_id
         return response
+
+    def __call__(self, request):
+        if self._is_async:
+            return self.__acall__(request)
+
+        request_id = self._begin(request)
+        started = time.perf_counter()
+        try:
+            response = self.get_response(request)
+        except Exception:
+            self._record_failure(request, started)
+            raise
+        finally:
+            structlog.contextvars.clear_contextvars()
+        return self._finish(request, response, request_id, started)
+
+    async def __acall__(self, request):
+        request_id = self._begin(request)
+        started = time.perf_counter()
+        try:
+            response = await self.get_response(request)
+        except Exception:
+            self._record_failure(request, started)
+            raise
+        finally:
+            structlog.contextvars.clear_contextvars()
+        return self._finish(request, response, request_id, started)
 
 
 # ==========================================================================

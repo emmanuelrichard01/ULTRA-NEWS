@@ -37,7 +37,7 @@ export const metadata: Metadata = {
  * Pure Static ISR (`revalidate = 120`, zero `searchParams` dynamic bailout).
  * Regional editions live at `/briefing/[region]`.
  */
-export const revalidate = 120;
+export const revalidate = 1800;
 
 function readingMinutes(texts: string[]): number {
   const words = texts.join(' ').split(/\s+/).filter(Boolean).length;
@@ -146,7 +146,12 @@ export default async function BriefingPage() {
   };
 
   return (
-    <BriefingAudioProvider initialAudio={briefing.audio ?? null} fallbackText={listenText}>
+    <BriefingAudioProvider
+      initialAudio={briefing.audio ?? null}
+      fallbackText={listenText}
+      region="global"
+      storySlugs={briefing.items.map((item) => item.slug)}
+    >
       <div className="mx-auto max-w-6xl pb-24">
         {IS_INDEXABLE && <JsonLd data={structuredData} />}
 
@@ -242,6 +247,7 @@ export default async function BriefingPage() {
             <Reveal immediate delayMs={75} as="article" className="min-w-0">
               <div
                 id={`b-${lead.n}`}
+                data-story-slug={lead.slug}
                 className="scroll-mt-[calc(var(--header-h)+2rem)] rounded-[var(--radius-card)] transition-[box-shadow,background-color] duration-300 ease-[var(--ease-out)] target:ring-2 target:ring-[var(--accent)]/40 data-[audio-active=true]:ring-2 data-[audio-active=true]:ring-[var(--accent)]/60"
               >
                 <EditorialCard
@@ -270,7 +276,7 @@ export default async function BriefingPage() {
                         </span>
                       )}
                       <CorroborationMeter outlets={lead.independent_count} size="sm" />
-                      <BriefingChapterButton storyNumber={lead.n} />
+                      <BriefingChapterButton storyNumber={lead.n} storySlug={lead.slug} />
                     </div>
 
                     <h2 className="font-display text-display-lg text-balance text-[var(--foreground)]">
@@ -324,6 +330,7 @@ export default async function BriefingPage() {
                 <li
                   key={item.slug}
                   id={`b-${item.n}`}
+                  data-story-slug={item.slug}
                   className="scroll-mt-[calc(var(--header-h)+2rem)] rounded-[var(--radius-card)] transition-[box-shadow,background-color] duration-300 ease-[var(--ease-out)] target:ring-2 target:ring-[var(--accent)]/40 data-[audio-active=true]:ring-2 data-[audio-active=true]:ring-[var(--accent)]/60"
                 >
                   <Reveal index={idx % 6}>
@@ -341,7 +348,7 @@ export default async function BriefingPage() {
                               </span>
                             )}
                             <CorroborationMeter outlets={item.independent_count} size="sm" />
-                            <BriefingChapterButton storyNumber={item.n} />
+                            <BriefingChapterButton storyNumber={item.n} storySlug={item.slug} />
                           </div>
 
                           <h3 className="font-display text-display-md text-balance text-[var(--foreground)]">

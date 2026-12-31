@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/verify' },
 };
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 export default async function VerifyPage() {
   const briefing = await fetchBriefing();

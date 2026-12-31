@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/methodology' },
 };
 
-export const revalidate = 900;
+export const revalidate = 3600;
 
 const QUICK_JUMP = [
   { id: 'blueprint', label: 'V7 Blueprint' },

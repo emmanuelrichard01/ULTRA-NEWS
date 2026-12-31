@@ -8,7 +8,7 @@ import TrackRecordBoard from '@/components/TrackRecordBoard';
 import { fetchTrackRecord } from '@/lib/api';
 import { IS_INDEXABLE, SITE_NAME, absoluteUrl } from '@/lib/site';
 
-export const revalidate = 300;
+export const revalidate = 1800;
 
 const DESCRIPTION =
   'Rolling corroboration funnel, confirmation latency quantiles, wire-reprint collapse rate, and Empirical-Bayes publisher break-first confirmation ledger across monitored independent newsrooms.';

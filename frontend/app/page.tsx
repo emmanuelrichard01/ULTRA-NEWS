@@ -28,7 +28,7 @@ import {
  * `useSearchParams()` inside a Suspense boundary, which previously caused
  * Next.js to bail out the entire `<main>` subtree to CSR and ship empty HTML.
  */
-export const revalidate = 60;
+export const revalidate = 600;
 
 const FIRST_TOPIC = 'world';
 

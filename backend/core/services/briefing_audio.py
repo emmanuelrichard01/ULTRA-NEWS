@@ -37,6 +37,7 @@ from django.core.cache import cache
 
 from core.services.tts import (
     DEFAULT_ANCHOR_STYLE,
+    GEMINI_TTS_INTERACTIVE_TIMEOUT_MS,
     TARGET_CHANNELS,
     TARGET_SAMPLE_RATE,
     TARGET_SAMPLE_WIDTH,
@@ -70,6 +71,20 @@ TTS_CLIP_EPHEMERAL_TTL = 1800
 MAX_EPHEMERAL_AUDIO_BYTES = 12 * 1024 * 1024
 MAX_EPHEMERAL_AUDIO_ENTRIES = 10
 _CLIP_ID_RE = re.compile(r"\A[a-f0-9]{16}\Z")
+
+# Interactive clip latency tuning (Verify verdicts / Ask answers).
+# Gemini TTS latency scales with output length, so a ~430-char verdict as one
+# request took ~13s. Splitting at sentence boundaries into ~200-420 char
+# segments synthesized concurrently brings wall time down to the slowest
+# single segment (~5-7s) with identical voice + style per segment.
+CLIP_SEGMENT_TARGET_MIN = 200
+CLIP_SEGMENT_TARGET_MAX = 420
+CLIP_SEGMENT_TARGET_AVG = 320
+CLIP_MAX_PARALLEL_SEGMENTS = 3
+# A duplicate request (double-click, two tabs, React re-mount) waits for the
+# in-flight synthesis instead of failing over to the robotic device voice.
+TTS_CLIP_LOCK_WAIT_SEC = 25.0
+TTS_CLIP_LOCK_POLL_SEC = 0.4
 
 TTS_CONTEXT_STYLES: dict[str, str] = {
     "ask": (
@@ -385,14 +400,40 @@ def synthesize_briefing_segments(
     *,
     style: Optional[str] = None,
     pause_between_segments: Optional[float] = None,
+    max_parallel: int = 1,
 ) -> MasteredBriefingAudio:
     """
     Synthesize each briefing segment individually, stitch with broadcast
     silence pauses, track exact sample-accurate chapter offsets, and master
     into a single -16 LUFS broadcast MP3.
+
+    `max_parallel > 1` synthesizes segments concurrently (network-bound
+    providers such as Gemini) while preserving segment order, so interactive
+    clips cost roughly the slowest segment instead of the sum of all of them.
     """
     if not segments:
         raise TTSUnavailable("No spoken segments to synthesize")
+
+    def _synth_one(text: str):
+        if style is not None:
+            return provider.synthesize(text, style=style)
+        return provider.synthesize(text)
+
+    presynth: dict[int, Any] = {}
+    texts_by_idx = {
+        idx: (seg.get("text") or "").strip()
+        for idx, seg in enumerate(segments)
+        if (seg.get("text") or "").strip()
+    }
+    if max_parallel > 1 and len(texts_by_idx) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        workers = min(max_parallel, len(texts_by_idx))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tts-seg") as pool:
+            futures = {idx: pool.submit(_synth_one, text) for idx, text in texts_by_idx.items()}
+            # `.result()` re-raises TTSUnavailable so provider failover still works.
+            for idx in sorted(futures):
+                presynth[idx] = futures[idx].result()
 
     pcm_parts: list[bytes] = []
     chapters: list[dict[str, Any]] = []
@@ -406,10 +447,7 @@ def synthesize_briefing_segments(
         if not text:
             continue
 
-        if style is not None:
-            synth = provider.synthesize(text, style=style)
-        else:
-            synth = provider.synthesize(text)
+        synth = presynth[idx] if idx in presynth else _synth_one(text)
         pcm = _resample_pcm_with_ffmpeg(synth.pcm_bytes, synth.sample_rate, TARGET_SAMPLE_RATE)
         frames = len(pcm) // (TARGET_SAMPLE_WIDTH * TARGET_CHANNELS)
         seg_dur = frames / float(TARGET_SAMPLE_RATE)
@@ -693,10 +731,12 @@ def _chunk_clip_paragraphs(
     max_segments: int = 4,
     target_min: int = 600,
     target_max: int = 900,
+    target_avg: int = 800,
 ) -> list[str]:
     """
-    Group capped paragraphs into 1..4 natural spoken segments (~600-900 chars each)
-    for crisp Gemini 3.8 TTS pacing with natural breath pauses.
+    Group capped paragraphs into 1..max_segments natural spoken segments
+    (~600-900 chars each by default) for crisp Gemini 3.8 TTS pacing with
+    natural breath pauses.
     """
     if not paragraphs:
         return []
@@ -705,7 +745,7 @@ def _chunk_clip_paragraphs(
     if total_chars <= target_max:
         return [" ".join(paragraphs)]
 
-    desired = min(max_segments, max(2, math.ceil(total_chars / 800.0)))
+    desired = min(max_segments, max(2, math.ceil(total_chars / float(max(1, target_avg)))))
 
     units: list[str] = []
     for para in paragraphs:
@@ -748,13 +788,23 @@ def prepare_clip_segments(
     text: str,
     *,
     max_chars: int = MAX_TTS_CLIP_CHARS,
+    max_segments: int = 4,
+    target_min: int = 600,
+    target_max: int = 900,
+    target_avg: int = 800,
 ) -> list[str]:
-    """Clean markdown, normalize speech tokens, cap at sentence boundary, and chunk into 1..4 segments."""
+    """Clean markdown, normalize speech tokens, cap at sentence boundary, and chunk into segments."""
     paragraphs = _clean_markdown_paragraphs(text)
     if not paragraphs:
         return []
     capped = _cap_paragraphs_at_sentence(paragraphs, max_chars=max_chars)
-    return _chunk_clip_paragraphs(capped)
+    return _chunk_clip_paragraphs(
+        capped,
+        max_segments=max_segments,
+        target_min=target_min,
+        target_max=target_max,
+        target_avg=target_avg,
+    )
 
 
 _EPHEMERAL_AUDIO_LOCK = threading.Lock()
@@ -886,7 +936,14 @@ def synthesize_spoken_clip(
     clean_context = context if context in TTS_CONTEXT_STYLES else "ask"
     chosen_style = TTS_CONTEXT_STYLES[clean_context]
 
-    chunks = prepare_clip_segments(text, max_chars=MAX_TTS_CLIP_CHARS)
+    chunks = prepare_clip_segments(
+        text,
+        max_chars=MAX_TTS_CLIP_CHARS,
+        max_segments=6,
+        target_min=CLIP_SEGMENT_TARGET_MIN,
+        target_max=CLIP_SEGMENT_TARGET_MAX,
+        target_avg=CLIP_SEGMENT_TARGET_AVG,
+    )
     if not chunks:
         return None
 
@@ -900,19 +957,44 @@ def synthesize_spoken_clip(
 
     meta_key = f"tts_clip_meta:{clip_id}"
 
+    def _cached_hit() -> Optional[dict[str, Any]]:
+        cached_meta = cache.get(meta_key)
+        if isinstance(cached_meta, dict) and cached_meta.get("url"):
+            cached_url = str(cached_meta["url"])
+            if (
+                cached_url.startswith(("http://", "https://"))
+                or get_cached_tts_clip_bytes(clip_id) is not None
+            ):
+                return {**cached_meta, "cached": True}
+        return None
+
     # 2-tier cache hit check — never consumes daily budget.
-    cached_meta = cache.get(meta_key)
-    if isinstance(cached_meta, dict) and cached_meta.get("url"):
-        cached_url = str(cached_meta["url"])
-        if (
-            cached_url.startswith(("http://", "https://"))
-            or get_cached_tts_clip_bytes(clip_id) is not None
-        ):
-            return {**cached_meta, "cached": True}
+    hit = _cached_hit()
+    if hit:
+        return hit
 
     lock_key = f"tts_clip_lock:{clip_id}"
     if not cache.add(lock_key, "1", timeout=60):
-        return None
+        # Another request is already synthesizing this exact clip. Wait for
+        # it rather than returning nothing (which pushed listeners onto the
+        # robotic device voice on every double-click or re-mount).
+        deadline = time.monotonic() + max(0.0, TTS_CLIP_LOCK_WAIT_SEC)
+        while time.monotonic() < deadline:
+            time.sleep(TTS_CLIP_LOCK_POLL_SEC)
+            hit = _cached_hit()
+            if hit:
+                return hit
+            if cache.get(lock_key) is None:
+                break
+        return _cached_hit()
+
+    # Interactive clips fail over faster than the 45s batch-briefing budget.
+    for candidate in providers:
+        if hasattr(candidate, "timeout_ms") and getattr(candidate, "_client", None) is None:
+            with contextlib.suppress(Exception):
+                candidate.timeout_ms = min(
+                    int(candidate.timeout_ms), GEMINI_TTS_INTERACTIVE_TIMEOUT_MS
+                )
 
     try:
         if not _consume_daily_tts_clip_budget():
@@ -943,6 +1025,11 @@ def synthesize_spoken_clip(
                     candidate,
                     style=chosen_style,
                     pause_between_segments=PAUSE_BETWEEN_CLIP_PARAGRAPHS_SEC,
+                    max_parallel=(
+                        CLIP_MAX_PARALLEL_SEGMENTS
+                        if getattr(candidate, "name", "") == "gemini"
+                        else 1
+                    ),
                 )
                 break
             except TTSUnavailable as exc:
@@ -1445,6 +1532,8 @@ def ensure_briefing_audio(
         "provider": mastered.provider,
         "model": mastered.model,
         "voice": mastered.voice,
+        "recorded_at": datetime.now(tz=timezone.utc).isoformat(),
+        "story_digest": briefing.get("story_digest") or "",
         "chapters": mastered.chapters,
     }
     briefing["audio"] = audio_meta

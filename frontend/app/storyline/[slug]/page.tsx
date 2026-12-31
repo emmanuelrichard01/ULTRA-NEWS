@@ -9,7 +9,7 @@ import { fetchStoryline } from '@/lib/api';
 import { relativeTime } from '@/lib/time';
 import { CATEGORY_MAP } from '@/lib/types';
 
-export const revalidate = 180;
+export const revalidate = 1800;
 
 interface StorylinePageProps {
   params: Promise<{ slug: string }>;

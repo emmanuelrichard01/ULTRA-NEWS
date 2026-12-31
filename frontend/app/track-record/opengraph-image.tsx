@@ -4,7 +4,7 @@ import { fetchTrackRecord } from '@/lib/api';
 import { BRAND_BLUE, LogoMark, OG_SIZE, hostLabel, loadOgFonts } from '@/lib/og';
 import { SITE_URL } from '@/lib/site';
 
-export const revalidate = 300;
+export const revalidate = 3600;
 export const alt =
   'Ultra News Public Track Record — rolling corroboration funnel, confirmation latency quantiles, and publisher break-first ledger';
 export const size = OG_SIZE;

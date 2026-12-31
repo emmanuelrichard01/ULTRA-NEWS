@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   formatStudioVoiceBadge,
   pickBestEnglishVoice,
+  prefetchStudioSpeech,
   requestStudioSpeech,
   splitSpeechChunks,
   unlockAudioElement,
@@ -263,6 +264,13 @@ function ListenButtonInner({
     }
   }, [clip, context, playStudioClip, startSpeech, text]);
 
+  const warmedRef = useRef(false);
+  const warmClip = useCallback(() => {
+    if (warmedRef.current || clip?.url) return;
+    warmedRef.current = true;
+    prefetchStudioSpeech(text, context);
+  }, [clip, context, text]);
+
   const toggle = () => {
     if (status === 'idle') {
       void startStudio();
@@ -356,6 +364,9 @@ function ListenButtonInner({
           type="button"
           data-cursor="listen"
           onClick={toggle}
+          onPointerEnter={warmClip}
+          onFocus={warmClip}
+          onTouchStart={warmClip}
           disabled={status === 'loading'}
           aria-pressed={false}
           className="glass-control pill group relative overflow-hidden !px-3.5 !py-2 text-[13px] disabled:opacity-80"

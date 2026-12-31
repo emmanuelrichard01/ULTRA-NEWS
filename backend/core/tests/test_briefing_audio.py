@@ -267,6 +267,7 @@ def test_gemini_tts_skips_429_exhausted_model_on_subsequent_segments():
     provider = GeminiTTSProvider("test-key")
     provider._client = fake_client
 
+    cache.clear()
     out1 = provider.synthesize("First story.")
     out2 = provider.synthesize("Second story.")
 
@@ -278,6 +279,16 @@ def test_gemini_tts_skips_429_exhausted_model_on_subsequent_segments():
         "gemini-3.8-flash-tts",
         "gemini-3.8-flash-tts",
     ]
+
+    # The 429 is shared across provider instances (each /tts/speak request
+    # builds a fresh provider), so a brand-new instance skips it immediately.
+    fresh = GeminiTTSProvider("test-key")
+    fresh._client = fake_client
+    out3 = fresh.synthesize("Third story.")
+    assert out3.model == "gemini-3.8-flash-tts"
+    assert calls[-1] == "gemini-3.8-flash-tts"
+    assert calls.count("gemini-3.8-flash-lite-tts") == 1
+    cache.clear()
 
 
 @pytest.mark.django_db
@@ -707,8 +718,68 @@ def test_synthesize_spoken_clip_failover_and_lock_guard():
         digest_size=8,
     ).hexdigest()
     cache.set(f"tts_clip_lock:{clip_id}", "1", timeout=60)
-    assert synthesize_spoken_clip(text, context="ask", provider=tts_locked, storage=None) is None
-    assert tts_locked.calls == []
+    original_wait = briefing_audio.TTS_CLIP_LOCK_WAIT_SEC
+    original_poll = briefing_audio.TTS_CLIP_LOCK_POLL_SEC
+    briefing_audio.TTS_CLIP_LOCK_WAIT_SEC = 0.3
+    briefing_audio.TTS_CLIP_LOCK_POLL_SEC = 0.05
+    try:
+        # Held lock and nothing published -> None after the bounded wait, no TTS.
+        assert synthesize_spoken_clip(text, context="ask", provider=tts_locked, storage=None) is None
+        assert tts_locked.calls == []
+
+        # Held lock but the in-flight request has published -> waiter gets the clip.
+        cache.set(
+            f"tts_clip_meta:{clip_id}",
+            {"clip_id": clip_id, "url": "https://cdn.example/clip.mp3", "provider": "stub-tts"},
+            timeout=60,
+        )
+        waited = synthesize_spoken_clip(text, context="ask", provider=tts_locked, storage=None)
+        assert waited is not None
+        assert waited["cached"] is True
+        assert waited["url"] == "https://cdn.example/clip.mp3"
+        assert tts_locked.calls == []
+    finally:
+        briefing_audio.TTS_CLIP_LOCK_WAIT_SEC = original_wait
+        briefing_audio.TTS_CLIP_LOCK_POLL_SEC = original_poll
+    cache.clear()
+
+
+def test_synthesize_spoken_clip_splits_and_parallelizes_gemini_segments():
+    """Longer verdicts split at sentence boundaries and synthesize concurrently, in order."""
+    import threading
+    import time as _time
+
+    cache.clear()
+
+    class _SlowGeminiStub(_StubTTSProvider):
+        name = "gemini"
+
+        def __init__(self):
+            super().__init__(0.2)
+            self.active = 0
+            self.peak = 0
+            self._lock = threading.Lock()
+
+        def synthesize(self, text: str, *, voice=None, style=None) -> SynthesizedAudio:
+            with self._lock:
+                self.active += 1
+                self.peak = max(self.peak, self.active)
+            try:
+                _time.sleep(0.15)
+                return super().synthesize(text, voice=voice, style=style)
+            finally:
+                with self._lock:
+                    self.active -= 1
+
+    sentence = "Three independent newsrooms report the ministry confirmed the figures on Tuesday morning."
+    text = " ".join([sentence] * 8)  # ~720 chars -> multiple ~200-420 char segments
+    tts = _SlowGeminiStub()
+    clip = synthesize_spoken_clip(text, context="verify", provider=tts, storage=None)
+    assert clip is not None
+    assert len(tts.calls) >= 2
+    assert all(len(c) <= 450 for c in tts.calls)
+    assert tts.peak >= 2  # segments really ran concurrently
+    assert set(tts.styles) == {TTS_CONTEXT_STYLES["verify"]}
     cache.clear()
 
 

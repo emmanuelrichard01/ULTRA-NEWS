@@ -177,17 +177,21 @@ function saveRecentCheck(claim: string, status: string): RecentCheck[] {
 
 function buildListenScript(res: ClaimVerificationResult): string {
   const meta = VERDICT_META[res.expanded_status] || VERDICT_META[res.verdict] || VERDICT_META.not_seen_on_wire;
-  const parts = [
-    `Verification check for: ${res.normalized_claim || res.claim}.`,
-    `${meta.headline}.`,
-    res.editorial_summary || res.note,
-  ];
-  if (res.confirmed_points && res.confirmed_points.length > 0) {
-    parts.push(`Key points: ${res.confirmed_points.join(' ')}`);
-  }
-  if (res.disputed_points && res.disputed_points.length > 0) {
-    parts.push(`Caution: ${res.disputed_points.join(' ')}`);
-  }
+  const summary = (res.editorial_summary || res.note || '').trim();
+  const summaryLower = summary.toLowerCase();
+  // Skip points the summary already says — every extra sentence adds
+  // synthesis time before the listener hears anything.
+  const fresh = (points?: string[]) =>
+    (points || [])
+      .map((p) => p.trim())
+      .filter((p) => p && !summaryLower.includes(p.toLowerCase().replace(/[.\s]+$/, '')))
+      .slice(0, 2);
+  const confirmed = fresh(res.confirmed_points);
+  const disputed = fresh(res.disputed_points);
+
+  const parts = [`${meta.headline}.`, `The claim: ${res.normalized_claim || res.claim}.`, summary];
+  if (confirmed.length > 0) parts.push(`Confirmed: ${confirmed.join(' ')}`);
+  if (disputed.length > 0) parts.push(`Caution: ${disputed.join(' ')}`);
   return parts.filter(Boolean).join(' ');
 }
 

@@ -58,6 +58,39 @@ function formatVoiceBadge(audio: BriefingAudio): string {
   return audio.is_previous_edition ? `${base} · Prior edition` : base;
 }
 
+function isAudioCompatibleWithPage(
+  audio: BriefingAudio | null,
+  storySlugs?: string[]
+): boolean {
+  if (!audio?.url) return false;
+  const chapterSlugs = (audio.chapters ?? [])
+    .map((c) => c.slug)
+    .filter((s): s is string => Boolean(s));
+  if (!chapterSlugs.length || !storySlugs?.length) return true;
+  const pageSet = new Set(storySlugs);
+  const matched = chapterSlugs.filter((s) => pageSet.has(s)).length;
+  const denom = Math.min(storySlugs.length, chapterSlugs.length);
+  return denom > 0 && matched / denom >= 0.5;
+}
+
+function findChapterForStory(
+  chapters: BriefingAudioChapter[],
+  storySlug: string | undefined,
+  storyNumber: number,
+  isPreviousEdition?: boolean
+): BriefingAudioChapter | null {
+  if (!chapters.length) return null;
+  if (storySlug) {
+    const bySlug = chapters.find((c) => c.slug && c.slug === storySlug);
+    if (bySlug) return bySlug;
+    // When chapters carry story slugs, never fall back to positional `n`:
+    // if the audio came from a prior rotation, position `n` is a different story.
+    if (chapters.some((c) => Boolean(c.slug))) return null;
+  }
+  if (isPreviousEdition) return null;
+  return chapters.find((c) => c.n === storyNumber) ?? null;
+}
+
 interface BriefingAudioContextValue {
   audio: BriefingAudio | null;
   fallbackText: string;
@@ -71,7 +104,7 @@ interface BriefingAudioContextValue {
   activeChapter: BriefingAudioChapter | null;
   togglePlay: () => void;
   seekTo: (seconds: number) => void;
-  jumpToStory: (storyNumber: number) => void;
+  jumpToStory: (storyNumber: number, storySlug?: string) => void;
   skipBy: (delta: number) => void;
   stepChapter: (direction: -1 | 1) => void;
   cycleSpeed: () => void;
@@ -87,19 +120,29 @@ export function useBriefingAudio() {
 export function BriefingAudioProvider({
   initialAudio,
   fallbackText,
+  region = "global",
+  storySlugs,
   children,
 }: {
   initialAudio: BriefingAudio | null;
   fallbackText: string;
+  /** Regional briefings have distinct story sets and must never pull the Global MP3. */
+  region?: string;
+  /** Canonical story slugs rendered on this briefing page for chapter alignment. */
+  storySlugs?: string[];
   children: React.ReactNode;
 }) {
-  const [audio, setAudio] = React.useState<BriefingAudio | null>(initialAudio);
+  const compatibleInitial = React.useMemo(
+    () => (isAudioCompatibleWithPage(initialAudio, storySlugs) ? initialAudio : null),
+    [initialAudio, storySlugs]
+  );
+  const [audio, setAudio] = React.useState<BriefingAudio | null>(compatibleInitial);
   const [audioFailed, setAudioFailed] = React.useState(false);
   const [isPlaying, setIsPlaying] = React.useState(false);
   const [isOpen, setIsOpen] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
   const [currentTime, setCurrentTime] = React.useState(0);
-  const [duration, setDuration] = React.useState(initialAudio?.duration_sec ?? 0);
+  const [duration, setDuration] = React.useState(compatibleInitial?.duration_sec ?? 0);
   const [speedIndex, setSpeedIndex] = React.useState(0);
 
   const audioElRef = React.useRef<HTMLAudioElement | null>(null);
@@ -110,17 +153,22 @@ export function BriefingAudioProvider({
     [chapters, currentTime, isOpen]
   );
 
-  // If ISR HTML arrived right before the pipeline uploaded fresh MP3 audio,
-  // check the live briefing API once on mount to pick it up seamlessly.
+  // If Global ISR HTML arrived right before the hourly pipeline uploaded fresh MP3
+  // audio, check the live global briefing API once on mount — and only adopt the MP3
+  // when its chapters actually match the stories rendered on this page.
   React.useEffect(() => {
-    if (initialAudio?.url) return;
+    if (region !== "global" || compatibleInitial?.url) return;
     let canceled = false;
     fetch(`${BROWSER_API_URL.replace(/\/+$/, "")}/api/v1/briefing`, {
       cache: "no-store",
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!canceled && data?.audio?.url) {
+        if (
+          !canceled &&
+          data?.audio?.url &&
+          isAudioCompatibleWithPage(data.audio, storySlugs)
+        ) {
           setAudio(data.audio);
           setDuration(data.audio.duration_sec ?? 0);
         }
@@ -131,15 +179,24 @@ export function BriefingAudioProvider({
     return () => {
       canceled = true;
     };
-  }, [initialAudio?.url]);
+  }, [compatibleInitial?.url, region, storySlugs]);
 
-  // Highlight the currently narrated story row `#b-<n>` on the page.
+  // Highlight the currently narrated story card on the page, matched strictly by slug
+  // (never by positional index when chapter slugs exist).
   React.useEffect(() => {
-    const activeN = isOpen && isPlaying && activeChapter && activeChapter.n > 0 ? activeChapter.n : null;
     const prev = document.querySelectorAll<HTMLElement>('[data-audio-active="true"]');
     prev.forEach((el) => el.removeAttribute("data-audio-active"));
-    if (activeN !== null) {
-      const target = document.getElementById(`b-${activeN}`);
+    if (isOpen && isPlaying && activeChapter && activeChapter.n > 0) {
+      let target: HTMLElement | null = null;
+      if (activeChapter.slug) {
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(activeChapter.slug)
+            : activeChapter.slug.replace(/"/g, '\\"');
+        target = document.querySelector<HTMLElement>(`[data-story-slug="${escaped}"]`);
+      } else if (!audio?.is_previous_edition) {
+        target = document.getElementById(`b-${activeChapter.n}`);
+      }
       target?.setAttribute("data-audio-active", "true");
     }
     return () => {
@@ -147,7 +204,7 @@ export function BriefingAudioProvider({
         .querySelectorAll<HTMLElement>('[data-audio-active="true"]')
         .forEach((el) => el.removeAttribute("data-audio-active"));
     };
-  }, [activeChapter, isOpen, isPlaying]);
+  }, [activeChapter, audio?.is_previous_edition, isOpen, isPlaying]);
 
   const applySpeed = React.useCallback((el: HTMLAudioElement, rate: number) => {
     el.playbackRate = rate;
@@ -200,8 +257,13 @@ export function BriefingAudioProvider({
   );
 
   const jumpToStory = React.useCallback(
-    (storyNumber: number) => {
-      const ch = chapters.find((c) => c.n === storyNumber);
+    (storyNumber: number, storySlug?: string) => {
+      const ch = findChapterForStory(
+        chapters,
+        storySlug,
+        storyNumber,
+        audio?.is_previous_edition
+      );
       if (!ch || !audioElRef.current) return;
       setIsOpen(true);
       seekTo(ch.start_sec);
@@ -209,7 +271,7 @@ export function BriefingAudioProvider({
         void ensurePlay();
       }
     },
-    [chapters, ensurePlay, seekTo]
+    [audio?.is_previous_edition, chapters, ensurePlay, seekTo]
   );
 
   const skipBy = React.useCallback(
@@ -628,7 +690,9 @@ export function BriefingAudioDeck({
                 </div>
               ) : (
                 <p className="font-data text-[11px] tabular-nums text-[var(--foreground-subtle)]">
-                  {chapters.length > 0
+                  {audio?.is_previous_edition
+                    ? "Prior hour broadcast · syncing new edition"
+                    : chapters.length > 0
                     ? `${chapters.length} chapters · tap any dispatch to jump`
                     : `${storyCount} confirmed dispatches · -16 LUFS`}
                 </p>
@@ -735,16 +799,31 @@ export function BriefingAudioDeck({
 
 /**
  * Per-story chapter jump button placed inside `#b-<n>` metadata row.
- * Renders only when synthesized chapter audio is available.
+ * Renders only when synthesized chapter audio matches this exact story slug.
  */
-export function BriefingChapterButton({ storyNumber }: { storyNumber: number }) {
+export function BriefingChapterButton({
+  storyNumber,
+  storySlug,
+}: {
+  storyNumber: number;
+  storySlug?: string;
+}) {
   const ctx = useBriefingAudio();
   if (!ctx?.audio?.url || ctx.audioFailed) return null;
 
-  const chapter = ctx.audio.chapters?.find((c) => c.n === storyNumber);
+  const chapter = findChapterForStory(
+    ctx.audio.chapters ?? [],
+    storySlug,
+    storyNumber,
+    ctx.audio.is_previous_edition
+  );
   if (!chapter) return null;
 
-  const isThisPlaying = ctx.isPlaying && ctx.activeChapter?.n === storyNumber;
+  const isThisPlaying =
+    ctx.isPlaying &&
+    (storySlug && chapter.slug
+      ? ctx.activeChapter?.slug === storySlug
+      : ctx.activeChapter?.n === chapter.n);
 
   return (
     <button
@@ -755,7 +834,7 @@ export function BriefingChapterButton({ storyNumber }: { storyNumber: number }) 
         if (isThisPlaying) {
           ctx.togglePlay();
         } else {
-          ctx.jumpToStory(storyNumber);
+          ctx.jumpToStory(storyNumber, storySlug);
         }
       }}
       data-cursor="listen"
@@ -850,7 +929,16 @@ function FloatingBroadcastDock() {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    const el = document.getElementById(`b-${activeChapter.n}`);
+    let el: HTMLElement | null = null;
+    if (activeChapter.slug) {
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(activeChapter.slug)
+          : activeChapter.slug.replace(/"/g, '\\"');
+      el = document.querySelector<HTMLElement>(`[data-story-slug="${escaped}"]`);
+    } else if (!audio.is_previous_edition) {
+      el = document.getElementById(`b-${activeChapter.n}`);
+    }
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 

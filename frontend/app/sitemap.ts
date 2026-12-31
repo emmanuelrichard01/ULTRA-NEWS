@@ -100,14 +100,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let storylines: MetadataRoute.Sitemap = [];
   try {
     const [first, record, storylinesRes] = await Promise.all([
-      fetchStories({ sort: 'latest', limit: 50 }),
+      fetchStories({ sort: 'latest', limit: 50, revalidate: 3600 }),
       // The best-corroborated stories can be older than two pages of the
       // feed, and they are exactly the pages worth a crawler's time.
-      fetchStories({ sort: 'significance', minSources: 3, limit: 50 }),
+      fetchStories({ sort: 'significance', minSources: 3, limit: 50, revalidate: 3600 }),
       fetchStorylines(20),
     ]);
     const second = first.next_cursor
-      ? await fetchStories({ sort: 'latest', limit: 50, cursor: first.next_cursor })
+      ? await fetchStories({ sort: 'latest', limit: 50, cursor: first.next_cursor, revalidate: 3600 })
       : { items: [] };
 
     const seen = new Set<string>();

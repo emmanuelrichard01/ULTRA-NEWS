@@ -33,7 +33,7 @@ import { ArrowRight } from '@/components/icons';
  * Pre-renders all 7 canonical regional editions without dynamic `searchParams`
  * bailout, keeping Neon Postgres egress bounded across concurrent visitors.
  */
-export const revalidate = 120;
+export const revalidate = 1800;
 
 const REGIONAL_SLUGS = [
   { id: 'africa', label: 'Africa' },
@@ -207,7 +207,12 @@ export default async function RegionalBriefingPage({
   };
 
   return (
-    <BriefingAudioProvider initialAudio={briefing.audio ?? null} fallbackText={listenText}>
+    <BriefingAudioProvider
+      initialAudio={briefing.audio ?? null}
+      fallbackText={listenText}
+      region={validRegion}
+      storySlugs={briefing.items.map((item) => item.slug)}
+    >
       <div className="mx-auto max-w-6xl pb-24">
         {IS_INDEXABLE && <JsonLd data={structuredData} />}
 
@@ -301,6 +306,7 @@ export default async function RegionalBriefingPage({
             <Reveal immediate delayMs={75} as="article" className="min-w-0">
               <div
                 id={`b-${lead.n}`}
+                data-story-slug={lead.slug}
                 className="scroll-mt-[calc(var(--header-h)+2rem)] rounded-[var(--radius-card)] transition-[box-shadow,background-color] duration-300 ease-[var(--ease-out)] target:ring-2 target:ring-[var(--accent)]/40 data-[audio-active=true]:ring-2 data-[audio-active=true]:ring-[var(--accent)]/60"
               >
                 <EditorialCard
@@ -329,7 +335,7 @@ export default async function RegionalBriefingPage({
                         </span>
                       )}
                       <CorroborationMeter outlets={lead.independent_count} size="sm" />
-                      <BriefingChapterButton storyNumber={lead.n} />
+                      <BriefingChapterButton storyNumber={lead.n} storySlug={lead.slug} />
                     </div>
 
                     <h2 className="font-display text-display-lg text-balance text-[var(--foreground)]">
@@ -382,6 +388,7 @@ export default async function RegionalBriefingPage({
                 <li
                   key={item.slug}
                   id={`b-${item.n}`}
+                  data-story-slug={item.slug}
                   className="scroll-mt-[calc(var(--header-h)+2rem)] rounded-[var(--radius-card)] transition-[box-shadow,background-color] duration-300 ease-[var(--ease-out)] target:ring-2 target:ring-[var(--accent)]/40 data-[audio-active=true]:ring-2 data-[audio-active=true]:ring-[var(--accent)]/60"
                 >
                   <Reveal index={idx % 6}>
@@ -399,7 +406,7 @@ export default async function RegionalBriefingPage({
                               </span>
                             )}
                             <CorroborationMeter outlets={item.independent_count} size="sm" />
-                            <BriefingChapterButton storyNumber={item.n} />
+                            <BriefingChapterButton storyNumber={item.n} storySlug={item.slug} />
                           </div>
 
                           <h3 className="font-display text-display-md text-balance text-[var(--foreground)]">

@@ -19,6 +19,7 @@ import {
   formatUtcStamp,
   hostLabel,
   loadOgFonts,
+  sanitizeOgText,
   truncateProofHash,
 } from '@/lib/og';
 import { SITE_URL } from '@/lib/site';
@@ -245,8 +246,9 @@ async function fetchVerification(claim: string): Promise<ClaimVerificationResult
 
 function buildFallbackCard(claim: string, unavailable: boolean) {
   const host = hostLabel(SITE_URL);
-  const headline = claim
-    ? `“${claim}”`
+  const safeClaim = sanitizeOgText(claim);
+  const headline = safeClaim
+    ? `“${safeClaim}”`
     : 'Verify any headline against the independent wire.';
   const subline = unavailable
     ? 'Live verification archive is temporarily unreachable. Open /verify on Ultra News to run a fresh atomic audit.'
@@ -428,7 +430,9 @@ export async function GET(request: NextRequest) {
       ? primaryMatch.wire_reprints
       : sampledSyndicated;
 
-  const domains = collectCitedDomains(result);
+  const domains = collectCitedDomains(result)
+    .map((d) => sanitizeOgText(d))
+    .filter(Boolean);
   const shownDomains = domains.slice(0, 5);
   const extraDomains = Math.max(0, domains.length - shownDomains.length);
 
@@ -438,10 +442,13 @@ export async function GET(request: NextRequest) {
   const hasEd25519 = Boolean(result.verification_receipt?.signature);
   const utcStamp = formatUtcStamp(result.generated_at);
   const host = hostLabel(SITE_URL);
-  const claimDisplay = (result.claim || query).trim();
+  const claimDisplay = sanitizeOgText(
+    (result.claim || query).trim(),
+    'Verified claim on Ultra News'
+  );
   const noteDisplay = isNotSeen
     ? 'Absence from Ultra News’s monitored wire corpus records zero matching reports — never a ruling that this claim is false.'
-    : result.note?.trim() || '';
+    : sanitizeOgText(result.note?.trim() || '');
 
   return new ImageResponse(
     (

@@ -18,7 +18,7 @@ export const metadata: Metadata = {
  * Reason filtering (`all | correction | retraction | material_edit | title_update`)
  * runs on the client inside `CorrectionsLedgerClient`.
  */
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export default async function CorrectionsPage() {
   const data = await fetchCorrections({ limit: 80 });

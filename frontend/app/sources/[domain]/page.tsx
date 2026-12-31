@@ -11,7 +11,7 @@ import { IS_INDEXABLE, absoluteUrl } from '@/lib/site';
 import { relativeTime } from '@/lib/time';
 import { CATEGORY_MAP, topicHue } from '@/lib/types';
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 interface SourceProfilePageProps {
   params: Promise<{ domain: string }>;

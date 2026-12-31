@@ -124,10 +124,52 @@ function setCachedClip(key: string, clip: StudioSpeechClip): void {
   }
 }
 
+/** Requests in flight, keyed like the cache, so a hover prefetch and the click share one fetch. */
+const inflightStudioSpeech = new Map<string, Promise<StudioSpeechClip | null>>();
+/** Server synthesis normally lands in ~4-8s; past this we fall back to device voice. */
+const STUDIO_SPEECH_TIMEOUT_MS = 30_000;
+
+async function fetchStudioSpeech(trimmed: string, context: StudioSpeechContext): Promise<StudioSpeechClip | null> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), STUDIO_SPEECH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${BROWSER_API_URL.replace(/\/+$/, '')}/api/v1/tts/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: trimmed, context }),
+      signal: ac.signal,
+    });
+    if (!res.ok) return null;
+
+    const data: unknown = await res.json();
+    if (!data || typeof data !== 'object') return null;
+    const record = data as Record<string, unknown>;
+    const url = typeof record.url === 'string' && record.url.trim() ? record.url.trim() : '';
+    if (!record.available || !url) return null;
+
+    const rawDuration = Number(record.duration_sec);
+    return {
+      url,
+      duration_sec: Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0,
+      provider: typeof record.provider === 'string' ? record.provider : 'gemini',
+      model: typeof record.model === 'string' ? record.model : '',
+      voice: typeof record.voice === 'string' ? record.voice : '',
+      cached: typeof record.cached === 'boolean' ? record.cached : undefined,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Request a studio-grade broadcast MP3 clip from `/api/v1/tts/speak`.
- * Results are cached in a bounded module-level LRU (24 entries).
- * Returns `null` when unavailable, aborted, or on network error.
+ * Results are cached in a bounded module-level LRU (24 entries) and
+ * concurrent requests for the same text share a single network call.
+ * The caller's `signal` only detaches the caller — it never cancels a shared
+ * synthesis another caller (or a prefetch) is still waiting on.
+ * Returns `null` when unavailable, aborted, timed out, or on network error.
  */
 export async function requestStudioSpeech(
   text: string,
@@ -141,35 +183,33 @@ export async function requestStudioSpeech(
   const cached = getCachedClip(cacheKey);
   if (cached) return cached;
 
-  try {
-    const res = await fetch(`${BROWSER_API_URL.replace(/\/+$/, '')}/api/v1/tts/speak`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: trimmed, context }),
-      signal,
+  let pending = inflightStudioSpeech.get(cacheKey);
+  if (!pending) {
+    pending = fetchStudioSpeech(trimmed, context).then((clip) => {
+      inflightStudioSpeech.delete(cacheKey);
+      if (clip) setCachedClip(cacheKey, clip);
+      return clip;
     });
-    if (!res.ok) return null;
-
-    const data: unknown = await res.json();
-    if (!data || typeof data !== 'object') return null;
-    const record = data as Record<string, unknown>;
-    const url = typeof record.url === 'string' && record.url.trim() ? record.url.trim() : '';
-    if (!record.available || !url) return null;
-
-    const rawDuration = Number(record.duration_sec);
-    const clip: StudioSpeechClip = {
-      url,
-      duration_sec: Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0,
-      provider: typeof record.provider === 'string' ? record.provider : 'gemini',
-      model: typeof record.model === 'string' ? record.model : '',
-      voice: typeof record.voice === 'string' ? record.voice : '',
-      cached: typeof record.cached === 'boolean' ? record.cached : undefined,
-    };
-    setCachedClip(cacheKey, clip);
-    return clip;
-  } catch {
-    return null;
+    inflightStudioSpeech.set(cacheKey, pending);
   }
+
+  if (!signal) return pending;
+  return new Promise<StudioSpeechClip | null>((resolve) => {
+    const onAbort = () => resolve(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    pending!.then((clip) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(signal.aborted ? null : clip);
+    });
+  });
+}
+
+/**
+ * Warm the studio clip on listening intent (hover / focus / touch) so the
+ * click usually finds audio ready. Cheap: deduped and cached.
+ */
+export function prefetchStudioSpeech(text: string, context: StudioSpeechContext = 'ask'): void {
+  void requestStudioSpeech(text, context);
 }
 
 export function normalizeForSpeech(text: string): string {

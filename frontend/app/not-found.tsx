@@ -17,7 +17,12 @@ export const metadata = { title: 'Not found' };
  * reader straight back to the best-corroborated reporting right now.
  */
 export default async function NotFound() {
-  const record = await fetchStories({ sort: 'significance', minSources: 3, limit: 3 });
+  const record = await fetchStories({
+    sort: 'significance',
+    minSources: 3,
+    limit: 3,
+    revalidate: 86400,
+  });
 
   return (
     <div className="mx-auto w-full max-w-5xl min-w-0 pb-12">

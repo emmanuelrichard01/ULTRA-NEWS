@@ -111,12 +111,14 @@ export interface FetchStoriesOptions {
   limit?: number;
   query?: string;
   sort?: StorySort;
+  /** Override Next.js Data Cache revalidation window (defaults to 600s). */
+  revalidate?: number;
 }
 
 export async function fetchStories(
   options: FetchStoriesOptions = {}
 ): Promise<PaginatedResponse<StoryDetail>> {
-  const { minSources, category, cursor, limit = 20, query, sort } = options;
+  const { minSources, category, cursor, limit = 20, query, sort, revalidate = 600 } = options;
 
   const params = new URLSearchParams();
   if (minSources && minSources > 1) params.set('min_sources', String(minSources));
@@ -129,7 +131,7 @@ export async function fetchStories(
   try {
     const res = await fetch(`${API_URL}/api/v1/stories?${params.toString()}`, {
       headers: serverHeaders(),
-      next: { revalidate: 60 },
+      next: { revalidate },
     });
     if (!res.ok) {
       console.error(`[API] fetchStories failed: ${res.status}`);
@@ -163,12 +165,13 @@ export async function fetchStories(
  * to show.
  */
 export async function fetchMomentumStories(
-  options: { category?: string; limit?: number } = {}
+  options: { category?: string; limit?: number; revalidate?: number } = {}
 ): Promise<StoryDetail[]> {
   const page = await fetchStories({
     sort: 'momentum',
     limit: options.limit ?? 8,
     category: options.category,
+    revalidate: options.revalidate,
   });
   return page.items;
 }
@@ -188,13 +191,14 @@ export async function fetchMomentumStories(
  * leading with the same story every day.
  */
 export async function fetchLeadStories(
-  options: { category?: string; limit?: number } = {}
+  options: { category?: string; limit?: number; revalidate?: number } = {}
 ): Promise<StoryDetail[]> {
   const page = await fetchStories({
     sort: 'latest',
     minSources: 2,
     limit: options.limit ?? 5,
     category: options.category,
+    revalidate: options.revalidate,
   });
   return page.items;
 }
@@ -207,7 +211,7 @@ export async function fetchTopicPulse(): Promise<TopicPulseResponse | null> {
   try {
     const res = await fetch(`${API_URL}/api/v1/topics`, {
       headers: serverHeaders(),
-      next: { revalidate: 600 },
+      next: { revalidate: 900 },
     });
     if (!res.ok) return null;
     return (await res.json()) as TopicPulseResponse;
@@ -242,7 +246,7 @@ export const fetchStory = cache(async function fetchStory(
       // the backend calls the revalidate webhook when a cluster changes, so
       // `revalidateTag('story:<slug>')` drops exactly this entry. The interval
       // is a backstop for a missed webhook.
-      { headers: serverHeaders(), next: { tags: [`story:${slug}`, 'story'], revalidate: 300 } }
+      { headers: serverHeaders(), next: { tags: [`story:${slug}`, 'story'], revalidate: 3600 } }
     );
     if (!res.ok) {
       if (res.status !== 404) {
@@ -274,7 +278,7 @@ export const fetchArticle = cache(async function fetchArticle(
   try {
     const res = await fetch(
       `${API_URL}/api/v1/articles/${encodeURIComponent(slug)}`,
-      { headers: serverHeaders(), next: { revalidate: 300 } }
+      { headers: serverHeaders(), next: { revalidate: 3600 } }
     );
     if (!res.ok) {
       if (res.status !== 404) {
@@ -297,7 +301,7 @@ export async function fetchRelatedStories(slug: string): Promise<StoryDetail[]> 
   try {
     const res = await fetch(
       `${API_URL}/api/v1/stories/${encodeURIComponent(slug)}/related?limit=5`,
-      { headers: serverHeaders(), next: { revalidate: 300 } }
+      { headers: serverHeaders(), next: { revalidate: 3600 } }
     );
     if (!res.ok) return [];
     const data = await res.json();
@@ -315,7 +319,7 @@ export async function fetchSources(): Promise<SourceInfo[]> {
   try {
     const res = await fetch(`${API_URL}/api/v1/sources`, {
       headers: serverHeaders(),
-      next: { revalidate: 300 },
+      next: { revalidate: 3600 },
     });
     if (!res.ok) return [];
     return res.json();
@@ -335,8 +339,9 @@ export interface FetchBriefingOptions {
 }
 
 /**
- * Today's corroborated stories, digested. The backend caches it per hour and
- * per story set, so a five-minute revalidation here is a cache read upstream.
+ * Today's corroborated stories, digested. The backend synthesizes briefings
+ * hourly, so a 30-minute revalidation interval stays fresh without unnecessary
+ * Vercel Data Cache write churn.
  */
 export async function fetchBriefing(
   options: FetchBriefingOptions = {}
@@ -350,7 +355,7 @@ export async function fetchBriefing(
     const url = `${API_URL}/api/v1/briefing${qs ? `?${qs}` : ''}`;
     const res = await fetch(url, {
       headers: serverHeaders(),
-      next: { revalidate: 300, tags: ['briefing'] },
+      next: { revalidate: 1800, tags: ['briefing'] },
     });
     if (!res.ok) return null;
     return res.json();
@@ -387,7 +392,7 @@ export async function fetchSourceProfile(
   try {
     const res = await fetch(
       `${API_URL}/api/v1/sources/${encodeURIComponent(domain)}/profile`,
-      { headers: serverHeaders(), next: { revalidate: 300 } }
+      { headers: serverHeaders(), next: { revalidate: 3600 } }
     );
     if (!res.ok) return null;
     return res.json();
@@ -407,7 +412,7 @@ export async function fetchCorrections(
     const qs = params.toString();
     const res = await fetch(
       `${API_URL}/api/v1/corrections${qs ? `?${qs}` : ''}`,
-      { headers: serverHeaders(), next: { revalidate: 120 } }
+      { headers: serverHeaders(), next: { revalidate: 1800 } }
     );
     if (!res.ok) return null;
     return res.json();
@@ -435,7 +440,7 @@ export async function fetchStorylines(
   try {
     const res = await fetch(`${API_URL}/api/v1/storylines?limit=${limit}`, {
       headers: serverHeaders(),
-      next: { revalidate: 180 },
+      next: { revalidate: 1800 },
     });
     if (!res.ok) return null;
     return res.json();
@@ -450,7 +455,7 @@ export const fetchStoryline = cache(async function fetchStoryline(
   try {
     const res = await fetch(
       `${API_URL}/api/v1/storylines/${encodeURIComponent(slug)}`,
-      { headers: serverHeaders(), next: { revalidate: 180 } }
+      { headers: serverHeaders(), next: { revalidate: 1800 } }
     );
     if (!res.ok) return null;
     return res.json();
@@ -475,7 +480,7 @@ export async function fetchStoryTrajectory(
       `${API_URL}/api/v1/stories/${encodeURIComponent(slug)}/trajectory`,
       {
         headers: serverHeaders(),
-        next: { revalidate: 180, tags: [`story:${slug}`, 'story'] },
+        next: { revalidate: 3600, tags: [`story:${slug}`, 'story'] },
       }
     );
     if (!res.ok) {
@@ -517,7 +522,7 @@ export async function fetchTrackRecord(
 
     const res = await fetch(`${API_URL}/api/v1/track-record?${params.toString()}`, {
       headers: serverHeaders(),
-      next: { revalidate: 300, tags: ['track-record'] },
+      next: { revalidate: 1800, tags: ['track-record'] },
     });
     if (!res.ok) {
       console.error(`[API] fetchTrackRecord failed: ${res.status}`);
@@ -541,7 +546,7 @@ export async function fetchStoryReceipt(
       `${API_URL}/api/v1/stories/${encodeURIComponent(slug)}/receipt`,
       {
         headers: serverHeaders(),
-        next: { revalidate: 300, tags: [`story:${slug}`, 'story'] },
+        next: { revalidate: 3600, tags: [`story:${slug}`, 'story'] },
       }
     );
     if (!res.ok) {

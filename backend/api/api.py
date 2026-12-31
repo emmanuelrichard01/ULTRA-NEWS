@@ -1939,12 +1939,18 @@ class TTSSpeakRequest(Schema):
 
 
 @api.post("/tts/speak", response=dict)
-@rate_limit(15, 60)
-def speak_tts_clip(request, payload: TTSSpeakRequest):
+async def speak_tts_clip(request, payload: TTSSpeakRequest):
     """
     Universal on-demand Studio Broadcast TTS for Ask AI (The Wire Room),
     Verify verdicts, and short briefs.
+
+    Async on purpose: synthesis is a multi-second network call. As a sync view
+    it ran on Django's single thread-sensitive executor and stalled every other
+    API request on the 1-worker deployment while a listener waited for audio.
+    The blocking work now runs on a free worker thread instead.
     """
+    from asgiref.sync import sync_to_async
+
     from core.services.briefing_audio import synthesize_spoken_clip
 
     text = (payload.text or "").strip()
@@ -1953,7 +1959,15 @@ def speak_tts_clip(request, payload: TTSSpeakRequest):
     if len(text) > 4000:
         raise HttpError(400, "Text exceeds maximum length of 4000 characters.")
 
-    clip = synthesize_spoken_clip(text, context=payload.context)
+    # Inline equivalent of @rate_limit(15, 60) — that decorator is sync-only.
+    if not _is_trusted_internal(request) and not _consume_quota(
+        f"rl:speak_tts_clip:{client_ip(request)}", 15, 60
+    ):
+        raise HttpError(429, "Too Many Requests")
+
+    clip = await sync_to_async(synthesize_spoken_clip, thread_sensitive=False)(
+        text, context=payload.context
+    )
     if clip and isinstance(clip.get("url"), str) and clip["url"].startswith("/"):
         clip = {**clip, "url": request.build_absolute_uri(clip["url"])}
 
