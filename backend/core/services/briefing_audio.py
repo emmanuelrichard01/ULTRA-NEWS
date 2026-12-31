@@ -43,6 +43,7 @@ from core.services.tts import (
     TARGET_SAMPLE_WIDTH,
     TTSProvider,
     TTSUnavailable,
+    get_interactive_tts_providers,
     get_tts_providers,
 )
 
@@ -73,13 +74,13 @@ MAX_EPHEMERAL_AUDIO_ENTRIES = 10
 _CLIP_ID_RE = re.compile(r"\A[a-f0-9]{16}\Z")
 
 # Interactive clip latency tuning (Verify verdicts / Ask answers).
-# Gemini TTS latency scales with output length, so a ~430-char verdict as one
-# request took ~13s. Splitting at sentence boundaries into ~200-420 char
-# segments synthesized concurrently brings wall time down to the slowest
-# single segment (~5-7s) with identical voice + style per segment.
-CLIP_SEGMENT_TARGET_MIN = 200
-CLIP_SEGMENT_TARGET_MAX = 420
-CLIP_SEGMENT_TARGET_AVG = 320
+# Every segment is a separate provider request, and Gemini's free tier caps
+# TTS at ~10 requests/day per model, so clips stay in as few segments as the
+# provider allows (Workers AI Aura-2 takes up to ~1.9k chars per call). Long
+# Ask answers that still split are synthesized concurrently, order-preserved.
+CLIP_SEGMENT_TARGET_MIN = 700
+CLIP_SEGMENT_TARGET_MAX = 1600
+CLIP_SEGMENT_TARGET_AVG = 1200
 CLIP_MAX_PARALLEL_SEGMENTS = 3
 # A duplicate request (double-click, two tabs, React re-mount) waits for the
 # in-flight synthesis instead of failing over to the robotic device voice.
@@ -921,15 +922,18 @@ def synthesize_spoken_clip(
 ) -> Optional[dict[str, Any]]:
     """
     Universal on-demand Studio Broadcast TTS for Ask AI, Verify verdicts, and
-    short briefs. Uses the same Gemini 3.8 Flash TTS (`Charon`) -> Kokoro
-    fallback chain and -16 LUFS ffmpeg mastering pipeline as `/briefing`.
+    short briefs. Uses the interactive Workers AI (Aura-2) -> Gemini 3.8 Flash
+    TTS (`Charon`) -> Kokoro chain and the same -16 LUFS ffmpeg mastering
+    pipeline as `/briefing`.
 
     Uses a 2-tier cache (Cloudflare R2 CDN when configured, bounded 12 MB
     in-process LRU ephemeral MP3 fallback otherwise) keyed deterministically by
     version, context, voice hint, and normalized text. Never embeds style
     prompts in the spoken transcript.
     """
-    providers = _resolve_providers(provider)
+    providers = (
+        get_interactive_tts_providers() if provider == "default" else _resolve_providers(provider)
+    )
     if not providers:
         return None
 
@@ -1027,7 +1031,7 @@ def synthesize_spoken_clip(
                     pause_between_segments=PAUSE_BETWEEN_CLIP_PARAGRAPHS_SEC,
                     max_parallel=(
                         CLIP_MAX_PARALLEL_SEGMENTS
-                        if getattr(candidate, "name", "") == "gemini"
+                        if getattr(candidate, "name", "") in ("gemini", "workers_ai")
                         else 1
                     ),
                 )

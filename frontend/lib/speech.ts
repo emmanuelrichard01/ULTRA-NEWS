@@ -86,15 +86,15 @@ export interface StudioSpeechClip {
 export function formatStudioVoiceBadge(provider?: string, voice?: string): string {
   const normalizedProvider = (provider || '').trim().toLowerCase();
   const providerLabel =
-    normalizedProvider === 'gemini'
+    normalizedProvider === 'gemini' || normalizedProvider === 'workers_ai'
       ? 'Studio AI'
       : normalizedProvider === 'kokoro'
         ? 'Kokoro Neural'
         : normalizedProvider
           ? 'Studio'
           : 'Studio AI';
-  const cleanVoice = (voice || '')
-    .trim()
+  const rawVoice = (voice || '').trim();
+  const cleanVoice = (rawVoice.toLowerCase() === 'en' ? '' : rawVoice)
     .replace(/^(af|am|bf|bm)_/i, '')
     .replace(/^./, (c) => c.toUpperCase());
   return cleanVoice ? `${providerLabel} · ${cleanVoice}` : providerLabel;

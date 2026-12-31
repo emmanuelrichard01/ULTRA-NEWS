@@ -289,6 +289,134 @@ class GeminiTTSProvider:
         raise TTSUnavailable(f"All Gemini TTS models failed: {last_err}")
 
 
+WORKERS_AI_TTS_DEFAULT_VOICE = "orion"  # Deepgram Aura-2 calm male anchor
+WORKERS_AI_TTS_TIMEOUT_SEC = 20.0
+
+
+def _pcm_from_streaming_wav(raw: bytes) -> tuple[bytes, int]:
+    """
+    Parse a RIFF/WAVE payload tolerantly. Streaming encoders (Deepgram Aura)
+    often write placeholder chunk sizes, so locate `fmt ` / `data` manually and
+    take everything after the data header rather than trusting `nframes`.
+    """
+    import struct
+
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        raise TTSUnavailable("Workers AI returned a non-WAV payload")
+    pos = 12
+    rate = TARGET_SAMPLE_RATE
+    channels = 1
+    width = 2
+    while pos + 8 <= len(raw):
+        chunk_id = raw[pos : pos + 4]
+        size = struct.unpack("<I", raw[pos + 4 : pos + 8])[0]
+        body = pos + 8
+        if chunk_id == b"fmt ":
+            channels, rate = struct.unpack("<HI", raw[body + 2 : body + 8])
+            width = struct.unpack("<H", raw[body + 14 : body + 16])[0] // 8
+        elif chunk_id == b"data":
+            end = len(raw) if size in (0, 0xFFFFFFFF) or body + size > len(raw) else body + size
+            frames = raw[body:end]
+            if width != 2:
+                raise TTSUnavailable(f"Unsupported WAV sample width: {width * 8}-bit")
+            if channels == 2:
+                import array
+
+                samples = array.array("h")
+                samples.frombytes(frames[: len(frames) - (len(frames) % 4)])
+                frames = array.array("h", samples[0::2]).tobytes()
+            usable = len(frames) - (len(frames) % 2)
+            return frames[:usable], rate
+        pos = body + size + (size % 2)
+    raise TTSUnavailable("Workers AI WAV payload has no data chunk")
+
+
+def _decode_mp3_to_pcm(raw: bytes) -> tuple[bytes, int]:
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise TTSUnavailable("ffmpeg is required to decode Workers AI MP3 audio")
+    proc = subprocess.run(  # noqa: S603 - fixed argv passed to system ffmpeg binary
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+         "-f", "s16le", "-ac", "1", "-ar", str(TARGET_SAMPLE_RATE), "pipe:1"],
+        input=raw,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        raise TTSUnavailable(f"ffmpeg MP3 decode failed: {proc.stderr[:200]!r}")
+    return proc.stdout, TARGET_SAMPLE_RATE
+
+
+class WorkersAITTSProvider:
+    """
+    Cloudflare Workers AI speech (Deepgram Aura-2, MeloTTS fallback) proxied by
+    the `ultra-news-audio` Worker's authenticated `POST /tts` endpoint.
+
+    Used first for interactive clips (Verify / Ask): ~1-2s per clip and no
+    10-requests/day free-tier ceiling like Gemini TTS, which stays reserved for
+    the scheduled briefing broadcast.
+    """
+
+    name = "workers_ai"
+
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        *,
+        voice: str = "",
+        timeout_sec: float = WORKERS_AI_TTS_TIMEOUT_SEC,
+    ):
+        self._url = f"{base_url.rstrip('/')}/tts"
+        self._token = token
+        self.default_voice = voice or WORKERS_AI_TTS_DEFAULT_VOICE
+        self.timeout_sec = timeout_sec
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        voice: Optional[str] = None,
+        style: Optional[str] = None,  # noqa: ARG002 - Aura has no style prompt
+    ) -> SynthesizedAudio:
+        import httpx
+
+        cleaned = " ".join((text or "").split()).strip()
+        if not cleaned:
+            raise TTSUnavailable("Cannot synthesize empty text")
+        chosen_voice = voice or self.default_voice
+        try:
+            resp = httpx.post(
+                self._url,
+                json={"text": cleaned, "speaker": chosen_voice},
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=self.timeout_sec,
+            )
+        except httpx.HTTPError as exc:
+            raise TTSUnavailable(f"Workers AI TTS request failed: {exc}") from exc
+        if resp.status_code != 200 or not resp.content:
+            raise TTSUnavailable(f"Workers AI TTS HTTP {resp.status_code}: {resp.text[:200]}")
+
+        content_type = resp.headers.get("content-type", "")
+        if "wav" in content_type or resp.content[:4] == b"RIFF":
+            pcm, rate = _pcm_from_streaming_wav(resp.content)
+        else:
+            pcm, rate = _decode_mp3_to_pcm(resp.content)
+        if not pcm:
+            raise TTSUnavailable("Workers AI TTS returned empty audio")
+        return SynthesizedAudio(
+            pcm_bytes=pcm,
+            sample_rate=rate,
+            provider=self.name,
+            model=resp.headers.get("x-tts-model", "aura-2-en"),
+            voice=resp.headers.get("x-tts-voice", chosen_voice),
+        )
+
+
 class KokoroTTSProvider:
     """
     Open-weight Apache-2.0 Kokoro-82M ONNX neural TTS (runs on CPU at $0/mo).
@@ -443,3 +571,26 @@ def get_tts_provider() -> Optional[TTSProvider]:
     """Return the highest-priority configured TTS provider, or None."""
     providers = get_tts_providers()
     return providers[0] if providers else None
+
+
+def get_interactive_tts_providers() -> list[TTSProvider]:
+    """
+    Provider chain for on-demand clips (Verify verdicts, Ask answers).
+
+    Gemini's free tier allows only ~10 TTS requests/day per model, which the
+    scheduled briefing already consumes, so listeners kept getting 429s and the
+    robotic device voice. Interactive clips therefore lead with Workers AI
+    (Deepgram Aura-2 via the audio Worker) whenever the Worker URL + token are
+    configured, then fall back to the regular Gemini -> Kokoro chain.
+    """
+    mode = (getattr(settings, "TTS_PROVIDER", "auto") or "auto").strip().lower()
+    if mode in ("none", "off", "disabled"):
+        return []
+    chain: list[TTSProvider] = []
+    base_url = (getattr(settings, "AUDIO_STORAGE_URL", "") or "").strip()
+    token = (getattr(settings, "AUDIO_UPLOAD_TOKEN", "") or "").strip()
+    if base_url and token and getattr(settings, "TTS_INTERACTIVE_WORKERS_AI", True):
+        voice = (getattr(settings, "TTS_INTERACTIVE_VOICE", "") or "").strip()
+        chain.append(WorkersAITTSProvider(base_url, token, voice=voice))
+    chain.extend(get_tts_providers())
+    return chain

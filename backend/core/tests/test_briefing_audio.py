@@ -772,15 +772,94 @@ def test_synthesize_spoken_clip_splits_and_parallelizes_gemini_segments():
                     self.active -= 1
 
     sentence = "Three independent newsrooms report the ministry confirmed the figures on Tuesday morning."
-    text = " ".join([sentence] * 8)  # ~720 chars -> multiple ~200-420 char segments
+    short_tts = _SlowGeminiStub()
+    short_clip = synthesize_spoken_clip(
+        " ".join([sentence] * 6), context="verify", provider=short_tts, storage=None
+    )
+    assert short_clip is not None
+    assert len(short_tts.calls) == 1  # a typical verdict is ONE provider request (quota-friendly)
+
+    cache.clear()
+    text = " ".join([sentence] * 30)  # ~2.7k chars -> a few large segments
     tts = _SlowGeminiStub()
     clip = synthesize_spoken_clip(text, context="verify", provider=tts, storage=None)
     assert clip is not None
     assert len(tts.calls) >= 2
-    assert all(len(c) <= 450 for c in tts.calls)
+    assert all(len(c) <= 1800 for c in tts.calls)
     assert tts.peak >= 2  # segments really ran concurrently
     assert set(tts.styles) == {TTS_CONTEXT_STYLES["verify"]}
     cache.clear()
+
+
+def _streaming_wav(pcm: bytes, rate: int = 24000) -> bytes:
+    import struct
+
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate * 2, 2, 16)
+    # Streaming encoders write placeholder 0xFFFFFFFF sizes.
+    return (
+        b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + b"WAVE"
+        + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+        + b"data" + struct.pack("<I", 0xFFFFFFFF) + pcm
+    )
+
+
+def test_workers_ai_tts_provider_parses_streaming_wav(monkeypatch):
+    import httpx
+
+    from core.services.tts import WorkersAITTSProvider
+
+    pcm = b"\x01\x00" * 2400  # 0.1s @ 24 kHz
+    seen = {}
+
+    def _fake_post(url, json=None, headers=None, timeout=None):
+        seen.update(url=url, json=json, auth=headers.get("Authorization"), timeout=timeout)
+        return httpx.Response(
+            200,
+            content=_streaming_wav(pcm),
+            headers={"content-type": "audio/wav", "x-tts-model": "aura-2-en", "x-tts-voice": "orion"},
+        )
+
+    monkeypatch.setattr(httpx, "post", _fake_post)
+    provider = WorkersAITTSProvider("https://audio.example.dev/", "tok", timeout_sec=5)
+    out = provider.synthesize("  The claim   checks out.  ", style="ignored")
+    assert seen["url"] == "https://audio.example.dev/tts"
+    assert seen["json"] == {"text": "The claim checks out.", "speaker": "orion"}
+    assert seen["auth"] == "Bearer tok"
+    assert out.pcm_bytes == pcm and out.sample_rate == 24000
+    assert (out.provider, out.model, out.voice) == ("workers_ai", "aura-2-en", "orion")
+    assert round(out.duration_sec, 2) == 0.1
+
+
+def test_workers_ai_tts_provider_raises_on_http_error(monkeypatch):
+    import httpx
+    import pytest
+
+    from core.services.tts import TTSUnavailable, WorkersAITTSProvider
+
+    monkeypatch.setattr(
+        httpx, "post", lambda *a, **k: httpx.Response(502, json={"error": "tts_failed"})
+    )
+    with pytest.raises(TTSUnavailable):
+        WorkersAITTSProvider("https://audio.example.dev", "tok").synthesize("Hello there.")
+
+
+def test_interactive_tts_chain_leads_with_workers_ai(settings):
+    from core.services.tts import get_interactive_tts_providers
+
+    settings.TTS_PROVIDER = "auto"
+    settings.GEMINI_API_KEY = "k"
+    settings.AUDIO_STORAGE_URL = "https://audio.example.dev"
+    settings.AUDIO_UPLOAD_TOKEN = "tok"
+    names = [p.name for p in get_interactive_tts_providers()]
+    assert names[0] == "workers_ai"
+    assert "gemini" in names
+
+    settings.AUDIO_UPLOAD_TOKEN = ""
+    assert "workers_ai" not in [p.name for p in get_interactive_tts_providers()]
+
+    settings.TTS_PROVIDER = "none"
+    settings.AUDIO_UPLOAD_TOKEN = "tok"
+    assert get_interactive_tts_providers() == []
 
 
 def test_get_cached_tts_clip_bytes_strict_hex_validation():
@@ -816,6 +895,7 @@ def test_tts_speak_and_clip_http_endpoints_and_story_audio_url_resolution(monkey
     # 2) Valid request with ephemeral fallback resolves relative URL -> absolute URL and streams MP3
     tts = _StubTTSProvider(0.25)
     monkeypatch.setattr(briefing_audio, "get_tts_providers", lambda: [tts])
+    monkeypatch.setattr(briefing_audio, "get_interactive_tts_providers", lambda: [tts])
     monkeypatch.setattr(briefing_audio, "get_audio_storage", lambda: None)
 
     resp = client.post(
@@ -855,6 +935,7 @@ def test_tts_speak_and_clip_http_endpoints_and_story_audio_url_resolution(monkey
 
     # 3) No providers -> available: False cleanly
     monkeypatch.setattr(briefing_audio, "get_tts_providers", lambda: [])
+    monkeypatch.setattr(briefing_audio, "get_interactive_tts_providers", lambda: [])
     unavail = client.post(
         "/api/v1/tts/speak",
         data=json.dumps({"text": "Another uncached verdict when TTS is offline.", "context": "verify"}),

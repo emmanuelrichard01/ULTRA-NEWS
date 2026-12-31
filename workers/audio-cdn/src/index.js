@@ -81,6 +81,96 @@ function parseSingleRange(rangeHeader, totalSize) {
   return { offset: start, length: end - start + 1, start, end };
 }
 
+const TTS_MAX_CHARS = 1900; // Aura-2 accepts up to 2000 characters per request
+const AURA_SPEAKERS = new Set([
+  "apollo", "arcas", "aries", "atlas", "draco", "hermes", "hyperion", "janus",
+  "jupiter", "mars", "neptune", "odysseus", "orion", "orpheus", "pluto", "saturn", "zeus",
+  "amalthea", "andromeda", "asteria", "athena", "aurora", "callista", "cora", "cordelia",
+  "delia", "electra", "harmonia", "helena", "hera", "iris", "juno", "luna", "minerva",
+  "ophelia", "pandora", "phoebe", "thalia", "theia", "vesta",
+]);
+
+async function readStreamBytes(value) {
+  if (value instanceof Response) return new Uint8Array(await value.arrayBuffer());
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (value instanceof Uint8Array) return value;
+  if (value && typeof value.getReader === "function") {
+    return new Uint8Array(await new Response(value).arrayBuffer());
+  }
+  if (value && typeof value.audio === "string") {
+    const bin = atob(value.audio);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  return null;
+}
+
+/**
+ * Interactive speech on Workers AI: Deepgram Aura-2 (natural, ~1s) returning
+ * 24 kHz 16-bit WAV, falling back to MeloTTS (MP3) if Aura errors.
+ */
+async function synthesizeSpeech(request, env) {
+  if (!env.AI) return jsonResponse({ error: "ai_binding_missing" }, 503);
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "invalid_json" }, 400);
+  }
+  const text = String(body?.text || "").replace(/\s+/g, " ").trim().slice(0, TTS_MAX_CHARS);
+  if (!text) return jsonResponse({ error: "empty_text" }, 400);
+  const speaker = AURA_SPEAKERS.has(body?.speaker) ? body.speaker : "orion";
+
+  const errors = [];
+  try {
+    const out = await env.AI.run("@cf/deepgram/aura-2-en", {
+      text,
+      speaker,
+      encoding: "linear16",
+      container: "wav",
+      sample_rate: 24000,
+    });
+    const bytes = await readStreamBytes(out);
+    if (bytes && bytes.byteLength > 44) {
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/wav",
+          "Cache-Control": "no-store",
+          "X-TTS-Model": "aura-2-en",
+          "X-TTS-Voice": speaker,
+        },
+      });
+    }
+    errors.push("aura: empty audio");
+  } catch (err) {
+    errors.push(`aura: ${String(err).slice(0, 200)}`);
+  }
+
+  try {
+    const out = await env.AI.run("@cf/myshell-ai/melotts", { prompt: text, lang: "en" });
+    const bytes = await readStreamBytes(out);
+    if (bytes && bytes.byteLength > 0) {
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": "no-store",
+          "X-TTS-Model": "melotts",
+          "X-TTS-Voice": "en",
+        },
+      });
+    }
+    errors.push("melotts: empty audio");
+  } catch (err) {
+    errors.push(`melotts: ${String(err).slice(0, 200)}`);
+  }
+
+  console.error(JSON.stringify({ event: "tts_error", errors }));
+  return jsonResponse({ error: "tts_failed", detail: errors }, 502);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -93,6 +183,14 @@ export default {
 
     if (key === "" || key === "health") {
       return jsonResponse({ status: "ok", service: "ultra-news-audio" });
+    }
+
+    // Authenticated interactive TTS (Verify / Ask clips) on Workers AI.
+    if (key === "tts" && method === "POST") {
+      if (!(await isAuthorized(request, env))) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      return synthesizeSpeech(request, env);
     }
 
     // Authenticated listing for rolling retention pruning (`briefings/`, `raw-docs/`, `websub-inbox/`).

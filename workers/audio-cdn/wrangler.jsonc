@@ -17,6 +17,9 @@
       "bucket_name": "ultra-news-audio"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "vars": {
     "KEEPALIVE_URL": "https://ultra-news-emc.koyeb.app/api/v1/health/live"
   },
